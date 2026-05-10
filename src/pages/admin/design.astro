@@ -1,5 +1,6 @@
 ---
 import Layout from '@/layouts/Layout.astro';
+import { requireAdmin } from '@/lib/auth';
 import Section from '@/components/design/Section.astro';
 import Subsection from '@/components/design/Subsection.astro';
 import Swatch from '@/components/design/Swatch.astro';
@@ -9,6 +10,9 @@ import MotionDemo from '@/components/design/MotionDemo.tsx';
 import BorderBeamDemo from '@/components/design/BorderBeamDemo.tsx';
 import ShaderDemo from '@/components/design/ShaderDemo.tsx';
 import { formatCardText } from '@/lib/cardFormatting';
+
+const admin = await requireAdmin(Astro);
+if (!admin) return new Response(null, { status: 404 });
 
 const themeTokens = [
   { label: 'Background', token: '--background', className: 'bg-background border' },
