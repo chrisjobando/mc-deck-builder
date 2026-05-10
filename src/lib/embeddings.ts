@@ -1,5 +1,6 @@
 import { google } from '@ai-sdk/google';
 import { embed, embedMany } from 'ai';
+
 import { prisma } from './db';
 
 // Embedding configuration
@@ -12,9 +13,9 @@ const MAX_RETRIES = 3;
 const RETRY_DELAY_MS = 20000; // 20 seconds base delay
 
 interface SearchResult {
-  id: string;
   content: string;
   document_id: string;
+  id: string;
   similarity: number;
 }
 
@@ -64,7 +65,8 @@ export async function generateEmbeddings(texts: string[]): Promise<number[][]> {
       return embeddings;
     } catch (error) {
       lastError = error as Error;
-      const isRateLimit = lastError.message?.includes('quota') || lastError.message?.includes('rate');
+      const isRateLimit =
+        lastError.message?.includes('quota') || lastError.message?.includes('rate');
       if (isRateLimit && attempt < MAX_RETRIES - 1) {
         const waitTime = (attempt + 1) * RETRY_DELAY_MS;
         console.log(`Rate limited, waiting ${waitTime / 1000}s before retry...`);
@@ -157,7 +159,7 @@ export async function searchDocuments(
   query: string,
   limit = 5,
   threshold = 0.6
-): Promise<{ content: string; similarity: number; documentId: string }[]> {
+): Promise<{ content: string; documentId: string; similarity: number }[]> {
   const queryEmbedding = await generateQueryEmbedding(query);
   const embeddingStr = `[${queryEmbedding.join(',')}]`;
 

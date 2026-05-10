@@ -51,7 +51,7 @@ try {
   // Keep groups where NO card in the group has an image
   const missing = [];
   for (const group of groups.values()) {
-    const hasImage = group.some(c => c.image_url);
+    const hasImage = group.some((c) => c.image_url);
     if (!hasImage) {
       // Emit all rows in the group so every DB record is visible
       missing.push(...group);
@@ -71,17 +71,24 @@ try {
     `# Deck cards with no image in any printing (${missing.length} rows)`,
     '# Format: table | id | hero | subtype | name | pack | set_position',
     '',
-    ...missing.map(c => `deck_card | ${c.id} | ${c.hero_name ?? 'Basic'} | ${c.type} | ${c.name} | ${c.pack_name ?? ''} | ${c.set_position ?? ''}`),
+    ...missing.map(
+      (c) =>
+        `deck_card | ${c.id} | ${c.hero_name ?? 'Basic'} | ${c.type} | ${c.name} | ${c.pack_name ?? ''} | ${c.set_position ?? ''}`
+    ),
     '',
     `# Hero identities missing images (${identities.length})`,
     '# Format: table | id | hero | subtype | name',
     '',
-    ...identities.map(i => `hero_identity | ${i.id} | ${i.hero_name} | ${i.identity_type} | ${i.name}`),
+    ...identities.map(
+      (i) => `hero_identity | ${i.id} | ${i.hero_name} | ${i.identity_type} | ${i.name}`
+    ),
   ];
 
   const outPath = './scripts/missing-images.txt';
   writeFileSync(outPath, lines.join('\n'));
-  console.log(`Wrote ${missing.length} deck card rows and ${identities.length} identities to ${outPath}`);
+  console.log(
+    `Wrote ${missing.length} deck card rows and ${identities.length} identities to ${outPath}`
+  );
 } finally {
   await sql.end();
 }

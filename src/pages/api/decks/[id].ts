@@ -1,9 +1,11 @@
-import type { APIRoute } from 'astro';
-import { requireAuth } from '../../../lib/auth';
-import { prisma } from '../../../lib/db';
 import { Aspect, type Prisma } from '@prisma/client';
 
-export const PUT: APIRoute = async context => {
+import { requireAuth } from '../../../lib/auth';
+import { prisma } from '../../../lib/db';
+
+import type { APIRoute } from 'astro';
+
+export const PUT: APIRoute = async (context) => {
   const authResult = await requireAuth(context);
   if (authResult instanceof Response) return authResult;
   const user = authResult;
@@ -15,8 +17,10 @@ export const PUT: APIRoute = async context => {
   if (!deck) return new Response(null, { status: 404 });
   if (deck.userId !== user.id) return new Response(null, { status: 403 });
 
-  let body: { name?: string; aspects?: string[]; cards?: unknown };
-  try { body = await context.request.json(); } catch {
+  let body: { aspects?: string[]; cards?: unknown; name?: string };
+  try {
+    body = await context.request.json();
+  } catch {
     return new Response(JSON.stringify({ error: 'Invalid JSON' }), { status: 400 });
   }
 
@@ -25,7 +29,7 @@ export const PUT: APIRoute = async context => {
     where: { id },
     data: {
       ...(name && { name }),
-      ...(aspects && { aspects: aspects.map(a => a as Aspect) }),
+      ...(aspects && { aspects: aspects.map((a) => a as Aspect) }),
       ...(cards !== undefined && { cards: cards as Prisma.InputJsonValue }),
     },
   });
@@ -33,7 +37,7 @@ export const PUT: APIRoute = async context => {
   return new Response(null, { status: 204 });
 };
 
-export const DELETE: APIRoute = async context => {
+export const DELETE: APIRoute = async (context) => {
   const authResult = await requireAuth(context);
   if (authResult instanceof Response) return authResult;
   const user = authResult;

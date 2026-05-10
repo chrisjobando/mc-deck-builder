@@ -1,14 +1,14 @@
 ---
-import Layout from '@/layouts/Layout.astro';
-import { requireAdmin } from '@/lib/auth';
+import BorderBeamDemo from '@/components/design/BorderBeamDemo.tsx';
+import ComponentsShowcase from '@/components/design/ComponentsShowcase.tsx';
+import GlyphGrid from '@/components/design/GlyphGrid.astro';
+import MotionDemo from '@/components/design/MotionDemo.tsx';
 import Section from '@/components/design/Section.astro';
+import ShaderDemo from '@/components/design/ShaderDemo.tsx';
 import Subsection from '@/components/design/Subsection.astro';
 import Swatch from '@/components/design/Swatch.astro';
-import GlyphGrid from '@/components/design/GlyphGrid.astro';
-import ComponentsShowcase from '@/components/design/ComponentsShowcase.tsx';
-import MotionDemo from '@/components/design/MotionDemo.tsx';
-import BorderBeamDemo from '@/components/design/BorderBeamDemo.tsx';
-import ShaderDemo from '@/components/design/ShaderDemo.tsx';
+import Layout from '@/layouts/Layout.astro';
+import { requireAdmin } from '@/lib/auth';
 import { formatCardText } from '@/lib/cardFormatting';
 
 const admin = await requireAdmin(Astro);
@@ -81,8 +81,8 @@ const navItems = [
       <nav class="mt-6 space-y-1">
         {navItems.map(item => (
           <a
-            href={`#${item.id}`}
             class="block rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            href={`#${item.id}`}
           >
             {item.label}
           </a>
@@ -103,35 +103,35 @@ const navItems = [
       </header>
 
       <Section
+        description="Color tokens, typography, radii, and spacing. Marvel-specific brand tokens are defined alongside shadcn's neutral base."
         id="foundations"
         title="Foundations"
-        description="Color tokens, typography, radii, and spacing. Marvel-specific brand tokens are defined alongside shadcn's neutral base."
       >
-        <Subsection title="Theme palette" description="shadcn radix-nova / neutral base, dark theme.">
+        <Subsection description="shadcn radix-nova / neutral base, dark theme." title="Theme palette">
           <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-5">
             {themeTokens.map(t => (
-              <Swatch label={t.label} token={t.token} className={t.className} />
+              <Swatch className={t.className} label={t.label} token={t.token} />
             ))}
           </div>
         </Subsection>
 
-        <Subsection title="Marvel aspects" description="Hero deckbuilding aspects.">
+        <Subsection description="Hero deckbuilding aspects." title="Marvel aspects">
           <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-5">
             {aspects.map(a => (
-              <Swatch label={a.label} token={a.token} className={a.className} />
+              <Swatch className={a.className} label={a.label} token={a.token} />
             ))}
           </div>
         </Subsection>
 
-        <Subsection title="Card types" description="Playable card types in deck_cards.">
+        <Subsection description="Playable card types in deck_cards." title="Card types">
           <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-6">
             {cardTypes.map(c => (
-              <Swatch label={c.label} token={c.token} className={c.className} />
+              <Swatch className={c.className} label={c.label} token={c.token} />
             ))}
           </div>
         </Subsection>
 
-        <Subsection title="Typography" description="Geist Variable across the app.">
+        <Subsection description="Geist Variable across the app." title="Typography">
           <div class="space-y-3 rounded-xl border border-border/60 bg-card/40 p-6">
             <div class="text-5xl font-semibold tracking-tight">Display · 5xl semibold</div>
             <div class="text-3xl font-semibold tracking-tight">Heading 1 · 3xl</div>
@@ -178,23 +178,23 @@ const navItems = [
       </Section>
 
       <Section
+        description="shadcn primitives in the radix-nova style. Interactive demos run as React islands."
         id="components"
         title="Components"
-        description="shadcn primitives in the radix-nova style. Interactive demos run as React islands."
       >
         <ComponentsShowcase client:load />
       </Section>
 
       <Section
+        description="Brand-layer pieces unique to Marvel Champions: glyph icons, aspect chips, card-type chips, and live-formatted card text."
         id="marvel"
         title="Marvel-specific"
-        description="Brand-layer pieces unique to Marvel Champions: glyph icons, aspect chips, card-type chips, and live-formatted card text."
       >
-        <Subsection title="Glyph font" description="Marvel LCG icons rendered via the .marvel-glyph class.">
+        <Subsection description="Marvel LCG icons rendered via the .marvel-glyph class." title="Glyph font">
           <GlyphGrid />
         </Subsection>
 
-        <Subsection title="Aspect chips" description="Badges painted with the aspect tokens.">
+        <Subsection description="Badges painted with the aspect tokens." title="Aspect chips">
           <div class="flex flex-wrap gap-2">
             {aspects.map(a => (
               <span
@@ -224,7 +224,7 @@ const navItems = [
           </div>
         </Subsection>
 
-        <Subsection title="Formatted card text" description="Routed through formatCardText() from src/lib/cardFormatting.ts.">
+        <Subsection description="Routed through formatCardText() from src/lib/cardFormatting.ts." title="Formatted card text">
           <div class="rounded-xl border border-border/60 bg-card/40 p-6">
             <div class="text-base leading-relaxed text-foreground" set:html={sampleCardText} />
           </div>
@@ -232,15 +232,15 @@ const navItems = [
       </Section>
 
       <Section
+        description="Animation libraries shipped with the app: motion/react, tw-animate-css, border-beam, and @paper-design/shaders-react."
         id="motion"
         title="Motion & effects"
-        description="Animation libraries shipped with the app: motion/react, tw-animate-css, border-beam, and @paper-design/shaders-react."
       >
         <Subsection title="motion/react">
           <MotionDemo client:load />
         </Subsection>
 
-        <Subsection title="tw-animate-css" description="Class-driven keyframe utilities — no JS needed.">
+        <Subsection description="Class-driven keyframe utilities — no JS needed." title="tw-animate-css">
           <div class="flex flex-wrap items-center gap-6">
             <div class="grid h-24 w-24 place-items-center rounded-xl bg-primary text-sm font-medium text-primary-foreground animate-in fade-in zoom-in-95 duration-700">
               fade-in
@@ -258,7 +258,7 @@ const navItems = [
           <BorderBeamDemo client:load />
         </Subsection>
 
-        <Subsection title="@paper-design/shaders-react" description="GPU shader background sample (MeshGradient).">
+        <Subsection description="GPU shader background sample (MeshGradient)." title="@paper-design/shaders-react">
           <ShaderDemo client:load />
         </Subsection>
       </Section>

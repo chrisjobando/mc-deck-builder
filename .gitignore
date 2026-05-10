@@ -24,8 +24,10 @@ pnpm-debug.log*
 # jetbrains setting folder
 .idea/
 
-# vscode setting folder
-.vscode/
+# vscode setting folder — keep project-wide settings/extensions, ignore everything else
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
 
 /src/generated/prisma
 

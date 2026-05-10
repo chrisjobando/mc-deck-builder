@@ -1,6 +1,7 @@
-import type { APIRoute } from 'astro';
 import { requireAdmin } from '../../../lib/auth';
 import { deleteDocument, listDocuments, processDocument } from '../../../lib/embeddings';
+
+import type { APIRoute } from 'astro';
 
 // List all documents
 export const GET: APIRoute = async (context) => {

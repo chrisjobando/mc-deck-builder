@@ -1,4 +1,3 @@
-import * as React from 'react';
 import {
   AlertCircle,
   Check,
@@ -10,6 +9,7 @@ import {
   Trash2,
   User,
 } from 'lucide-react';
+import * as React from 'react';
 import { toast, Toaster } from 'sonner';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -62,7 +62,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
-function Block({ title, children }: { title: string; children: React.ReactNode }) {
+function Block({ title, children }: { children: React.ReactNode; title: string }) {
   return (
     <div className="space-y-3 rounded-xl border border-border/60 bg-card/40 p-5">
       <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -78,7 +78,7 @@ export default function ComponentsShowcase() {
 
   return (
     <TooltipProvider>
-      <Toaster theme="dark" position="bottom-right" richColors />
+      <Toaster position="bottom-right" richColors theme="dark" />
 
       <div className="grid gap-6">
         {/* Buttons */}
@@ -96,10 +96,10 @@ export default function ComponentsShowcase() {
           <Button size="sm">Small</Button>
           <Button size="default">Default</Button>
           <Button size="lg">Large</Button>
-          <Button size="icon" aria-label="Settings">
+          <Button aria-label="Settings" size="icon">
             <Settings />
           </Button>
-          <Button size="icon-sm" variant="outline" aria-label="Search">
+          <Button aria-label="Search" size="icon-sm" variant="outline">
             <Search />
           </Button>
           <Button disabled>
@@ -142,16 +142,16 @@ export default function ComponentsShowcase() {
               <Textarea id="ds-notes" placeholder="Strategy, mulligan plans, sideboard…" />
             </div>
             <div className="flex items-center gap-3">
-              <Switch id="ds-aerial" defaultChecked />
+              <Switch defaultChecked id="ds-aerial" />
               <Label htmlFor="ds-aerial">Has aerial trait</Label>
             </div>
             <div className="flex items-center gap-3">
-              <Checkbox id="ds-permanent" defaultChecked />
+              <Checkbox defaultChecked id="ds-permanent" />
               <Label htmlFor="ds-permanent">Permanent upgrades only</Label>
             </div>
             <div className="space-y-2 md:col-span-2">
               <Label htmlFor="ds-disabled">Disabled input</Label>
-              <Input id="ds-disabled" placeholder="Read-only" disabled />
+              <Input disabled id="ds-disabled" placeholder="Read-only" />
             </div>
           </div>
         </Block>
@@ -165,8 +165,8 @@ export default function ComponentsShowcase() {
             </CardHeader>
             <CardContent className="space-y-2 text-sm text-muted-foreground">
               <p>
-                A strong board-state hero whose alter-ego ability draws cards while T'Challa builds
-                a wall of upgrades.
+                A strong board-state hero whose alter-ego ability draws cards while T&rsquo;Challa
+                builds a wall of upgrades.
               </p>
             </CardContent>
             <CardFooter className="gap-2">
@@ -180,19 +180,19 @@ export default function ComponentsShowcase() {
 
         {/* Tabs */}
         <Block title="Tabs">
-          <Tabs defaultValue="deck" className="w-full max-w-md">
+          <Tabs className="w-full max-w-md" defaultValue="deck">
             <TabsList>
               <TabsTrigger value="deck">Deck</TabsTrigger>
               <TabsTrigger value="curve">Cost curve</TabsTrigger>
               <TabsTrigger value="rules">Rules</TabsTrigger>
             </TabsList>
-            <TabsContent value="deck" className="mt-3 text-sm text-muted-foreground">
+            <TabsContent className="mt-3 text-sm text-muted-foreground" value="deck">
               40 cards · Leadership · Black Panther
             </TabsContent>
-            <TabsContent value="curve" className="mt-3 text-sm text-muted-foreground">
+            <TabsContent className="mt-3 text-sm text-muted-foreground" value="curve">
               0:4 · 1:9 · 2:11 · 3:8 · 4+:8
             </TabsContent>
-            <TabsContent value="rules" className="mt-3 text-sm text-muted-foreground">
+            <TabsContent className="mt-3 text-sm text-muted-foreground" value="rules">
               Search rulings via the rules document RAG.
             </TabsContent>
           </Tabs>
@@ -239,7 +239,7 @@ export default function ComponentsShowcase() {
 
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="outline" size="icon" aria-label="Help">
+              <Button aria-label="Help" size="icon" variant="outline">
                 <Sparkles />
               </Button>
             </TooltipTrigger>
@@ -281,7 +281,7 @@ export default function ComponentsShowcase() {
         {/* Misc */}
         <Block title="Avatar · Progress · Skeleton">
           <Avatar>
-            <AvatarImage src="" alt="" />
+            <AvatarImage alt="" src="" />
             <AvatarFallback>
               <User />
             </AvatarFallback>
@@ -291,8 +291,8 @@ export default function ComponentsShowcase() {
           </Avatar>
 
           <div className="flex w-full max-w-sm items-center gap-3">
-            <Progress value={progress} className="flex-1" />
-            <Button size="xs" variant="outline" onClick={() => setProgress((p) => (p + 17) % 100)}>
+            <Progress className="flex-1" value={progress} />
+            <Button onClick={() => setProgress((p) => (p + 17) % 100)} size="xs" variant="outline">
               Tick
             </Button>
           </div>
@@ -315,7 +315,7 @@ export default function ComponentsShowcase() {
               <code className="font-mono text-xs">pnpm db:sync</code> to update.
             </AlertDescription>
           </Alert>
-          <Alert variant="destructive" className="w-full">
+          <Alert className="w-full" variant="destructive">
             <AlertCircle />
             <AlertTitle>Deck invalid</AlertTitle>
             <AlertDescription>
@@ -328,11 +328,11 @@ export default function ComponentsShowcase() {
           <div className="w-full max-w-md space-y-3">
             <div className="flex items-center gap-3 text-sm">
               <span>Aggression</span>
-              <Separator orientation="vertical" className="h-4" />
+              <Separator className="h-4" orientation="vertical" />
               <span>Justice</span>
-              <Separator orientation="vertical" className="h-4" />
+              <Separator className="h-4" orientation="vertical" />
               <span>Leadership</span>
-              <Separator orientation="vertical" className="h-4" />
+              <Separator className="h-4" orientation="vertical" />
               <span>Protection</span>
             </div>
             <Separator />

@@ -4,10 +4,10 @@ interface Props {
   className: string;
   /** Display label, e.g. "Primary" or "Aggression" */
   label: string;
-  /** Token name for reference, e.g. "--primary" or "--color-aspect-aggression" */
-  token?: string;
   /** Optional: text color class for label overlay (when label is rendered on the swatch) */
   textClassName?: string;
+  /** Token name for reference, e.g. "--primary" or "--color-aspect-aggression" */
+  token?: string;
 }
 
 const { className, label, token, textClassName = 'text-foreground' } = Astro.props;

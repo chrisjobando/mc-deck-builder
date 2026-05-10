@@ -1,13 +1,15 @@
-import type { APIRoute } from 'astro';
 import { PDFParse } from 'pdf-parse';
+
 import { requireAdmin } from '../../../lib/auth';
 import { processDocument } from '../../../lib/embeddings';
 
+import type { APIRoute } from 'astro';
+
 interface UploadResult {
-  filename: string;
-  id?: string;
   contentLength?: number;
   error?: string;
+  filename: string;
+  id?: string;
 }
 
 async function extractText(file: File): Promise<string> {
@@ -54,37 +56,43 @@ export const POST: APIRoute = async (context) => {
         }
 
         const documentId = await processDocument(title, content, section ?? undefined);
-        results.push({ 
-          filename: file.name, 
-          id: documentId, 
-          contentLength: content.length 
+        results.push({
+          filename: file.name,
+          id: documentId,
+          contentLength: content.length,
         });
       } catch (err) {
-        results.push({ 
-          filename: file.name, 
-          error: err instanceof Error ? err.message : 'Unknown error' 
+        results.push({
+          filename: file.name,
+          error: err instanceof Error ? err.message : 'Unknown error',
         });
       }
     }
 
-    const successful = results.filter(r => r.id);
-    const failed = results.filter(r => r.error);
+    const successful = results.filter((r) => r.id);
+    const failed = results.filter((r) => r.error);
 
-    return new Response(JSON.stringify({ 
-      results,
-      summary: {
-        total: results.length,
-        successful: successful.length,
-        failed: failed.length,
+    return new Response(
+      JSON.stringify({
+        results,
+        summary: {
+          total: results.length,
+          successful: successful.length,
+          failed: failed.length,
+        },
+      }),
+      {
+        status: failed.length === results.length ? 400 : 201,
+        headers: { 'Content-Type': 'application/json' },
       }
-    }), {
-      status: failed.length === results.length ? 400 : 201,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    );
   } catch (error) {
     console.error('Failed to process upload:', error);
-    return new Response(`Failed to process files: ${error instanceof Error ? error.message : 'Unknown error'}`, { 
-      status: 500 
-    });
+    return new Response(
+      `Failed to process files: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      {
+        status: 500,
+      }
+    );
   }
 };

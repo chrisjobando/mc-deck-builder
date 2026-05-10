@@ -1,6 +1,8 @@
-import type { APIContext } from 'astro';
 import { getSession } from 'auth-astro/server';
+
 import { prisma } from './db';
+
+import type { APIContext } from 'astro';
 
 export async function getUser(context: APIContext) {
   const session = await getSession(context.request);

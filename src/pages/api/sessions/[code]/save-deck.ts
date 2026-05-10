@@ -1,9 +1,11 @@
 import { Aspect } from '@prisma/client';
-import type { APIRoute } from 'astro';
+
 import { requireAuth } from '../../../../lib/auth';
 import { prisma } from '../../../../lib/db';
 import { EVENTS, pusher, sessionChannel } from '../../../../lib/pusher';
 import { formatSessionForClient, getSessionByCode } from '../../../../lib/sessions';
+
+import type { APIRoute } from 'astro';
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
@@ -30,7 +32,7 @@ export const POST: APIRoute = async (context) => {
     return json({ error: 'Must be locked in with a hero' }, 400);
   }
 
-  let body: { name?: string; cards?: { cardId: string; quantity: number }[] };
+  let body: { cards?: { cardId: string; quantity: number }[]; name?: string };
   try {
     body = await context.request.json();
   } catch {
@@ -70,7 +72,11 @@ export const POST: APIRoute = async (context) => {
   // Notify participants
   const updated = await getSessionByCode(code!);
   if (updated) {
-    await pusher.trigger(sessionChannel(code!), EVENTS.PARTICIPANT_UPDATED, formatSessionForClient(updated));
+    await pusher.trigger(
+      sessionChannel(code!),
+      EVENTS.PARTICIPANT_UPDATED,
+      formatSessionForClient(updated)
+    );
   }
 
   return json({ deckId, updated: isUpdate });

@@ -1,16 +1,16 @@
 export type PackType = 'expansion' | 'hero_pack' | 'scenario';
 
 export interface Pack {
+  /** Core set is always assumed owned */
+  alwaysOwned?: boolean;
   code: string;
   name: string;
   type: PackType;
-  /** Core set is always assumed owned */
-  alwaysOwned?: boolean;
 }
 
 export interface Cycle {
-  number: number;
   name: string;
+  number: number;
   packs: Pack[];
 }
 
@@ -137,16 +137,14 @@ export const CYCLES: Cycle[] = [
   {
     number: 11,
     name: 'Print and Play',
-    packs: [
-      { code: 'ron', name: 'Ronan Modular Set', type: 'scenario' },
-    ],
+    packs: [{ code: 'ron', name: 'Ronan Modular Set', type: 'scenario' }],
   },
 ];
 
 /** Flat list of all packs */
-export const ALL_PACKS: Pack[] = CYCLES.flatMap(c => c.packs);
+export const ALL_PACKS: Pack[] = CYCLES.flatMap((c) => c.packs);
 
 /** Set of pack codes that are always owned (Core Set) */
 export const ALWAYS_OWNED_CODES = new Set(
-  ALL_PACKS.filter(p => p.alwaysOwned).map(p => p.code)
+  ALL_PACKS.filter((p) => p.alwaysOwned).map((p) => p.code)
 );

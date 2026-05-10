@@ -1,9 +1,11 @@
-import type { APIRoute } from 'astro';
 import { requireAuth } from '../../../../lib/auth';
-import type { SessionStatus } from '../../../../lib/db';
 import { prisma } from '../../../../lib/db';
 import { EVENTS, pusher, sessionChannel } from '../../../../lib/pusher';
 import { formatSessionForClient, getSessionByCode } from '../../../../lib/sessions';
+
+import type { APIRoute } from 'astro';
+
+import type { SessionStatus } from '../../../../lib/db';
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
@@ -41,7 +43,8 @@ export const PATCH: APIRoute = async (context) => {
   // Can only move to building when all participants are locked in
   if (status === 'building') {
     const allLocked = session.participants.every((p) => p.isLocked);
-    if (!allLocked) return json({ error: 'All players must lock in before starting the build phase' }, 400);
+    if (!allLocked)
+      return json({ error: 'All players must lock in before starting the build phase' }, 400);
   }
 
   await prisma.session.update({

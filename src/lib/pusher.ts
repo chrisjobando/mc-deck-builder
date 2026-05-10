@@ -7,9 +7,7 @@ const cluster = import.meta.env.PUBLIC_PUSHER_CLUSTER;
 
 const configured = appId && key && secret && cluster;
 
-const _pusher = configured
-  ? new Pusher({ appId, key, secret, cluster, useTLS: true })
-  : null;
+const _pusher = configured ? new Pusher({ appId, key, secret, cluster, useTLS: true }) : null;
 
 export const pusher = {
   trigger: async (channel: string, event: string, data: unknown) => {

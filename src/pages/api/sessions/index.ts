@@ -1,6 +1,8 @@
-import type { APIRoute } from 'astro';
 import { requireAuth } from '../../../lib/auth';
 import { prisma } from '../../../lib/db';
+
+import type { APIRoute } from 'astro';
+
 import type { CollectionMode } from '../../../lib/db';
 
 const json = (data: unknown, status = 200) =>
@@ -11,7 +13,13 @@ export const POST: APIRoute = async (context) => {
   if (authResult instanceof Response) return authResult;
   const user = authResult;
 
-  let body: { name?: string; collectionMode?: string; collectionOwnerId?: string; villainSetCode?: string; modularSetCodes?: string[] };
+  let body: {
+    collectionMode?: string;
+    collectionOwnerId?: string;
+    modularSetCodes?: string[];
+    name?: string;
+    villainSetCode?: string;
+  };
   try {
     body = await context.request.json();
   } catch {
@@ -37,9 +45,7 @@ export const POST: APIRoute = async (context) => {
           collectionMode: collectionMode as CollectionMode,
           hostId: user.id as string,
           collectionOwnerId:
-            collectionMode === 'single'
-              ? (collectionOwnerId ?? (user.id as string))
-              : null,
+            collectionMode === 'single' ? (collectionOwnerId ?? (user.id as string)) : null,
           villainSetCode: villainSetCode ?? null,
           modularSetCodes: Array.isArray(modularSetCodes) ? modularSetCodes : [],
           participants: {

@@ -141,10 +141,25 @@ Configured in both `tsconfig.json` (`paths`) and `astro.config.ts` (`vite.resolv
 
 Two ordering rules apply to all `src/**` files:
 
-1. **Imports** sort alphabetically by the source string after `from` (case-sensitive ASCII). External packages and `@/` aliases share one ordered list. `import type` lines interleave with value imports under the same rule.
+1. **Imports** are split into two blocks separated by a blank line:
+   - **Value imports** first, alphabetical by source string after `from` (case-sensitive ASCII).
+   - **Type imports** (`import type {…}`) last, same alphabetical rule.
+
+   Do **not** use inline `type` markers in mixed imports — give type imports their own `import type {…}` statement so the two blocks stay clean.
+
+   ```ts
+   import { cn } from '@/lib/utils';
+   import { formatCardText } from '@/lib/cardFormatting';
+
+   import type { Aspect, DeckCard } from '@/lib/db';
+   import type { DeckJson } from '@/lib/types';
+   ```
+
 2. **Top-level declarations** (exports and locals: types, interfaces, consts, functions, classes) sort alphabetically by name in a single ASCII-ordered sequence — uppercase-starting names come before lowercase. Logical grouping (e.g. constants together, then functions) is **not** preserved.
 
 When adding a new declaration to an existing file, insert it in alphabetical position rather than appending. Skip the rule only when reordering would break a runtime dependency (rare in TS due to hoisting).
+
+This is enforceable with `eslint-plugin-simple-import-sort` (configured to put type imports in their own group); install + auto-fix on save is recommended over manual sorting.
 
 ## Sessions
 

@@ -1,8 +1,10 @@
-import type { APIRoute } from 'astro';
 import { requireAuth } from '../../../../lib/auth';
 import { prisma } from '../../../../lib/db';
-import { getSessionByCode, formatSessionForClient } from '../../../../lib/sessions';
-import { pusher, sessionChannel, EVENTS } from '../../../../lib/pusher';
+import { EVENTS, pusher, sessionChannel } from '../../../../lib/pusher';
+import { formatSessionForClient, getSessionByCode } from '../../../../lib/sessions';
+
+import type { APIRoute } from 'astro';
+
 import type { Aspect } from '../../../../lib/db';
 
 const json = (data: unknown, status = 200) =>
@@ -20,7 +22,12 @@ export const PATCH: APIRoute = async (context) => {
   const participant = session.participants.find((p) => p.userId === (user.id as string));
   if (!participant) return json({ error: 'Not a participant' }, 403);
 
-  let body: { heroCardId?: string | null; aspects?: string[]; deckId?: string | null; isLocked?: boolean };
+  let body: {
+    aspects?: string[];
+    deckId?: string | null;
+    heroCardId?: string | null;
+    isLocked?: boolean;
+  };
   try {
     body = await context.request.json();
   } catch {
@@ -38,8 +45,7 @@ export const PATCH: APIRoute = async (context) => {
     return json({ error: 'Cannot change selections during build phase' }, 400);
 
   // isLocked is one-way: false → true only
-  if (isLocked === false)
-    return json({ error: 'Cannot unlock after locking in' }, 400);
+  if (isLocked === false) return json({ error: 'Cannot unlock after locking in' }, 400);
 
   if (heroCardId !== undefined && heroCardId !== null) {
     const hero = await prisma.heroCard.findUnique({ where: { id: heroCardId } });
@@ -56,9 +62,9 @@ export const PATCH: APIRoute = async (context) => {
   }
 
   const updateData: {
-    heroCardId?: string | null;
     aspects?: Aspect[];
     deckId?: string | null;
+    heroCardId?: string | null;
     isLocked?: boolean;
   } = {};
   if (heroCardId !== undefined) updateData.heroCardId = heroCardId;

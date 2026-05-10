@@ -38,11 +38,16 @@ try {
     '# Cards with Hall of Heroes image URLs',
     '# Format: table | id | hero | subtype | name | image_url',
     '',
-    ...all.map(r => `${r.table_name} | ${r.id} | ${r.hero_name} | ${r.subtype} | ${r.name} | ${r.image_url}`)
+    ...all.map(
+      (r) =>
+        `${r.table_name} | ${r.id} | ${r.hero_name} | ${r.subtype} | ${r.name} | ${r.image_url}`
+    ),
   ];
 
   writeFileSync('./scripts/hallofheroes-image-urls.txt', lines.join('\n'));
-  console.log(`Found ${all.length} cards (${identities.length} identities, ${deckCards.length} deck cards, ${encounterCards.length} encounter cards)`);
+  console.log(
+    `Found ${all.length} cards (${identities.length} identities, ${deckCards.length} deck cards, ${encounterCards.length} encounter cards)`
+  );
 } finally {
   await sql.end();
 }

@@ -22,7 +22,7 @@ export async function loadBuilderData() {
   // Hero-specific cards (heroId !== null) are never merged — each set entry is kept distinct
   // so that set_position ordering is preserved.
   const heroSetCards: typeof rawCards = [];
-  const cardsByKey = new Map<string, typeof rawCards[0]>();
+  const cardsByKey = new Map<string, (typeof rawCards)[0]>();
   const cardPacksMap = new Map<string, Set<string>>();
   const cardPackCodesMap = new Map<string, Set<string>>();
   const cardAllIdsMap = new Map<string, Set<string>>(); // Track ALL card IDs for each deduped entry
@@ -52,15 +52,15 @@ export async function loadBuilderData() {
   }
 
   const heroOptions = heroes
-    .filter(h => h.identities.length > 0)
-    .map(h => ({
+    .filter((h) => h.identities.length > 0)
+    .map((h) => ({
       id: h.id,
       name: h.name,
       health: h.health,
       isMultiAspect: h.isMultiAspect,
       packCode: h.packCode,
       packName: h.packName,
-      identities: h.identities.map(i => ({
+      identities: h.identities.map((i) => ({
         identityType: i.identityType,
         imageUrl: i.imageUrl,
         name: i.name,
@@ -70,7 +70,7 @@ export async function loadBuilderData() {
         handSize: i.handSize,
         recover: i.recover,
       })),
-      encounterCards: (encounterByHero.get(h.id) ?? []).map(c => ({
+      encounterCards: (encounterByHero.get(h.id) ?? []).map((c) => ({
         type: c.type,
         name: c.name,
         text: c.text,
@@ -85,7 +85,7 @@ export async function loadBuilderData() {
       })),
     }));
 
-  function shapeCard(c: typeof rawCards[0], key?: string) {
+  function shapeCard(c: (typeof rawCards)[0], key?: string) {
     return {
       id: c.id,
       name: c.name,
@@ -112,15 +112,23 @@ export async function loadBuilderData() {
       resourceWild: c.resourceWild,
       quantity: c.quantity,
       setPosition: c.setPosition,
-      packs: key ? [...(cardPacksMap.get(key) ?? (c.packName ? [c.packName] : []))].sort() : (c.packName ? [c.packName] : []),
-      packCodes: key ? [...(cardPackCodesMap.get(key) ?? (c.packCode ? [c.packCode] : []))].sort() : (c.packCode ? [c.packCode] : []),
+      packs: key
+        ? [...(cardPacksMap.get(key) ?? (c.packName ? [c.packName] : []))].sort()
+        : c.packName
+          ? [c.packName]
+          : [],
+      packCodes: key
+        ? [...(cardPackCodesMap.get(key) ?? (c.packCode ? [c.packCode] : []))].sort()
+        : c.packCode
+          ? [c.packCode]
+          : [],
       allIds: key ? [...(cardAllIdsMap.get(key) ?? new Set([c.id]))] : [c.id],
     };
   }
 
   const cardPool = [
     ...Array.from(cardsByKey.entries()).map(([key, c]) => shapeCard(c, key)),
-    ...heroSetCards.map(c => shapeCard(c)),
+    ...heroSetCards.map((c) => shapeCard(c)),
   ];
 
   return { heroOptions, cardPool };
@@ -133,7 +141,7 @@ export async function loadEncounterSets() {
     orderBy: { setName: 'asc' },
   });
   const seen = new Set<string>();
-  const sets: { setCode: string; setName: string; setType: string; packName: string | null }[] = [];
+  const sets: { packName: string | null; setCode: string; setName: string; setType: string }[] = [];
   for (const r of rows) {
     if (!r.setName || seen.has(r.setCode)) continue;
     seen.add(r.setCode);

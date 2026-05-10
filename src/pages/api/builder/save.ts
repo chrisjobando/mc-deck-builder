@@ -1,14 +1,22 @@
-import type { APIRoute } from 'astro';
-import { requireAuth } from '../../../lib/auth';
-import { prisma } from '../../../lib/db';
 import { Aspect } from '@prisma/client';
 
-export const POST: APIRoute = async context => {
+import { requireAuth } from '../../../lib/auth';
+import { prisma } from '../../../lib/db';
+
+import type { APIRoute } from 'astro';
+
+export const POST: APIRoute = async (context) => {
   const authResult = await requireAuth(context);
   if (authResult instanceof Response) return authResult;
   const user = authResult;
 
-  let body: { name?: string; heroCardId?: string; aspects?: string[]; cards?: unknown; isPublic?: boolean };
+  let body: {
+    aspects?: string[];
+    cards?: unknown;
+    heroCardId?: string;
+    isPublic?: boolean;
+    name?: string;
+  };
   try {
     body = await context.request.json();
   } catch {
@@ -39,7 +47,7 @@ export const POST: APIRoute = async context => {
     data: {
       name,
       heroCardId,
-      aspects: aspects.map(a => a as Aspect),
+      aspects: aspects.map((a) => a as Aspect),
       cards: cards ?? [],
       isPublic: isPublic ?? false,
       userId: user.id as string,

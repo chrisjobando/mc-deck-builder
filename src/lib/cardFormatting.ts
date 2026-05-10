@@ -20,9 +20,12 @@ export function formatCardText(text: string): string {
 
 export function formatTraits(traits: string | null | undefined): string[] {
   if (!traits) return [];
-  return traits.split('. ').map(t => t.replace(/\.$/, '').trim()).filter(Boolean);
+  return traits
+    .split('. ')
+    .map((t) => t.replace(/\.$/, '').trim())
+    .filter(Boolean);
 }
 
 export function formatType(t: string): string {
-  return t.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  return t.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }

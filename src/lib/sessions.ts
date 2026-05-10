@@ -9,8 +9,8 @@ export type SessionWithParticipants = NonNullable<Awaited<ReturnType<typeof getS
 interface CardPoolItem {
   id: string;
   isUnique: boolean;
-  quantity: number;
   packCodes: string[];
+  quantity: number;
 }
 
 /**
@@ -19,7 +19,7 @@ interface CardPoolItem {
 export async function computeSessionCollection(
   session: SessionWithParticipants,
   cardPool: CardPoolItem[]
-): Promise<{ collectionCodes: string[]; cardQuantities: Record<string, number> }> {
+): Promise<{ cardQuantities: Record<string, number>; collectionCodes: string[] }> {
   const cardQuantities: Record<string, number> = {};
 
   if (session.collectionMode === 'single') {
@@ -29,12 +29,10 @@ export async function computeSessionCollection(
   }
 
   // Combined or duplicates: gather all participants' packs
-  const allPacks = await Promise.all(
-    session.participants.map(p => getUserOwnedPacks(p.userId))
-  );
+  const allPacks = await Promise.all(session.participants.map((p) => getUserOwnedPacks(p.userId)));
 
   const packSet = new Set(ALWAYS_OWNED_CODES);
-  for (const packs of allPacks) packs.forEach(p => packSet.add(p));
+  for (const packs of allPacks) packs.forEach((p) => packSet.add(p));
 
   if (session.collectionMode === 'duplicates') {
     // Sum card quantities across participants
@@ -42,7 +40,7 @@ export async function computeSessionCollection(
       let total = 0;
       for (const participantPacks of allPacks) {
         const owned = new Set([...ALWAYS_OWNED_CODES, ...participantPacks]);
-        if (card.packCodes.some(pc => owned.has(pc))) total += card.quantity;
+        if (card.packCodes.some((pc) => owned.has(pc))) total += card.quantity;
       }
       if (total > 0) cardQuantities[card.id] = total;
     }
@@ -68,8 +66,7 @@ export function formatSessionForClient(
       userImage: p.user.image,
       heroCardId: p.heroCardId,
       heroName: p.heroCard?.name ?? null,
-      heroImageUrl:
-        p.heroCard?.identities.find((i) => i.identityType === 'hero')?.imageUrl ?? null,
+      heroImageUrl: p.heroCard?.identities.find((i) => i.identityType === 'hero')?.imageUrl ?? null,
       deckId: p.deckId,
       deckName: p.deck?.name ?? null,
       aspects: p.aspects,
@@ -84,13 +81,13 @@ export function formatSessionForClient(
  */
 export function formatTeammates(session: SessionWithParticipants, userId: string) {
   return session.participants
-    .filter(p => p.userId !== userId)
-    .map(p => ({
+    .filter((p) => p.userId !== userId)
+    .map((p) => ({
       userId: p.userId,
       userName: p.user.name,
       userImage: p.user.image,
       heroName: p.heroCard?.name ?? null,
-      heroImageUrl: p.heroCard?.identities.find(i => i.identityType === 'hero')?.imageUrl ?? null,
+      heroImageUrl: p.heroCard?.identities.find((i) => i.identityType === 'hero')?.imageUrl ?? null,
       aspects: p.aspects,
       deckName: p.deck?.name ?? null,
     }));
@@ -121,7 +118,7 @@ export function getTeammateUniqueCards(
   cardPool: CardPoolItem[]
 ): Record<string, string[]> {
   const result: Record<string, string[]> = {};
-  const cardById = new Map(cardPool.map(c => [c.id, c]));
+  const cardById = new Map(cardPool.map((c) => [c.id, c]));
 
   for (const p of session.participants) {
     if (p.userId === userId || !p.deck) continue;

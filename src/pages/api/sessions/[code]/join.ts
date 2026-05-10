@@ -1,8 +1,9 @@
-import type { APIRoute } from 'astro';
 import { requireAuth } from '../../../../lib/auth';
 import { prisma } from '../../../../lib/db';
-import { getSessionByCode, formatSessionForClient } from '../../../../lib/sessions';
-import { pusher, sessionChannel, EVENTS } from '../../../../lib/pusher';
+import { EVENTS, pusher, sessionChannel } from '../../../../lib/pusher';
+import { formatSessionForClient, getSessionByCode } from '../../../../lib/sessions';
+
+import type { APIRoute } from 'astro';
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });

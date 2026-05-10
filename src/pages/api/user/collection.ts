@@ -1,11 +1,12 @@
-import type { APIRoute } from 'astro';
 import { requireAuth } from '../../../lib/auth';
 import { prisma } from '../../../lib/db';
 import { ALL_PACKS, ALWAYS_OWNED_CODES } from '../../../lib/packs';
 
-const VALID_CODES = new Set(ALL_PACKS.map(p => p.code));
+import type { APIRoute } from 'astro';
 
-export const PUT: APIRoute = async context => {
+const VALID_CODES = new Set(ALL_PACKS.map((p) => p.code));
+
+export const PUT: APIRoute = async (context) => {
   const authResult = await requireAuth(context);
   if (authResult instanceof Response) return authResult;
   const user = authResult;
@@ -17,12 +18,12 @@ export const PUT: APIRoute = async context => {
     return new Response('Invalid JSON', { status: 400 });
   }
 
-  if (!Array.isArray(body) || !body.every(x => typeof x === 'string')) {
+  if (!Array.isArray(body) || !body.every((x) => typeof x === 'string')) {
     return new Response('Expected array of pack codes', { status: 400 });
   }
 
   const codes = (body as string[]).filter(
-    code => VALID_CODES.has(code) && !ALWAYS_OWNED_CODES.has(code)
+    (code) => VALID_CODES.has(code) && !ALWAYS_OWNED_CODES.has(code)
   );
 
   await prisma.user.update({
