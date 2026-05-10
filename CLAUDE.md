@@ -42,6 +42,7 @@ Additional models in the schema:
 `auth-astro` wraps Auth.js. The integration **must be listed in `astro.config.ts` integrations** (not just imported in `auth.config.ts`) — this is what exposes the `auth:config` virtual module. OAuth (Google and Discord) upserts the user to Postgres inside the `jwt` callback in `auth.config.ts`; the resulting DB user id is stored as `token.dbUserId` and forwarded to `session.user.id`.
 
 Helper functions live in `src/lib/auth.ts`:
+
 - `getUser(context)` — returns session user or null
 - `requireAuth(context)` — redirects to sign-in if unauthenticated
 - `requireAdmin(context)` — returns user if admin flag is set, null otherwise (does not redirect)
@@ -136,21 +137,33 @@ import { formatCardText } from '@/lib/cardFormatting';
 
 Configured in both `tsconfig.json` (`paths`) and `astro.config.ts` (`vite.resolve.alias`) so the alias works in Astro frontmatter, React components, and client `<script>` tags alike.
 
+### Alphabetical ordering
+
+Two ordering rules apply to all `src/**` files:
+
+1. **Imports** sort alphabetically by the source string after `from` (case-sensitive ASCII). External packages and `@/` aliases share one ordered list. `import type` lines interleave with value imports under the same rule.
+2. **Top-level declarations** (exports and locals: types, interfaces, consts, functions, classes) sort alphabetically by name in a single ASCII-ordered sequence — uppercase-starting names come before lowercase. Logical grouping (e.g. constants together, then functions) is **not** preserved.
+
+When adding a new declaration to an existing file, insert it in alphabetical position rather than appending. Skip the rule only when reordering would break a runtime dependency (rare in TS due to hoisting).
+
 ## Sessions
 
 Multiplayer deck-building sessions allow players to build decks together with shared or individual card pools.
 
 **Session flow:**
+
 1. **draft** — Owner creates session, sets collection mode
 2. **drafting** — Players join, pick heroes (lock/unlock selections)
 3. **building** — All players locked in, build decks
 4. **completed** — Decks saved
 
 **Collection modes** (`CollectionMode` enum):
+
 - `single` — Only owner's packs available
 - `combined` — Union of all participants' packs (card available if anyone owns it)
 - `duplicates` — Sum quantities across all participants
 
 **Key lib files:**
+
 - `src/lib/sessions.ts` — `getSessionByCode()`, `computeSessionCollection()`, `getTeammateUniqueCards()`, `formatTeammates()`
 - `src/lib/pusher.ts` — Real-time updates via Pusher (`sessionChannel()`, `EVENTS`)
