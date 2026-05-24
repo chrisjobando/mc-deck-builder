@@ -1,19 +1,21 @@
 ---
 import '@/styles/global.css';
 
+import { Toaster } from '@/components/ui/sonner';
+
 interface Props {
   description?: string;
   title?: string;
 }
 
 const {
-  title = 'Marvel Champions Deckbuilder',
+  title = 'MC Deckbuilder',
   description = 'Build and share decks for Marvel Champions: The Card Game.',
 } = Astro.props;
 ---
 
 <!doctype html>
-<html class="dark" lang="en">
+<html class="dark scroll-smooth" lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta content="width=device-width, initial-scale=1.0" name="viewport" />
@@ -24,5 +26,6 @@ const {
   </head>
   <body class="min-h-dvh bg-background font-sans text-foreground antialiased">
     <slot />
+    <Toaster client:load />
   </body>
 </html>

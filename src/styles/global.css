@@ -106,20 +106,13 @@
 }
 
 @theme {
-  /* Marvel aspect colors */
+  /* Marvel aspect colors — the only canonical color encoding in the game. */
   --color-aspect-aggression: oklch(0.55 0.22 25); /* red */
   --color-aspect-justice: oklch(0.78 0.17 90); /* yellow */
   --color-aspect-leadership: oklch(0.58 0.18 250); /* blue */
+  --color-aspect-pool: oklch(0.62 0.22 0); /* deadpool magenta/red */
   --color-aspect-protection: oklch(0.62 0.16 150); /* green */
   --color-aspect-basic: oklch(0.65 0.02 270); /* neutral grey */
-
-  /* Card type colors */
-  --color-type-ally: oklch(0.62 0.18 280);
-  --color-type-event: oklch(0.65 0.16 200);
-  --color-type-support: oklch(0.6 0.15 145);
-  --color-type-upgrade: oklch(0.68 0.18 70);
-  --color-type-resource: oklch(0.55 0.1 260);
-  --color-type-side-scheme: oklch(0.55 0.2 30);
 }
 
 @layer base {
@@ -129,6 +122,11 @@
   body {
     @apply bg-background text-foreground;
   }
+}
+
+/* Outside @layer so it isn't overridden by anything in the cascade. */
+html {
+  scroll-behavior: smooth;
 }
 
 @font-face {

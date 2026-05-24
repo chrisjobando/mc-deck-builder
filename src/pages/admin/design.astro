@@ -1,5 +1,15 @@
 ---
+import { Bookmark } from 'lucide-react';
+
+import EmptyState from '@/components/app/EmptyState';
+import ErrorAlert from '@/components/app/ErrorAlert';
+import AspectChip from '@/components/cards/AspectChip';
+import CardImage from '@/components/cards/CardImage';
+import CardTextOnly from '@/components/cards/CardTextOnly';
+import HeroHeaderStrip from '@/components/cards/HeroHeaderStrip';
+import TypeChip from '@/components/cards/TypeChip';
 import BorderBeamDemo from '@/components/design/BorderBeamDemo.tsx';
+import CardsShowcase from '@/components/design/CardsShowcase';
 import ComponentsShowcase from '@/components/design/ComponentsShowcase.tsx';
 import GlyphGrid from '@/components/design/GlyphGrid.astro';
 import MotionDemo from '@/components/design/MotionDemo.tsx';
@@ -7,7 +17,7 @@ import Section from '@/components/design/Section.astro';
 import ShaderDemo from '@/components/design/ShaderDemo.tsx';
 import Subsection from '@/components/design/Subsection.astro';
 import Swatch from '@/components/design/Swatch.astro';
-import Layout from '@/layouts/Layout.astro';
+import PageShell from '@/layouts/PageShell.astro';
 import { requireAdmin } from '@/lib/auth';
 import { formatCardText } from '@/lib/cardFormatting';
 
@@ -32,16 +42,8 @@ const aspects = [
   { label: 'Justice',    token: '--color-aspect-justice',    className: 'bg-aspect-justice'    },
   { label: 'Leadership', token: '--color-aspect-leadership', className: 'bg-aspect-leadership' },
   { label: 'Protection', token: '--color-aspect-protection', className: 'bg-aspect-protection' },
+  { label: 'Pool',       token: '--color-aspect-pool',       className: 'bg-aspect-pool'       },
   { label: 'Basic',      token: '--color-aspect-basic',      className: 'bg-aspect-basic'      },
-];
-
-const cardTypes = [
-  { label: 'Ally',        token: '--color-type-ally',        className: 'bg-type-ally'        },
-  { label: 'Event',       token: '--color-type-event',       className: 'bg-type-event'       },
-  { label: 'Support',     token: '--color-type-support',     className: 'bg-type-support'     },
-  { label: 'Upgrade',     token: '--color-type-upgrade',     className: 'bg-type-upgrade'     },
-  { label: 'Resource',    token: '--color-type-resource',    className: 'bg-type-resource'    },
-  { label: 'Side scheme', token: '--color-type-side-scheme', className: 'bg-type-side-scheme' },
 ];
 
 const radii = [
@@ -63,11 +65,113 @@ const navItems = [
   { id: 'foundations',   label: 'Foundations'   },
   { id: 'components',    label: 'Components'    },
   { id: 'marvel',        label: 'Marvel-specific' },
+  { id: 'cards',         label: 'Cards & data viz' },
   { id: 'motion',        label: 'Motion & effects' },
+];
+
+// Sample cards for the Cards showcase. Loose-typed (avoids importing the full
+// Prisma DeckCard type into design page frontmatter).
+// Sample cards for the showcase. Most have real hallofheroes URLs to demo
+// CardImage with actual art; one is left imageUrl: null so the CardTextOnly
+// fallback path is also visible in the same grid.
+const sampleCards = [
+  {
+    aspect: 'Leadership', cost: 2, deckLimit: 3, id: 's1',
+    imageUrl: 'https://hallofheroeslcg.com/wp-content/uploads/2026/03/58003.jpg',
+    isUnique: false,
+    name: 'Make the Call',
+    text: '[[hero action]] Search your deck for an [unique] ally and put it into play. Shuffle your deck.',
+    traits: 'S.H.I.E.L.D.', type: 'event',
+  },
+  {
+    aspect: 'Aggression', cost: 3, deckLimit: 3, id: 's2',
+    imageUrl: 'https://hallofheroeslcg.com/wp-content/uploads/2026/03/58004.jpg',
+    isUnique: false,
+    name: 'Relentless Assault',
+    text: '[[hero action]] You make two basic attacks against the same enemy.',
+    traits: null, type: 'event',
+  },
+  {
+    aspect: 'Justice', cost: 1, deckLimit: 3, id: 's3',
+    imageUrl: 'https://hallofheroeslcg.com/wp-content/uploads/2026/03/58005.jpg',
+    isUnique: false,
+    name: 'For Justice!',
+    text: '[[hero action]] Choose a scheme. Remove 1 threat from it for each [hero] symbol present. Draw a card.',
+    traits: null, type: 'event',
+  },
+  {
+    aspect: 'Protection', cost: 0, deckLimit: 3, id: 's4',
+    imageUrl: 'https://hallofheroeslcg.com/wp-content/uploads/2026/03/58016.jpg',
+    isUnique: false,
+    name: 'The Best Defense…',
+    text: '[[interrupt]] When the villain initiates an attack against you, discard 1 card from your hand to prevent 2 damage.',
+    traits: null, type: 'event',
+  },
+  {
+    aspect: 'Leadership', cost: 4, deckLimit: 1, id: 's5',
+    imageUrl: 'https://hallofheroeslcg.com/wp-content/uploads/2019/12/peter0a.jpg',
+    isUnique: true,
+    name: 'Nick Fury',
+    text: 'When Nick Fury enters play, draw 3 cards.',
+    traits: 'S.H.I.E.L.D. Leader.', type: 'ally',
+  },
+  {
+    aspect: 'Basic', cost: 1, deckLimit: 3, id: 's6',
+    imageUrl: 'https://hallofheroeslcg.com/wp-content/uploads/2026/03/58006.jpg',
+    isUnique: false,
+    name: 'Energy',
+    text: null,
+    traits: null, type: 'resource',
+  },
+  {
+    aspect: 'Pool', cost: 2, deckLimit: 3, id: 's7',
+    imageUrl: 'https://hallofheroeslcg.com/wp-content/uploads/2026/03/58002.jpg',
+    isUnique: false,
+    name: 'Chimichangas',
+    text: '[[hero action]] You heal 2 damage and draw a card. (Deadpool only.)',
+    traits: 'Item.', type: 'upgrade',
+  },
+  {
+    aspect: 'Aggression', cost: 2, deckLimit: 3, id: 's8',
+    imageUrl: null, isUnique: false,
+    name: 'Skilled Strike',
+    text: '[[hero action]] You make a basic attack. The attack deals +2 damage.',
+    traits: null, type: 'event',
+  },
+];
+
+const sampleHero = {
+  health: 10,
+  id: 'sample-hero',
+  name: 'Ant-Man',
+  packName: 'Ant-Man Hero Pack',
+};
+// Three-identity hero to exercise multi-identity layout (hero + hero_2 +
+// alter_ego). Hand size shows first on every identity; hero-side identities
+// expose attack/thwart/defense; alter-ego exposes recover.
+const sampleIdentities = [
+  {
+    attack: 2, defense: 2, handSize: 6, id: 'sample-hero-a',
+    identityType: 'hero', imageUrl: null,
+    name: 'Ant-Man', recover: null,
+    thwart: 1, traits: 'Avenger. Tech.',
+  },
+  {
+    attack: 3, defense: 1, handSize: 4, id: 'sample-hero-b',
+    identityType: 'hero_2', imageUrl: null,
+    name: 'Giant-Man', recover: null,
+    thwart: 2, traits: 'Avenger. Tech.',
+  },
+  {
+    attack: null, defense: null, handSize: 5, id: 'sample-hero-c',
+    identityType: 'alter_ego', imageUrl: null,
+    name: 'Scott Lang', recover: 3,
+    thwart: null, traits: 'Tech. Criminal.',
+  },
 ];
 ---
 
-<Layout title="Design system · MC Deckbuilder">
+<PageShell title="Design system · MC Deckbuilder">
   <div class="mx-auto grid w-full max-w-7xl gap-10 px-6 py-10 lg:grid-cols-[14rem_1fr]">
     {/* Sidebar */}
     <aside class="hidden lg:sticky lg:top-10 lg:block lg:self-start">
@@ -81,7 +185,8 @@ const navItems = [
       <nav class="mt-6 space-y-1">
         {navItems.map(item => (
           <a
-            class="block rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            class="block rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground [&.is-active]:bg-muted [&.is-active]:text-foreground"
+            data-section-link
             href={`#${item.id}`}
           >
             {item.label}
@@ -119,14 +224,6 @@ const navItems = [
           <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-5">
             {aspects.map(a => (
               <Swatch className={a.className} label={a.label} token={a.token} />
-            ))}
-          </div>
-        </Subsection>
-
-        <Subsection description="Playable card types in deck_cards." title="Card types">
-          <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-6">
-            {cardTypes.map(c => (
-              <Swatch className={c.className} label={c.label} token={c.token} />
             ))}
           </div>
         </Subsection>
@@ -209,25 +306,83 @@ const navItems = [
           </div>
         </Subsection>
 
-        <Subsection title="Card-type chips">
-          <div class="flex flex-wrap gap-2">
-            {cardTypes.map(c => (
-              <span
-                class:list={[
-                  'inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold tracking-wide text-white shadow-sm',
-                  c.className,
-                ]}
-              >
-                {c.label}
-              </span>
-            ))}
-          </div>
-        </Subsection>
-
         <Subsection description="Routed through formatCardText() from src/lib/cardFormatting.ts." title="Formatted card text">
           <div class="rounded-xl border border-border/60 bg-card/40 p-6">
             <div class="text-base leading-relaxed text-foreground" set:html={sampleCardText} />
           </div>
+        </Subsection>
+      </Section>
+
+      <Section
+        description="Reusable building blocks for /browse, /heroes, /decks, and the deck builder."
+        id="cards"
+        title="Cards & data viz"
+      >
+        <Subsection description="AspectChip + TypeChip render label-only pills with CSS-variable backgrounds (single source of truth in global.css)." title="Chips (real components)">
+          <div class="space-y-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <AspectChip aspect="Aggression" />
+              <AspectChip aspect="Justice" />
+              <AspectChip aspect="Leadership" />
+              <AspectChip aspect="Protection" />
+              <AspectChip aspect="Pool" />
+              <AspectChip aspect="Basic" />
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <TypeChip type="ally" />
+              <TypeChip type="event" />
+              <TypeChip type="support" />
+              <TypeChip type="upgrade" />
+              <TypeChip type="resource" />
+              <TypeChip type="player_side_scheme" />
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span>xs size →</span>
+              <AspectChip aspect="Aggression" size="xs" />
+              <TypeChip size="xs" type="ally" />
+            </div>
+          </div>
+        </Subsection>
+
+        <Subsection description="CardImage renders the imageUrl when set; otherwise falls through to CardTextOnly. Top row: real images. Bottom row: text-only fallback." title="Card image + text fallback">
+          <div class="space-y-3">
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+              <CardImage card={sampleCards[0]} />
+              <CardImage card={sampleCards[4]} />
+              <CardImage card={sampleCards[6]} />
+              <CardImage card={sampleCards[7]} />
+            </div>
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+              <CardTextOnly card={sampleCards[0]} />
+              <CardTextOnly card={sampleCards[1]} />
+              <CardTextOnly card={sampleCards[2]} />
+              <CardTextOnly card={sampleCards[6]} />
+            </div>
+          </div>
+        </Subsection>
+
+        <Subsection description="Hover a tile to preview, click to open the detail dialog. The Add button updates the deck pane on the right." title="CardTile pool + DeckPane (interactive)">
+          <CardsShowcase client:load samples={sampleCards} />
+        </Subsection>
+
+        <Subsection description="Identity panels stack on mobile, grid on md+." title="HeroHeaderStrip">
+          <HeroHeaderStrip hero={sampleHero} identities={sampleIdentities} />
+        </Subsection>
+
+        <Subsection description="Used for 'no decks yet' / 'no results' on browse, decks, and search." title="EmptyState">
+          <EmptyState
+            action={{ href: '/build', label: 'Build a deck' }}
+            body="Get started by creating your first deck — pick a hero, an aspect, and start adding cards."
+            icon={Bookmark}
+            title="No decks yet"
+          />
+        </Subsection>
+
+        <Subsection description="ErrorAlert wraps shadcn Alert destructive with consistent slots. Use sonner toast.error() for ephemeral failures." title="ErrorAlert">
+          <ErrorAlert
+            description="Your invite code did not match any active session. Double-check the 6-character code and try again."
+            title="Session not found"
+          />
         </Subsection>
       </Section>
 
@@ -264,4 +419,61 @@ const navItems = [
       </Section>
     </main>
   </div>
-</Layout>
+</PageShell>
+
+<script>
+  // Scroll-spy: toggles `.is-active` on the left-nav link whose section is
+  // currently in view, and mirrors the choice into `aria-current`.
+  // Regular <script> tag — processed by Vite, supports TS/modules.
+  const links = Array.from(
+    document.querySelectorAll<HTMLAnchorElement>('a[data-section-link]'),
+  );
+  const sections = Array.from(document.querySelectorAll<HTMLElement>('section[id]'));
+
+  function setActive(id: string) {
+    for (const link of links) {
+      const match = link.getAttribute('href') === `#${id}`;
+      link.classList.toggle('is-active', match);
+      if (match) link.setAttribute('aria-current', 'true');
+      else link.removeAttribute('aria-current');
+    }
+  }
+
+  // Pick the section whose top is closest to the viewport's active band.
+  // rootMargin biases activation to the upper third of the viewport.
+  const observer = new IntersectionObserver(
+    (entries) => {
+      // Prefer the most-visible intersecting section.
+      const visible = entries
+        .filter((e) => e.isIntersecting)
+        .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+      if (visible[0]?.target.id) setActive(visible[0].target.id);
+    },
+    {
+      rootMargin: '-30% 0px -60% 0px',
+      threshold: [0, 0.25, 0.5, 0.75, 1],
+    },
+  );
+
+  for (const s of sections) observer.observe(s);
+
+  // Set an initial active link from the URL hash, or fall back to the first section.
+  const initial = location.hash.replace(/^#/, '') || sections[0]?.id;
+  if (initial) setActive(initial);
+
+  // JS-based smooth scroll fallback: works even if `scroll-behavior: smooth`
+  // on <html> is overridden in the cascade by something we don't see.
+  for (const link of links) {
+    link.addEventListener('click', (e) => {
+      const href = link.getAttribute('href') ?? '';
+      const id = href.replace(/^#/, '');
+      const target = document.getElementById(id);
+      if (!target) return;
+      e.preventDefault();
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      // Keep URL hash in sync without triggering an instant jump.
+      history.replaceState(null, '', `#${id}`);
+      setActive(id);
+    });
+  }
+</script>

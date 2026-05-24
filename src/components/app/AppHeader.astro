@@ -1,0 +1,56 @@
+---
+import MobileNav from '@/components/app/MobileNav';
+import UserMenu from '@/components/app/UserMenu';
+import { getUserWithAdmin } from '@/lib/auth';
+import { cn } from '@/lib/utils';
+
+const user = await getUserWithAdmin(Astro);
+const currentPath = Astro.url.pathname + Astro.url.search;
+
+const navItems = [
+  { href: '/heroes', label: 'Heroes' },
+  { href: '/browse', label: 'Browse' },
+  { href: '/decks', label: 'Decks' },
+];
+
+function isActive(href: string) {
+  return Astro.url.pathname === href || Astro.url.pathname.startsWith(href + '/');
+}
+---
+
+<header
+  class="sticky top-0 z-40 w-full border-b border-border/60 bg-background/80 backdrop-blur"
+>
+  <div class="mx-auto flex h-14 max-w-7xl items-center gap-6 px-4">
+    <a class="text-base font-semibold tracking-tight text-foreground" href="/">
+      MC Deckbuilder
+    </a>
+
+    <nav class="hidden flex-1 items-center gap-1 md:flex">
+      {
+        navItems.map((item) => (
+          <a
+            class:list={[
+              'rounded-md px-2 py-1.5 text-sm font-medium transition-colors',
+              isActive(item.href)
+                ? 'text-foreground'
+                : 'text-muted-foreground hover:text-foreground',
+            ]}
+            href={item.href}
+          >
+            {item.label}
+          </a>
+        ))
+      }
+    </nav>
+
+    <div class={cn('flex items-center gap-2', 'md:ml-auto ml-auto')}>
+      <div class="hidden md:block">
+        <UserMenu client:load currentPath={currentPath} user={user} />
+      </div>
+      <div class="md:hidden">
+        <MobileNav client:load currentPath={currentPath} navItems={navItems} user={user} />
+      </div>
+    </div>
+  </div>
+</header>

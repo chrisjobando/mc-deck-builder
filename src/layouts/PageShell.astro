@@ -1,0 +1,18 @@
+---
+import AppHeader from '@/components/app/AppHeader.astro';
+import Layout from '@/layouts/Layout.astro';
+
+interface Props {
+  description?: string;
+  title?: string;
+}
+
+const { description, title } = Astro.props;
+---
+
+<Layout description={description} title={title}>
+  <AppHeader />
+  <main class="mx-auto w-full max-w-7xl px-4 py-6">
+    <slot />
+  </main>
+</Layout>

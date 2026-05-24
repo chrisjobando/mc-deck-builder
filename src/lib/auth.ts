@@ -17,6 +17,20 @@ export async function getUserOwnedPacks(userId: string): Promise<string[]> {
   return dbUser?.ownedPacks ?? [];
 }
 
+/**
+ * Session user enriched with `isAdmin` from the DB. Returns null for anonymous.
+ * Used by `<AppHeader />` to decide whether to render the Admin link.
+ */
+export async function getUserWithAdmin(context: APIContext) {
+  const sessionUser = await getUser(context);
+  if (!sessionUser?.id) return null;
+  const dbUser = await prisma.user.findUnique({
+    where: { id: sessionUser.id },
+    select: { isAdmin: true },
+  });
+  return { ...sessionUser, isAdmin: dbUser?.isAdmin ?? false };
+}
+
 export async function requireAdmin(context: APIContext) {
   const user = await getUser(context);
   if (!user?.id) return null;

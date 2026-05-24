@@ -326,7 +326,7 @@ export default function ComponentsShowcase() {
 
         <Block title="Separator · Scroll area">
           <div className="w-full max-w-md space-y-3">
-            <div className="flex items-center gap-3 text-sm">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
               <span>Aggression</span>
               <Separator className="h-4" orientation="vertical" />
               <span>Justice</span>
