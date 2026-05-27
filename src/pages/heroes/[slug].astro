@@ -1,0 +1,81 @@
+---
+import { Sparkles } from 'lucide-react';
+
+import EmptyState from '@/components/app/EmptyState';
+import CardGrid from '@/components/cards/CardGrid';
+import HeroHeaderStrip from '@/components/cards/HeroHeaderStrip';
+import PageShell from '@/layouts/PageShell.astro';
+import { getUser } from '@/lib/auth';
+import { signInWithReturn } from '@/lib/clientFetch';
+import { prisma } from '@/lib/db';
+import { heroSlug } from '@/lib/utils';
+
+const { slug } = Astro.params;
+const id = slug?.split('-').pop();
+
+const hero = id
+  ? await prisma.heroCard.findUnique({ where: { id }, include: { identities: true } })
+  : null;
+
+if (!hero) {
+  return new Response(null, { status: 404 });
+}
+
+// Redirect to the canonical slug if the name portion differs.
+const canonical = heroSlug(hero.name, hero.id);
+if (canonical !== slug) {
+  return Astro.redirect(`/heroes/${canonical}`, 301);
+}
+
+const [user, heroCards] = await Promise.all([
+  getUser(Astro),
+  prisma.deckCard.findMany({
+    where: { heroId: hero.id },
+    orderBy: [{ setPosition: 'asc' }, { name: 'asc' }],
+  }),
+]);
+
+const buildHref = user
+  ? `/build?hero=${hero.id}`
+  : signInWithReturn(`/build?hero=${hero.id}`);
+const buildLabel = user ? 'Build a deck with this hero' : 'Sign in to build';
+---
+
+<PageShell title={`${hero.name} · MC Deckbuilder`}>
+  <div class="space-y-8">
+    <div class="flex flex-col gap-4">
+      <a class="text-sm text-muted-foreground transition-colors hover:text-foreground" href="/heroes">
+        ← All heroes
+      </a>
+      <HeroHeaderStrip client:load hero={hero} identities={hero.identities} />
+      <div>
+        <a
+          class="inline-flex items-center gap-2 rounded-md bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+          href={buildHref}
+        >
+          <Sparkles className="size-4" />
+          {buildLabel}
+        </a>
+      </div>
+    </div>
+
+    <section class="space-y-4">
+      <header class="space-y-1">
+        <h2 class="text-xl font-semibold tracking-tight text-foreground">Signature cards</h2>
+        <p class="text-sm text-muted-foreground">
+          Hero-specific cards that are always included when you build with {hero.name}.
+        </p>
+      </header>
+      {
+        heroCards.length > 0 ? (
+          <CardGrid cards={heroCards} client:load showSetQuantity />
+        ) : (
+          <EmptyState
+            body="No hero-specific cards found for this hero in the synced data."
+            title="No signature cards"
+          />
+        )
+      }
+    </section>
+  </div>
+</PageShell>

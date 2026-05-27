@@ -1,6 +1,16 @@
 export const COST_BUCKETS = [0, 1, 2, 3, 4] as const;
 const G = (char: string) => `<span class="marvel-glyph">${char}</span>`;
 
+/**
+ * Resolve the aspect label to display for a card. Hero-specific cards
+ * (`heroId` set) have a null `aspect` in the data (MarvelCDB faction `hero`),
+ * so they surface as the dedicated "Hero" pill rather than defaulting to Basic.
+ */
+export function displayAspect(card: { aspect?: string | null; heroId?: string | null }): string {
+  if (card.heroId) return 'Hero';
+  return card.aspect ?? 'Basic';
+}
+
 export function formatCardText(text: string): string {
   return text
     .replace(/\[\[([^\]]+)\]\]/g, '<strong class="uppercase">$1</strong>')

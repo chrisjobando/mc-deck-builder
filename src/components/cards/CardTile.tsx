@@ -16,14 +16,24 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
-import { formatCardText, formatTraits } from '@/lib/cardFormatting';
+import { displayAspect, formatCardText, formatTraits } from '@/lib/cardFormatting';
 import { cn } from '@/lib/utils';
 
 import type { DeckCard } from '@/lib/db';
 
 type CardTileCard = Pick<
   DeckCard,
-  'aspect' | 'cost' | 'id' | 'imageUrl' | 'isUnique' | 'name' | 'text' | 'traits' | 'type'
+  | 'aspect'
+  | 'cost'
+  | 'heroId'
+  | 'id'
+  | 'imageUrl'
+  | 'isUnique'
+  | 'name'
+  | 'quantity'
+  | 'text'
+  | 'traits'
+  | 'type'
 >;
 
 type Props = {
@@ -35,6 +45,12 @@ type Props = {
   disabled?: boolean;
   /** Optional callback when the Add button is clicked. If omitted, no Add button renders. */
   onAdd?: (card: CardTileCard) => void;
+  /**
+   * Show the card's set quantity (copies printed in the product) in the
+   * bottom-right when there's no deck count. Used on browse / hero pages where
+   * there's no deck context.
+   */
+  showSetQuantity?: boolean;
 };
 
 /**
@@ -46,11 +62,20 @@ type Props = {
  *    (when `onAdd` is provided).
  *  - Add button on the tile itself is a separate click target with `stopPropagation`.
  */
-export default function CardTile({ card, className, count, disabled, onAdd }: Props) {
+export default function CardTile({
+  card,
+  className,
+  count,
+  disabled,
+  onAdd,
+  showSetQuantity,
+}: Props) {
   const [open, setOpen] = useState(false);
+  const aspect = displayAspect(card);
   const formattedText = card.text ? formatCardText(card.text) : '';
   const traits = formatTraits(card.traits);
   const canAdd = !!onAdd && !disabled;
+  const inDeck = count && count > 0 ? count : 0;
 
   return (
     <>
@@ -67,24 +92,25 @@ export default function CardTile({ card, className, count, disabled, onAdd }: Pr
             type="button"
           >
             <CardImage card={card} compact />
-            {/* Cost badge — only over a real image. CardTextOnly already
-                renders its own cost circle when imageUrl is null. */}
-            {card.cost != null && card.imageUrl ? (
-              <span className="absolute left-1.5 top-1.5 flex size-7 items-center justify-center rounded-full bg-background/90 font-mono text-sm font-bold text-foreground shadow-sm backdrop-blur">
-                {card.cost}
+            {/* No cost badge over real art — the card image already shows the
+                cost. CardTextOnly renders its own cost circle when imageUrl
+                is null (no art to read it from). */}
+            {/* Bottom-right: deck count (primary) takes priority; otherwise the
+                card's set quantity (neutral) when requested. */}
+            {inDeck > 0 ? (
+              <span className="absolute bottom-1.5 right-1.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-1.5 font-mono text-xs font-bold text-primary-foreground shadow-sm">
+                ×{inDeck}
+              </span>
+            ) : showSetQuantity && card.quantity != null ? (
+              <span className="absolute bottom-1.5 right-1.5 flex h-6 min-w-6 items-center justify-center rounded-full border border-border bg-background/90 px-1.5 font-mono text-xs font-semibold text-foreground shadow-sm backdrop-blur">
+                ×{card.quantity}
               </span>
             ) : null}
-            {/* Count badge */}
-            {count && count > 0 ? (
-              <span className="absolute right-1.5 top-1.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-1.5 font-mono text-xs font-bold text-primary-foreground shadow-sm">
-                ×{count}
-              </span>
-            ) : null}
-            {/* Add affordance */}
+            {/* Add affordance, top-right on hover */}
             {canAdd ? (
               <span
                 aria-hidden
-                className="absolute bottom-1.5 right-1.5 inline-flex size-7 items-center justify-center rounded-full bg-primary text-primary-foreground opacity-0 shadow-sm transition group-hover:opacity-100"
+                className="absolute right-1.5 top-1.5 inline-flex size-7 items-center justify-center rounded-full bg-primary text-primary-foreground opacity-0 shadow-sm transition group-hover:opacity-100"
                 onClick={(e) => {
                   e.stopPropagation();
                   onAdd?.(card);
@@ -98,11 +124,16 @@ export default function CardTile({ card, className, count, disabled, onAdd }: Pr
         </HoverCardTrigger>
         <HoverCardContent align="start" className="space-y-2" side="right">
           <div className="flex flex-wrap items-center gap-1.5">
-            <AspectChip aspect={card.aspect} size="xs" />
+            <AspectChip aspect={aspect} size="xs" />
             <TypeChip size="xs" type={card.type} />
             {card.isUnique ? (
               <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Unique
+              </span>
+            ) : null}
+            {inDeck > 0 ? (
+              <span className="ml-auto rounded-full bg-primary px-2 py-0.5 font-mono text-[11px] font-bold text-primary-foreground">
+                ×{inDeck} in deck
               </span>
             ) : null}
           </div>
@@ -125,7 +156,7 @@ export default function CardTile({ card, className, count, disabled, onAdd }: Pr
             <DialogTitle>{card.name}</DialogTitle>
             <DialogDescription asChild>
               <div className="flex flex-wrap items-center gap-1.5">
-                <AspectChip aspect={card.aspect} size="xs" />
+                <AspectChip aspect={aspect} size="xs" />
                 <TypeChip size="xs" type={card.type} />
                 {card.cost != null ? (
                   <span className="font-mono text-xs text-muted-foreground">Cost {card.cost}</span>
@@ -133,6 +164,11 @@ export default function CardTile({ card, className, count, disabled, onAdd }: Pr
                 {card.isUnique ? (
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                     Unique
+                  </span>
+                ) : null}
+                {inDeck > 0 ? (
+                  <span className="rounded-full bg-primary px-2 py-0.5 font-mono text-[11px] font-bold text-primary-foreground">
+                    ×{inDeck} in deck
                   </span>
                 ) : null}
               </div>

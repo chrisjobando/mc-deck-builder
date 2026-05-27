@@ -1,13 +1,13 @@
 import AspectChip from '@/components/cards/AspectChip';
 import TypeChip from '@/components/cards/TypeChip';
-import { formatCardText, formatTraits } from '@/lib/cardFormatting';
+import { displayAspect, formatCardText, formatTraits } from '@/lib/cardFormatting';
 import { cn } from '@/lib/utils';
 
 import type { DeckCard } from '@/lib/db';
 
 type CardLike = Pick<
   DeckCard,
-  'aspect' | 'cost' | 'isUnique' | 'name' | 'text' | 'traits' | 'type'
+  'aspect' | 'cost' | 'heroId' | 'isUnique' | 'name' | 'text' | 'traits' | 'type'
 >;
 
 type Props = {
@@ -27,7 +27,8 @@ type Props = {
  * mode the chip row + traits are dropped so the card breathes inside a tile.
  */
 export default function CardTextOnly({ card, className, compact = false }: Props) {
-  const aspectSlug = (card.aspect ?? 'basic').toLowerCase();
+  const aspect = displayAspect(card);
+  const aspectSlug = aspect.toLowerCase();
   const traits = formatTraits(card.traits);
   const formattedText = card.text ? formatCardText(card.text) : '';
 
@@ -44,7 +45,7 @@ export default function CardTextOnly({ card, className, compact = false }: Props
     >
       {compact ? null : (
         <div className="flex flex-wrap items-center gap-1.5">
-          <AspectChip aspect={card.aspect} size="xs" />
+          <AspectChip aspect={aspect} size="xs" />
           <TypeChip size="xs" type={card.type} />
         </div>
       )}

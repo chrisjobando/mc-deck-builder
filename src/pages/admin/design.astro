@@ -76,7 +76,7 @@ const navItems = [
 // fallback path is also visible in the same grid.
 const sampleCards = [
   {
-    aspect: 'Leadership', cost: 2, deckLimit: 3, id: 's1',
+    aspect: 'Leadership', cost: 2, deckLimit: 3, id: 's1', quantity: 1,
     imageUrl: 'https://hallofheroeslcg.com/wp-content/uploads/2026/03/58003.jpg',
     isUnique: false,
     name: 'Make the Call',
@@ -84,7 +84,7 @@ const sampleCards = [
     traits: 'S.H.I.E.L.D.', type: 'event',
   },
   {
-    aspect: 'Aggression', cost: 3, deckLimit: 3, id: 's2',
+    aspect: 'Aggression', cost: 3, deckLimit: 3, id: 's2', quantity: 3,
     imageUrl: 'https://hallofheroeslcg.com/wp-content/uploads/2026/03/58004.jpg',
     isUnique: false,
     name: 'Relentless Assault',
@@ -92,7 +92,7 @@ const sampleCards = [
     traits: null, type: 'event',
   },
   {
-    aspect: 'Justice', cost: 1, deckLimit: 3, id: 's3',
+    aspect: 'Justice', cost: 1, deckLimit: 3, id: 's3', quantity: 2,
     imageUrl: 'https://hallofheroeslcg.com/wp-content/uploads/2026/03/58005.jpg',
     isUnique: false,
     name: 'For Justice!',
@@ -100,7 +100,7 @@ const sampleCards = [
     traits: null, type: 'event',
   },
   {
-    aspect: 'Protection', cost: 0, deckLimit: 3, id: 's4',
+    aspect: 'Protection', cost: 0, deckLimit: 3, id: 's4', quantity: 2,
     imageUrl: 'https://hallofheroeslcg.com/wp-content/uploads/2026/03/58016.jpg',
     isUnique: false,
     name: 'The Best Defense…',
@@ -108,7 +108,7 @@ const sampleCards = [
     traits: null, type: 'event',
   },
   {
-    aspect: 'Leadership', cost: 4, deckLimit: 1, id: 's5',
+    aspect: 'Leadership', cost: 4, deckLimit: 1, id: 's5', quantity: 1,
     imageUrl: 'https://hallofheroeslcg.com/wp-content/uploads/2019/12/peter0a.jpg',
     isUnique: true,
     name: 'Nick Fury',
@@ -116,7 +116,7 @@ const sampleCards = [
     traits: 'S.H.I.E.L.D. Leader.', type: 'ally',
   },
   {
-    aspect: 'Basic', cost: 1, deckLimit: 3, id: 's6',
+    aspect: 'Basic', cost: 1, deckLimit: 3, id: 's6', quantity: 2,
     imageUrl: 'https://hallofheroeslcg.com/wp-content/uploads/2026/03/58006.jpg',
     isUnique: false,
     name: 'Energy',
@@ -124,7 +124,7 @@ const sampleCards = [
     traits: null, type: 'resource',
   },
   {
-    aspect: 'Pool', cost: 2, deckLimit: 3, id: 's7',
+    aspect: 'Pool', cost: 2, deckLimit: 3, id: 's7', quantity: 1,
     imageUrl: 'https://hallofheroeslcg.com/wp-content/uploads/2026/03/58002.jpg',
     isUnique: false,
     name: 'Chimichangas',
@@ -132,7 +132,7 @@ const sampleCards = [
     traits: 'Item.', type: 'upgrade',
   },
   {
-    aspect: 'Aggression', cost: 2, deckLimit: 3, id: 's8',
+    aspect: 'Aggression', cost: 2, deckLimit: 3, id: 's8', quantity: 3,
     imageUrl: null, isUnique: false,
     name: 'Skilled Strike',
     text: '[[hero action]] You make a basic attack. The attack deals +2 damage.',
@@ -154,18 +154,21 @@ const sampleIdentities = [
     attack: 2, defense: 2, handSize: 6, id: 'sample-hero-a',
     identityType: 'hero', imageUrl: null,
     name: 'Ant-Man', recover: null,
+    text: '[[hero action]] Change size to flip to your Giant-Man form.',
     thwart: 1, traits: 'Avenger. Tech.',
   },
   {
     attack: 3, defense: 1, handSize: 4, id: 'sample-hero-b',
     identityType: 'hero_2', imageUrl: null,
     name: 'Giant-Man', recover: null,
+    text: '[[hero action]] Change size to flip to your Ant-Man form.',
     thwart: 2, traits: 'Avenger. Tech.',
   },
   {
     attack: null, defense: null, handSize: 5, id: 'sample-hero-c',
     identityType: 'alter_ego', imageUrl: null,
     name: 'Scott Lang', recover: 3,
+    text: '[[interrupt]] When you flip to your hero form, draw a card.',
     thwart: null, traits: 'Tech. Criminal.',
   },
 ];
@@ -365,8 +368,8 @@ const sampleIdentities = [
           <CardsShowcase client:load samples={sampleCards} />
         </Subsection>
 
-        <Subsection description="Identity panels stack on mobile, grid on md+." title="HeroHeaderStrip">
-          <HeroHeaderStrip hero={sampleHero} identities={sampleIdentities} />
+        <Subsection description="Single identity preview with a side flip (hero ⟷ alter-ego) and a mode switcher when a side has multiple forms. Click the preview for the detail modal." title="HeroHeaderStrip">
+          <HeroHeaderStrip client:load hero={sampleHero} identities={sampleIdentities} />
         </Subsection>
 
         <Subsection description="Used for 'no decks yet' / 'no results' on browse, decks, and search." title="EmptyState">

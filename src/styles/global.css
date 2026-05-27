@@ -113,6 +113,7 @@
   --color-aspect-pool: oklch(0.62 0.22 0); /* deadpool magenta/red */
   --color-aspect-protection: oklch(0.62 0.16 150); /* green */
   --color-aspect-basic: oklch(0.65 0.02 270); /* neutral grey */
+  --color-aspect-hero: oklch(0.7 0.14 70); /* hero-specific signature cards — gold */
 }
 
 @layer base {

@@ -3,13 +3,14 @@
 import { Minus, Plus } from 'lucide-react';
 
 import AspectChip from '@/components/cards/AspectChip';
+import { displayAspect } from '@/lib/cardFormatting';
 import { cn } from '@/lib/utils';
 
 import type { DeckCard } from '@/lib/db';
 
 type CardListItemCard = Pick<
   DeckCard,
-  'aspect' | 'cost' | 'id' | 'imageUrl' | 'isUnique' | 'name' | 'type'
+  'aspect' | 'cost' | 'heroId' | 'id' | 'imageUrl' | 'isUnique' | 'name' | 'type'
 >;
 
 type Props = {
@@ -55,7 +56,7 @@ export default function CardListItem({ card, className, count, disableInc, onDec
           {card.name}
         </div>
         <div className="mt-0.5 flex items-center gap-1.5">
-          <AspectChip aspect={card.aspect} size="xs" />
+          <AspectChip aspect={displayAspect(card)} size="xs" />
         </div>
       </div>
       <div className="flex flex-shrink-0 items-center gap-1">
