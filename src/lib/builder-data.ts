@@ -1,6 +1,80 @@
 import { prisma } from './db';
 export { heroSlug, WARLOCK_ID } from './utils';
 
+/** Trimmed card shape for the /browse grid — only fields the browser renders/filters. */
+export type BrowseCard = {
+  aspect: string | null;
+  cost: number | null;
+  heroId: string | null;
+  id: string;
+  imageUrl: string | null;
+  isUnique: boolean;
+  name: string;
+  packCodes: string[];
+  packs: string[];
+  quantity: number;
+  text: string | null;
+  traits: string | null;
+  type: string;
+};
+
+/**
+ * Lean loader for /browse: queries only deck cards and dedupes non-hero cards
+ * by name + text + resources (so reprints collapse, but same-name/different-
+ * resource cards stay distinct). Hero-specific cards are kept separate. Returns
+ * a trimmed shape — no combat stats, no hero/encounter queries — to keep the
+ * client payload small.
+ */
+export async function loadBrowseCards(): Promise<BrowseCard[]> {
+  const rawCards = await prisma.deckCard.findMany({ orderBy: { name: 'asc' } });
+
+  const lean = (c: (typeof rawCards)[number]): BrowseCard => ({
+    aspect: c.aspect,
+    cost: c.cost,
+    heroId: c.heroId,
+    id: c.id,
+    imageUrl: c.imageUrl,
+    isUnique: c.isUnique,
+    name: c.name,
+    packCodes: c.packCode ? [c.packCode] : [],
+    packs: c.packName ? [c.packName] : [],
+    quantity: c.quantity,
+    text: c.text,
+    traits: c.traits,
+    type: c.type,
+  });
+
+  const byKey = new Map<string, BrowseCard>();
+  const result: BrowseCard[] = [];
+
+  for (const card of rawCards) {
+    if (card.heroId) {
+      result.push(lean(card));
+      continue;
+    }
+    const key = `${card.name}|||${card.text ?? ''}|||${card.resourceEnergy ?? 0}|${card.resourceMental ?? 0}|${card.resourcePhysical ?? 0}|${card.resourceWild ?? 0}`;
+    const existing = byKey.get(key);
+    if (!existing) {
+      const b = lean(card);
+      byKey.set(key, b);
+      result.push(b);
+    } else {
+      if (!existing.imageUrl && card.imageUrl) existing.imageUrl = card.imageUrl;
+      if (card.packName && !existing.packs.includes(card.packName))
+        existing.packs.push(card.packName);
+      if (card.packCode && !existing.packCodes.includes(card.packCode)) {
+        existing.packCodes.push(card.packCode);
+      }
+    }
+  }
+
+  for (const c of result) {
+    c.packs.sort();
+    c.packCodes.sort();
+  }
+  return result;
+}
+
 export async function loadBuilderData() {
   const [heroes, rawCards, heroEncounterRows] = await Promise.all([
     prisma.heroCard.findMany({ orderBy: { name: 'asc' }, include: { identities: true } }),

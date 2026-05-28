@@ -35,6 +35,20 @@ const [user, heroCards] = await Promise.all([
   }),
 ]);
 
+// Group hero-specific cards by setType. 'hero' (regular signature cards) is
+// always rendered first; any other setType is a named special deck — e.g.
+// Doctor Strange's "Invocation", Storm's "Weather Deck", Hercules's "Gift Deck"
+// + "Labor Deck", Iceman's "Frostbite".
+const signatureCards = heroCards.filter((c) => c.setType === 'hero' || !c.setType);
+const specialDecks = new Map<string, typeof heroCards>();
+for (const c of heroCards) {
+  if (c.setType && c.setType !== 'hero') {
+    if (!specialDecks.has(c.setType)) specialDecks.set(c.setType, []);
+    specialDecks.get(c.setType)!.push(c);
+  }
+}
+const specialDeckEntries = [...specialDecks.entries()].sort(([a], [b]) => a.localeCompare(b));
+
 const buildHref = user
   ? `/build?hero=${hero.id}`
   : signInWithReturn(`/build?hero=${hero.id}`);
@@ -67,8 +81,8 @@ const buildLabel = user ? 'Build a deck with this hero' : 'Sign in to build';
         </p>
       </header>
       {
-        heroCards.length > 0 ? (
-          <CardGrid cards={heroCards} client:load showSetQuantity />
+        signatureCards.length > 0 ? (
+          <CardGrid cards={signatureCards} client:load showSetQuantity />
         ) : (
           <EmptyState
             body="No hero-specific cards found for this hero in the synced data."
@@ -77,5 +91,19 @@ const buildLabel = user ? 'Build a deck with this hero' : 'Sign in to build';
         )
       }
     </section>
+
+    {
+      specialDeckEntries.map(([setType, cards]) => (
+        <section class="space-y-4">
+          <header class="space-y-1">
+            <h2 class="text-xl font-semibold tracking-tight text-foreground">{setType}</h2>
+            <p class="text-sm text-muted-foreground">
+              {cards.length} card{cards.length === 1 ? '' : 's'} unique to {hero.name}.
+            </p>
+          </header>
+          <CardGrid cards={cards} client:load showSetQuantity />
+        </section>
+      ))
+    }
   </div>
 </PageShell>
