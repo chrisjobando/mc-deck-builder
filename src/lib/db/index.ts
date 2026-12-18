@@ -29,7 +29,6 @@ export type {
   DeckCard,
   HeroCard,
   HeroIdentity,
-  RulesDocument,
   Session,
   SessionParticipant,
   User,

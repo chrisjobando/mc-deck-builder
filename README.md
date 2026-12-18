@@ -1,6 +1,6 @@
-# Marvel Champions AI Deck Builder
+# Marvel Champions Deck Builder
 
-An AI-powered deck builder for the Marvel Champions LCG. Build optimized decks for 1–4 players with Gemini recommendations based on your owned card collection.
+A deck builder for the Marvel Champions LCG. Browse heroes and player cards and build decks for 1–4 players using your collection.
 
 ## Stack
 
@@ -8,11 +8,10 @@ An AI-powered deck builder for the Marvel Champions LCG. Build optimized decks f
 - **Tailwind CSS v4**
 - **Prisma** + **Supabase** (PostgreSQL)
 - **Auth.js (`@auth/core`)** — Google & Discord OAuth
-- **AI SDK 7** — Google Gemini deck suggestions and rules embeddings
 
 ## Getting Started
 
-Use Node.js 22.23.4 or later in the 22.x line, or Node.js 24+. For a new database, enable the `vector` extension before running `pnpm exec prisma db push`. The rules search uses a `vector(768)` column on `document_chunks`.
+Use Node.js 22.23.4 or later in the 22.x line, or Node.js 24+. For a new database, [enable the `vector` extension](prisma/enable-pgvector.sql) before running `pnpm exec prisma db push`. The schema retains the `vector(768)` column on `document_chunks` to preserve existing rules data.
 
 ```sh
 pnpm install
@@ -23,7 +22,7 @@ pnpm dev
 
 Register `http://localhost:4321/api/auth/callback/google` and `http://localhost:4321/api/auth/callback/discord` with their respective providers. Use the same paths with your HTTPS origin in production. Keep `AUTH_SECRET` stable across deployments to preserve existing sessions.
 
-Run `pnpm exec tsx --test scripts/auth.test.ts` to check the auth routes locally without a database or OAuth credentials.
+Run `pnpm test` to run the Vitest unit tests and the Node.js auth suite without a database or OAuth credentials. To run just one suite, use `pnpm exec vitest run` or `pnpm exec tsx --test scripts/auth.test.ts`.
 
 ## Environment Variables
 
@@ -34,7 +33,6 @@ Run `pnpm exec tsx --test scripts/auth.test.ts` to check the auth routes locally
 | `AUTH_TRUST_HOST`                         | Set to `true`                             |
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET`   | Google OAuth credentials                  |
 | `AUTH_DISCORD_ID` / `AUTH_DISCORD_SECRET` | Discord OAuth credentials                 |
-| `GOOGLE_GENERATIVE_AI_API_KEY`            | Google AI key for Gemini                  |
 
 ## Commands
 

@@ -10,7 +10,6 @@ interface ImportMetaEnv {
   readonly AUTH_SECRET: string;
   readonly AUTH_TRUST_HOST: string;
   readonly DATABASE_URL: string;
-  readonly GOOGLE_GENERATIVE_AI_API_KEY: string;
   readonly SUPABASE_PUBLISHABLE_KEY: string;
   readonly SUPABASE_SECRET_KEY: string;
   readonly SUPABASE_URL: string;

@@ -36,7 +36,7 @@ test('Astro serves the Auth.js routes without a database connection', async (t) 
 
   const session = await fetch(`${base}/session`);
   assert.equal(await session.json(), null);
-  assert.equal((await fetch(`${origin}/api/documents`)).status, 401);
+  assert.equal((await fetch(`${origin}/admin/design`, { redirect: 'manual' })).status, 404);
   const protectedRoute = await fetch(`${origin}/api/sessions`, {
     method: 'POST',
     redirect: 'manual',

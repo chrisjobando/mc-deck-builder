@@ -193,7 +193,7 @@ export default function ComponentsShowcase() {
               0:4 · 1:9 · 2:11 · 3:8 · 4+:8
             </TabsContent>
             <TabsContent className="mt-3 text-sm text-muted-foreground" value="rules">
-              Search rulings via the rules document RAG.
+              Include your hero&rsquo;s signature cards in the 40 to 50 card total.
             </TabsContent>
           </Tabs>
         </Block>

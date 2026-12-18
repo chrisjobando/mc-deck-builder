@@ -6,7 +6,7 @@ Marvel Champions deck builder: Astro SSR on Vercel, React islands, Tailwind v4 a
 
 - Follow `package.json` for Node compatibility. Run `pnpm install --frozen-lockfile` then `pnpm exec prisma generate`. Use `.env.example` for local setup; never print or commit secrets.
 - `pnpm dev` serves `http://localhost:4321`. Check `/browse` and `/heroes` with `DATABASE_URL` configured.
-- Run `pnpm lint`, `pnpm exec tsc --noEmit` and `pnpm format:check`. Prefer targeted fixes over repo-wide formatting. Test auth without credentials via `pnpm exec tsx --test scripts/auth.test.ts`.
+- Run `pnpm lint`, `pnpm exec tsc --noEmit` and `pnpm format:check`. Prefer targeted fixes over repo-wide formatting. `pnpm test` runs Vitest (`src/**/*.test.ts`) and the separate Node auth suite. Test auth alone without credentials via `pnpm exec tsx --test scripts/auth.test.ts`.
 - `pnpm build` generates Prisma Client and builds for Vercel. For Windows symlink errors, retry in a clean copy with `pnpm install --frozen-lockfile --config.node-linker=hoisted`.
 
 ## Source conventions
@@ -23,7 +23,7 @@ Marvel Champions deck builder: Astro SSR on Vercel, React islands, Tailwind v4 a
 - In `src/lib/builder-data.ts`, keep `loadBrowseCards` lean. Deduplicate non-hero reprints by name, text and resources. Preserve hero set entries, pack codes and `loadBuilderData`'s `allIds`. `loadEncounterSets` lists non-hero sets.
 - Use `packs.ts` for pack lists and `ALWAYS_OWNED_CODES`, `utils.ts` for `WARLOCK_ID` and `deckRules.ts` for deck limits, aspects and legality. Ownership is separate from legality.
 - No migration history: **never use `prisma migrate dev`**. Run `pnpm exec prisma validate`, review `pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`, then use `pnpm exec prisma db push` with approval and regenerate the client.
-- Keep `DocumentChunk.embedding` as `Unsupported("vector(768)")?` in Prisma. `src/lib/embeddings.ts` uses raw SQL with `::vector`. Match document and query models and dimensions.
+- Preserve `RulesDocument`, `DocumentChunk` and `DocumentChunk.embedding` (`Unsupported("vector(768)")?`) in Prisma. The app no longer uses them, but removing them would delete stored rules data on `db push`.
 
 ## Authentication and multiplayer
 
