@@ -20,7 +20,8 @@ Marvel Champions deck builder: Astro SSR on Vercel, React islands, Tailwind v4 a
 
 - Preview MarvelCDB changes with `pnpm db:sync --dry-run`. `pnpm db:sync` writes to the database; `--force` bypasses hashes. Confirm target and approval before writes.
 - In `scripts/sync-cards.ts`, update `hashData`, insert and conflict update together for new fields. Preserve `FACTION_TO_ASPECT`, separate hero identities, hero-specific `heroId` links and encounter card exclusions.
-- In `src/lib/builder-data.ts`, keep `loadBrowseCards` lean. Deduplicate non-hero reprints by name, text and resources. Preserve hero set entries, pack codes and `loadBuilderData`'s `allIds`. `loadEncounterSets` lists non-hero sets.
+- In `src/lib/builder-data.ts`, keep `loadBrowseCards` lean. `loadBuilderPool` uses `cardPool.ts` to group reprints by name, text and resources. Preserve hero set entries, `allIds` and per-pack quantities. Determine hero membership by set, not faction alone (Spider-Woman).
+- Use `prepareDeck` for builder saves and imports. Store only chosen cards; count `isSignatureCard` entries once, excluding special decks, permanent and set-aside cards. Keep sideboards separate from `deckStats`. Preview starter list changes with `pnpm db:sync-precons --dry-run` before approved writes.
 - Use `packs.ts` for pack lists and `ALWAYS_OWNED_CODES`, `utils.ts` for `WARLOCK_ID` and `deckRules.ts` for deck limits, aspects and legality. Ownership is separate from legality.
 - No migration history: **never use `prisma migrate dev`**. Run `pnpm exec prisma validate`, review `pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`, then use `pnpm exec prisma db push` with approval and regenerate the client.
 - Preserve `RulesDocument`, `DocumentChunk` and `DocumentChunk.embedding` (`Unsupported("vector(768)")?`) in Prisma. The app no longer uses them, but removing them would delete stored rules data on `db push`.

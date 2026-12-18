@@ -27,6 +27,7 @@ model Deck {
   id                  String               @id @default(uuid())
   name                String
   cards               Json                 @default("[]")
+  sideboard           Json                 @default("[]")
   createdAt           DateTime             @default(now()) @map("created_at")
   description         String?
   heroCardId          String               @map("hero_card_id")
@@ -55,9 +56,21 @@ model HeroCard {
   decks               Deck[]
   encounterCards      EncounterCard[]
   identities          HeroIdentity[]
+  precon              Precon?
   sessionParticipants SessionParticipant[]
 
   @@map("hero_cards")
+}
+
+model Precon {
+  heroId           String   @id @map("hero_id")
+  aspects          Aspect[]
+  cards            Json
+  sourceDecklistId Int      @map("source_decklist_id")
+  syncedAt         DateTime @default(now()) @map("synced_at")
+  hero             HeroCard @relation(fields: [heroId], references: [id])
+
+  @@map("precons")
 }
 
 model HeroIdentity {

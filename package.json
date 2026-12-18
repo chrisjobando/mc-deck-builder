@@ -11,6 +11,7 @@
     "preview": "astro preview",
     "astro": "astro",
     "db:sync": "tsx scripts/sync-cards.ts",
+    "db:sync-precons": "tsx scripts/sync-precons.ts",
     "test": "vitest run && tsx --test scripts/auth.test.ts",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

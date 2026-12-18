@@ -1,17 +1,32 @@
+import { formatTraits } from '@/lib/cardFormatting';
+import { countOwned } from '@/lib/cardPool';
 import { WARLOCK_ID } from '@/lib/utils';
 
 import type { Aspect, DeckCard, HeroCard } from '@/lib/db';
 import type { DeckJson } from '@/lib/types';
 
+const CABLE_ID = '40001a';
+const CYCLOPS_ID = '33001a';
+export type CardRule = LegalityCard &
+  Pick<DeckCard, 'deckLimit' | 'id' | 'isUnique' | 'name' | 'setType'> & {
+    packQuantities: Record<string, number>;
+  };
+
 export type DeckValidationCode =
   | 'ILLEGAL_CARD'
+  | 'INVALID_ASPECT'
+  | 'INVALID_QUANTITY'
   | 'NO_HERO'
+  | 'OFF_ASPECT_LIMIT'
   | 'OVER_COPY_LIMIT'
+  | 'OVER_OWNED'
+  | 'SIDEBOARD_FULL'
   | 'TOO_FEW_ASPECTS'
   | 'TOO_FEW_CARDS'
   | 'TOO_MANY_ASPECTS'
   | 'TOO_MANY_CARDS'
-  | 'UNBALANCED_MULTI_ASPECT';
+  | 'UNBALANCED_MULTI_ASPECT'
+  | 'UNKNOWN_CARD';
 
 export type DeckValidationError = {
   cardId?: string;
@@ -19,10 +34,14 @@ export type DeckValidationError = {
   message: string;
 };
 
-type LegalityCard = Pick<DeckCard, 'aspect' | 'heroId'>;
+const GAMORA_ID = '18001a';
+type LegalityCard = Pick<DeckCard, 'aspect' | 'heroId'> &
+  Partial<Pick<DeckCard, 'resourceEnergy' | 'traits' | 'type'>>;
 type LegalityContext = { aspects: Aspect[]; heroId: string | null };
 
+const MARIA_HILL_ID = '50001a';
 export const MAX_DECK_SIZE = 50;
+export const MAX_SIDEBOARD = 15;
 export const MIN_DECK_SIZE = 40;
 
 /** Pack code that unlocks the `Pool` aspect for deckbuilding (Deadpool hero pack). */
@@ -45,7 +64,7 @@ export const SELECTABLE_ASPECTS: readonly Aspect[] = [
 export type ValidationInput = {
   aspects: Aspect[];
   /** Card pool keyed by id; only cards present in the deck need to be in this map. */
-  cardLookup: Map<string, Pick<DeckCard, 'aspect' | 'deckLimit' | 'heroId' | 'id' | 'isUnique'>>;
+  cardLookup: ReadonlyMap<string, CardRule>;
   deck: DeckJson;
   hero: Pick<HeroCard, 'id' | 'isMultiAspect'> | null;
   /**
@@ -53,13 +72,28 @@ export type ValidationInput = {
    * These count toward MIN/MAX deck size; pass 0 to skip the auto-include adjustment.
    */
   heroCardCount: number;
+  ownedPacks?: ReadonlySet<string>;
+  sideboard?: DeckJson;
 };
 
 export type ValidationResult = {
+  canSave: boolean;
   errors: DeckValidationError[];
   totalCards: number;
   valid: boolean;
+  warnings: DeckValidationError[];
 };
+
+const WONDER_MAN_ID = '58001a';
+
+export function consolidateCards(deck: DeckJson, lookup: ValidationInput['cardLookup']): DeckJson {
+  const counts = new Map<string, number>();
+  for (const { cardId, quantity } of deck) {
+    const id = lookup.get(cardId)?.id ?? cardId;
+    counts.set(id, (counts.get(id) ?? 0) + quantity);
+  }
+  return Array.from(counts, ([cardId, quantity]) => ({ cardId, quantity }));
+}
 
 /**
  * Filter SELECTABLE_ASPECTS by what the user owns.
@@ -86,13 +120,20 @@ export function getMaxAspects(hero: Pick<HeroCard, 'id' | 'isMultiAspect'> | nul
  * Max copies of this card the user can include in one deck.
  * Unique cards are capped at 1 regardless of `deckLimit`.
  */
-export function getMaxCopies(card: Pick<DeckCard, 'deckLimit' | 'isUnique'>): number {
-  return card.isUnique ? 1 : card.deckLimit;
+export function getMaxCopies(
+  card: Pick<DeckCard, 'deckLimit' | 'isUnique'>,
+  heroId?: string
+): number {
+  return card.isUnique || heroId === WARLOCK_ID ? 1 : card.deckLimit;
+}
+
+export function isAspect(value: unknown): value is Exclude<Aspect, 'Basic'> {
+  return SELECTABLE_ASPECTS.some((aspect) => aspect === value);
 }
 
 /**
  * Whether a card is *legal* in a deck for the given hero + aspects.
- * - Aspect: Basic always legal; otherwise card.aspect must be in selected aspects.
+ * - Basic and selected aspects are allowed, plus the hero's printed exceptions.
  * - Hero-specific: card.heroId must be null OR equal to the selected hero.
  *
  * Pack ownership is intentionally NOT checked here — it is a separate concern
@@ -102,37 +143,88 @@ export function isCardLegalForDeck(
   card: LegalityCard,
   { aspects, heroId }: LegalityContext
 ): boolean {
-  if (card.heroId && card.heroId !== heroId) return false;
+  if (card.heroId) return card.heroId === heroId;
   const cardAspect = card.aspect ?? 'Basic';
-  if (cardAspect === 'Basic') return true;
-  return aspects.includes(cardAspect as Aspect);
+  if (cardAspect === 'Basic' || (isAspect(cardAspect) && aspects.includes(cardAspect))) return true;
+  switch (heroId) {
+    case CABLE_ID:
+      return card.type === 'player_side_scheme';
+    case CYCLOPS_ID:
+      return card.type === 'ally' && formatTraits(card.traits).includes('X-Men');
+    case GAMORA_ID:
+      return (
+        card.type === 'event' &&
+        formatTraits(card.traits).some((t) => t === 'Attack' || t === 'Thwart')
+      );
+    case MARIA_HILL_ID:
+      return card.type === 'support' && formatTraits(card.traits).includes('S.H.I.E.L.D');
+    case WONDER_MAN_ID:
+      return card.type === 'event' && (card.resourceEnergy ?? 0) > 0;
+    default:
+      return false;
+  }
 }
 
-/**
- * Validate a deck end-to-end. Used by the builder before save.
- * Returns every error found (does not short-circuit) so the UI can show all problems.
- */
+export function isDeckJson(value: unknown): value is DeckJson {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (entry) =>
+        entry &&
+        typeof entry.cardId === 'string' &&
+        entry.cardId.trim() &&
+        Number.isSafeInteger(entry.quantity) &&
+        entry.quantity > 0
+    )
+  );
+}
+
+export function isSignatureCard(card: Pick<DeckCard, 'heroId' | 'id' | 'isPermanent' | 'setType'>) {
+  // Death-Glow and Touched start set aside, but aren't marked permanent in MarvelCDB.
+  return (
+    !!card.heroId &&
+    (!card.setType || card.setType === 'hero') &&
+    !card.isPermanent &&
+    card.id !== '25002' &&
+    card.id !== '38002'
+  );
+}
+
 export function validateDeck(input: ValidationInput): ValidationResult {
-  const { aspects, cardLookup, deck, hero, heroCardCount } = input;
+  const { aspects, cardLookup, hero, heroCardCount, ownedPacks } = input;
   const errors: DeckValidationError[] = [];
+  const warnings: DeckValidationError[] = [];
+  const deck = consolidateCards(input.deck, cardLookup);
+  const sideboard = consolidateCards(input.sideboard ?? [], cardLookup);
+  if (!isDeckJson(input.deck) || !isDeckJson(input.sideboard ?? [])) {
+    errors.push({
+      code: 'INVALID_QUANTITY',
+      message: 'Use a positive whole number for each card.',
+    });
+  }
+  if (!aspects.every(isAspect) || new Set(aspects).size !== aspects.length) {
+    errors.push({
+      code: 'INVALID_ASPECT',
+      message: 'Choose distinct aspects. Basic is always included.',
+    });
+  }
 
   if (!hero) {
     errors.push({ code: 'NO_HERO', message: 'Pick a hero before saving the deck.' });
   }
 
   // Aspect count vs hero allowance
-  const maxAspects = getMaxAspects(hero);
-  const minAspects = hero?.isMultiAspect ? 2 : hero?.id === WARLOCK_ID ? 4 : 1;
-  if (aspects.length < minAspects) {
+  const requiredAspects = getMaxAspects(hero);
+  if (aspects.length < requiredAspects) {
     errors.push({
       code: 'TOO_FEW_ASPECTS',
-      message: `Pick ${minAspects} aspect${minAspects === 1 ? '' : 's'}.`,
+      message: `Pick ${requiredAspects} aspect${requiredAspects === 1 ? '' : 's'}.`,
     });
   }
-  if (aspects.length > maxAspects) {
+  if (aspects.length > requiredAspects) {
     errors.push({
       code: 'TOO_MANY_ASPECTS',
-      message: `This hero allows up to ${maxAspects} aspect${maxAspects === 1 ? '' : 's'}.`,
+      message: `This hero allows up to ${requiredAspects} aspect${requiredAspects === 1 ? '' : 's'}.`,
     });
   }
 
@@ -141,34 +233,83 @@ export function validateDeck(input: ValidationInput): ValidationResult {
   if (totalCards < MIN_DECK_SIZE) {
     errors.push({
       code: 'TOO_FEW_CARDS',
-      message: `Deck has ${totalCards} cards; minimum is ${MIN_DECK_SIZE}.`,
+      message: `${totalCards} cards, ${MIN_DECK_SIZE - totalCards} short of the ${MIN_DECK_SIZE} minimum.`,
     });
   }
   if (totalCards > MAX_DECK_SIZE) {
     errors.push({
       code: 'TOO_MANY_CARDS',
-      message: `Deck has ${totalCards} cards; maximum is ${MAX_DECK_SIZE}.`,
+      message: `${totalCards} cards, ${totalCards - MAX_DECK_SIZE} over the ${MAX_DECK_SIZE} maximum.`,
     });
   }
 
-  // Per-card checks: legality + copy limits
-  for (const entry of deck) {
-    const card = cardLookup.get(entry.cardId);
-    if (!card) continue; // unknown card id — surface elsewhere
-    if (hero && !isCardLegalForDeck(card, { aspects, heroId: hero.id })) {
+  const sideboardSize = sideboard.reduce((sum, entry) => sum + entry.quantity, 0);
+  if (sideboardSize > MAX_SIDEBOARD) {
+    errors.push({
+      code: 'SIDEBOARD_FULL',
+      message: `The sideboard holds up to ${MAX_SIDEBOARD} cards.`,
+    });
+  }
+  for (const [label, entries] of [
+    ['Deck', deck],
+    ['Sideboard', sideboard],
+  ] as const) {
+    let offAspectCopies = 0;
+    const offAspectNames = new Set<string>();
+    for (const { cardId, quantity } of entries) {
+      const card = cardLookup.get(cardId);
+      if (!card) {
+        errors.push({ cardId, code: 'UNKNOWN_CARD', message: `${label}: unknown card ${cardId}.` });
+        continue;
+      }
+      if (
+        card.heroId ||
+        card.setType ||
+        !isCardLegalForDeck(card, { aspects, heroId: hero?.id ?? null })
+      ) {
+        errors.push({
+          cardId,
+          code: 'ILLEGAL_CARD',
+          message: `${label}: ${card.name} cannot be added for this hero and aspect selection.`,
+        });
+      } else if (isAspect(card.aspect) && !aspects.includes(card.aspect)) {
+        offAspectCopies += quantity;
+        offAspectNames.add(card.name);
+      }
+      const max = getMaxCopies(card, hero?.id);
+      if (quantity > max) {
+        errors.push({
+          cardId,
+          code: 'OVER_COPY_LIMIT',
+          message: `${label}: ${card.name} has ${quantity} copies; the limit is ${max}.`,
+        });
+      }
+    }
+    if (hero?.id === GAMORA_ID && offAspectCopies > 6) {
       errors.push({
-        cardId: entry.cardId,
-        code: 'ILLEGAL_CARD',
-        message: `${entry.cardId} is not legal for the selected hero/aspects.`,
+        code: 'OFF_ASPECT_LIMIT',
+        message: `${label}: Gamora can include at most 6 off-aspect Attack or Thwart events.`,
       });
     }
-    const max = getMaxCopies(card);
-    if (entry.quantity > max) {
+    if (hero?.id === MARIA_HILL_ID && offAspectNames.size > 3) {
       errors.push({
-        cardId: entry.cardId,
-        code: 'OVER_COPY_LIMIT',
-        message: `${entry.cardId}: ${entry.quantity} copies exceeds the limit of ${max}.`,
+        code: 'OFF_ASPECT_LIMIT',
+        message: `${label}: Maria Hill can include up to 3 different off-aspect S.H.I.E.L.D. supports.`,
       });
+    }
+  }
+  if (ownedPacks) {
+    for (const { cardId, quantity } of consolidateCards([...deck, ...sideboard], cardLookup)) {
+      const card = cardLookup.get(cardId);
+      if (!card) continue;
+      const owned = countOwned(card, ownedPacks);
+      if (quantity > owned) {
+        warnings.push({
+          cardId,
+          code: 'OVER_OWNED',
+          message: `You own ${owned} of ${quantity} copies of ${card.name}.`,
+        });
+      }
     }
   }
 
@@ -179,8 +320,8 @@ export function validateDeck(input: ValidationInput): ValidationResult {
     for (const entry of deck) {
       const card = cardLookup.get(entry.cardId);
       if (!card) continue;
-      const a = (card.aspect ?? 'Basic') as Aspect;
-      if (counts.has(a)) counts.set(a, (counts.get(a) ?? 0) + entry.quantity);
+      const a = card.aspect;
+      if (isAspect(a) && counts.has(a)) counts.set(a, (counts.get(a) ?? 0) + entry.quantity);
     }
     const values = [...counts.values()];
     const allEqual = values.every((v) => v === values[0]);
@@ -194,5 +335,6 @@ export function validateDeck(input: ValidationInput): ValidationResult {
     }
   }
 
-  return { errors, totalCards, valid: errors.length === 0 };
+  const canSave = errors.every(({ code }) => code === 'TOO_FEW_CARDS' || code === 'TOO_MANY_CARDS');
+  return { canSave, errors, totalCards, valid: errors.length === 0, warnings };
 }

@@ -1,5 +1,8 @@
-import { prisma } from './db';
-export { heroSlug, WARLOCK_ID } from './utils';
+import { groupPrintings } from '@/lib/cardPool';
+import { prisma } from '@/lib/db';
+import { createDeckCatalog } from '@/lib/deckInput';
+
+export { heroSlug, WARLOCK_ID } from '@/lib/utils';
 
 /** Trimmed card shape for the /browse grid — only fields the browser renders/filters. */
 export type BrowseCard = {
@@ -18,17 +21,11 @@ export type BrowseCard = {
   type: string;
 };
 
-/**
- * Lean loader for /browse: queries only deck cards and dedupes non-hero cards
- * by name + text + resources (so reprints collapse, but same-name/different-
- * resource cards stay distinct). Hero-specific cards are kept separate. Returns
- * a trimmed shape — no combat stats, no hero/encounter queries — to keep the
- * client payload small.
- */
-export async function loadBrowseCards(): Promise<BrowseCard[]> {
-  const rawCards = await prisma.deckCard.findMany({ orderBy: { name: 'asc' } });
+export type BuilderCard = Awaited<ReturnType<typeof loadBuilderPool>>[number];
 
-  const lean = (c: (typeof rawCards)[number]): BrowseCard => ({
+export async function loadBrowseCards(): Promise<BrowseCard[]> {
+  const cards = await loadBuilderPool();
+  return cards.map((c) => ({
     aspect: c.aspect,
     cost: c.cost,
     heroId: c.heroId,
@@ -36,49 +33,19 @@ export async function loadBrowseCards(): Promise<BrowseCard[]> {
     imageUrl: c.imageUrl,
     isUnique: c.isUnique,
     name: c.name,
-    packCodes: c.packCode ? [c.packCode] : [],
-    packs: c.packName ? [c.packName] : [],
+    packCodes: c.packCodes,
+    packs: c.packs,
     quantity: c.quantity,
     text: c.text,
     traits: c.traits,
     type: c.type,
-  });
-
-  const byKey = new Map<string, BrowseCard>();
-  const result: BrowseCard[] = [];
-
-  for (const card of rawCards) {
-    if (card.heroId) {
-      result.push(lean(card));
-      continue;
-    }
-    const key = `${card.name}|||${card.text ?? ''}|||${card.resourceEnergy ?? 0}|${card.resourceMental ?? 0}|${card.resourcePhysical ?? 0}|${card.resourceWild ?? 0}`;
-    const existing = byKey.get(key);
-    if (!existing) {
-      const b = lean(card);
-      byKey.set(key, b);
-      result.push(b);
-    } else {
-      if (!existing.imageUrl && card.imageUrl) existing.imageUrl = card.imageUrl;
-      if (card.packName && !existing.packs.includes(card.packName))
-        existing.packs.push(card.packName);
-      if (card.packCode && !existing.packCodes.includes(card.packCode)) {
-        existing.packCodes.push(card.packCode);
-      }
-    }
-  }
-
-  for (const c of result) {
-    c.packs.sort();
-    c.packCodes.sort();
-  }
-  return result;
+  }));
 }
 
 export async function loadBuilderData() {
   const [heroes, rawCards, heroEncounterRows] = await Promise.all([
     prisma.heroCard.findMany({ orderBy: { name: 'asc' }, include: { identities: true } }),
-    prisma.deckCard.findMany({ orderBy: { name: 'asc' } }),
+    prisma.deckCard.findMany({ orderBy: [{ name: 'asc' }, { id: 'asc' }] }),
     prisma.encounterCard.findMany({
       where: { heroId: { not: null } },
       orderBy: [{ heroId: 'asc' }, { type: 'asc' }],
@@ -90,39 +57,6 @@ export async function loadBuilderData() {
     if (!c.heroId) continue;
     if (!encounterByHero.has(c.heroId)) encounterByHero.set(c.heroId, []);
     encounterByHero.get(c.heroId)!.push(c);
-  }
-
-  // Deduplicate non-hero cards by name + text + resources (reprints collapse to one entry).
-  // Hero-specific cards (heroId !== null) are never merged — each set entry is kept distinct
-  // so that set_position ordering is preserved.
-  const heroSetCards: typeof rawCards = [];
-  const cardsByKey = new Map<string, (typeof rawCards)[0]>();
-  const cardPacksMap = new Map<string, Set<string>>();
-  const cardPackCodesMap = new Map<string, Set<string>>();
-  const cardAllIdsMap = new Map<string, Set<string>>(); // Track ALL card IDs for each deduped entry
-  for (const card of rawCards) {
-    if (card.heroId) {
-      heroSetCards.push(card);
-      continue;
-    }
-    const key = `${card.name}|||${card.text ?? ''}|||${card.resourceEnergy ?? 0}|${card.resourceMental ?? 0}|${card.resourcePhysical ?? 0}|${card.resourceWild ?? 0}`;
-    const existing = cardsByKey.get(key);
-    if (!existing || (!existing.imageUrl && card.imageUrl)) {
-      cardsByKey.set(key, card);
-    }
-    if (card.packName) {
-      const s = cardPacksMap.get(key) ?? new Set<string>();
-      s.add(card.packName);
-      cardPacksMap.set(key, s);
-    }
-    if (card.packCode) {
-      const s = cardPackCodesMap.get(key) ?? new Set<string>();
-      s.add(card.packCode);
-      cardPackCodesMap.set(key, s);
-    }
-    const ids = cardAllIdsMap.get(key) ?? new Set<string>();
-    ids.add(card.id);
-    cardAllIdsMap.set(key, ids);
   }
 
   const heroOptions = heroes
@@ -159,53 +93,53 @@ export async function loadBuilderData() {
       })),
     }));
 
-  function shapeCard(c: (typeof rawCards)[0], key?: string) {
-    return {
-      id: c.id,
-      name: c.name,
-      type: c.type,
-      aspect: c.aspect,
-      cost: c.cost,
-      attack: c.attack,
-      attackConsequential: c.attackConsequential,
-      thwart: c.thwart,
-      thwartConsequential: c.thwartConsequential,
-      health: c.health,
-      traits: c.traits,
-      text: c.text,
-      imageUrl: c.imageUrl,
-      isPermanent: c.isPermanent,
-      isUnique: c.isUnique,
-      deckLimit: c.deckLimit,
-      packCode: c.packCode,
-      packName: c.packName,
-      heroId: c.heroId,
-      resourceEnergy: c.resourceEnergy,
-      resourceMental: c.resourceMental,
-      resourcePhysical: c.resourcePhysical,
-      resourceWild: c.resourceWild,
-      quantity: c.quantity,
-      setPosition: c.setPosition,
-      packs: key
-        ? [...(cardPacksMap.get(key) ?? (c.packName ? [c.packName] : []))].sort()
-        : c.packName
-          ? [c.packName]
-          : [],
-      packCodes: key
-        ? [...(cardPackCodesMap.get(key) ?? (c.packCode ? [c.packCode] : []))].sort()
-        : c.packCode
-          ? [c.packCode]
-          : [],
-      allIds: key ? [...(cardAllIdsMap.get(key) ?? new Set([c.id]))] : [c.id],
-    };
-  }
-
-  const cardPool = [
-    ...Array.from(cardsByKey.entries()).map(([key, c]) => shapeCard(c, key)),
-    ...heroSetCards.map((c) => shapeCard(c)),
-  ];
+  const cardPool = groupPrintings(rawCards).map(
+    ({ dataHash: _hash, syncedAt: _date, ...card }) => card
+  );
 
   return { heroOptions, cardPool };
+}
+
+export async function loadBuilderPool(heroId?: string) {
+  const cards = await prisma.deckCard.findMany({
+    where: heroId ? { OR: [{ heroId }, { heroId: null, setType: null }] } : undefined,
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    select: {
+      aspect: true,
+      cost: true,
+      deckLimit: true,
+      heroId: true,
+      id: true,
+      imageUrl: true,
+      isPermanent: true,
+      isUnique: true,
+      name: true,
+      packCode: true,
+      packName: true,
+      quantity: true,
+      resourceEnergy: true,
+      resourceMental: true,
+      resourcePhysical: true,
+      resourceWild: true,
+      setPosition: true,
+      setType: true,
+      text: true,
+      traits: true,
+      type: true,
+    },
+  });
+  return groupPrintings(cards);
+}
+
+export async function loadDeckCatalog(heroId?: string) {
+  const [cards, heroes] = await Promise.all([
+    loadBuilderPool(heroId),
+    prisma.heroCard.findMany({
+      where: heroId ? { id: heroId } : undefined,
+      select: { id: true, name: true, isMultiAspect: true },
+    }),
+  ]);
+  return createDeckCatalog(cards, heroes);
 }
 
 export async function loadEncounterSets() {

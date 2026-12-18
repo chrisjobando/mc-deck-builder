@@ -3,16 +3,14 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import postgres from 'postgres';
 
+import { fetchJson, MARVELCDB_BASE } from './marvelcdb';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-
-const MARVELCDB_BASE = 'https://marvelcdb.com';
-const MAX_FETCH_ATTEMPTS = 4;
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('DATABASE_URL is not set');
@@ -164,48 +162,6 @@ const FACTION_TO_ASPECT: Record<string, string> = {
 
 function computeHash(obj: unknown): string {
   return crypto.createHash('md5').update(JSON.stringify(obj)).digest('hex');
-}
-
-async function fetchJson<T>(url: string): Promise<T> {
-  console.log(`Fetching ${url}...`);
-  for (let attempt = 1; ; attempt++) {
-    let waitMs = 1000 * 2 ** (attempt - 1);
-    let reason: string;
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-      if (res.ok) return await res.json();
-
-      await res.body?.cancel();
-      if (res.status !== 408 && res.status !== 429 && res.status < 500) {
-        throw new Error(`Failed to fetch ${url}: HTTP ${res.status}`);
-      }
-      reason = `HTTP ${res.status}`;
-      const retryAfter = res.headers.get('retry-after');
-      if (retryAfter) {
-        const ms = /^\d+$/.test(retryAfter)
-          ? Number(retryAfter) * 1000
-          : Date.parse(retryAfter) - Date.now();
-        if (ms > 60_000) throw new Error(`${url}: ${reason}, retry after ${retryAfter}`);
-        if (ms > waitMs) waitMs = ms;
-      }
-    } catch (error) {
-      if (!(
-        error instanceof TypeError ||
-        (error instanceof Error && error.name === 'TimeoutError')
-      )) {
-        throw error;
-      }
-      reason = error.cause instanceof Error ? error.cause.message : error.message;
-    }
-
-    if (attempt === MAX_FETCH_ATTEMPTS) {
-      throw new Error(`Failed to fetch ${url} after ${attempt} attempts: ${reason}`);
-    }
-    console.warn(
-      `${url}: ${reason}. Retrying in ${waitMs}ms (${attempt + 1}/${MAX_FETCH_ATTEMPTS})`
-    );
-    await delay(waitMs);
-  }
 }
 
 async function syncCards(): Promise<void> {
@@ -531,7 +487,10 @@ async function syncCards(): Promise<void> {
       const aspect = FACTION_TO_ASPECT[card.faction_code] ?? null;
 
       let heroId: string | null = null;
-      if (card.faction_code === 'hero') {
+      // Spider-Woman's signature events have aspect factions but still belong to her kit.
+      const inHeroSet =
+        card.faction_code === 'hero' || HERO_SET_TYPES.has(card.card_set_type_name_code);
+      if (inHeroSet) {
         const setCode = card.card_set_parent_code ?? card.card_set_code;
         heroId = dbHeroSetCodeMap.get(setCode) ?? null;
       }
@@ -539,12 +498,11 @@ async function syncCards(): Promise<void> {
       // Resources have no cost concept (null); all other playable types default to 0 when the API omits the field
       const cost = card.type_code === 'resource' ? (card.cost ?? null) : (card.cost ?? 0);
 
-      const setType =
-        card.faction_code !== 'hero'
-          ? null
-          : card.card_set_type_name_code === 'hero_special'
-            ? (card.card_set_name ?? 'hero_special')
-            : card.card_set_type_name_code;
+      const setType = !inHeroSet
+        ? null
+        : card.card_set_type_name_code === 'hero_special'
+          ? (card.card_set_name ?? 'hero_special')
+          : card.card_set_type_name_code;
 
       const hashData = {
         name: card.name,
