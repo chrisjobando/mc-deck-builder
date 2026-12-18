@@ -7,7 +7,7 @@ An AI-powered deck builder for the Marvel Champions LCG. Build optimized decks f
 - **Astro 7** (SSR, Vercel adapter) + **React 19**
 - **Tailwind CSS v4**
 - **Prisma** + **Supabase** (PostgreSQL)
-- **auth-astro** — Google & Discord OAuth
+- **Auth.js (`@auth/core`)** — Google & Discord OAuth
 - **AI SDK 7** — Google Gemini deck suggestions and rules embeddings
 
 ## Getting Started
@@ -20,6 +20,10 @@ cp .env.example .env   # fill in your credentials
 pnpm exec prisma generate
 pnpm dev
 ```
+
+Register `http://localhost:4321/api/auth/callback/google` and `http://localhost:4321/api/auth/callback/discord` with their respective providers. Use the same paths with your HTTPS origin in production. Keep `AUTH_SECRET` stable across deployments to preserve existing sessions.
+
+Run `pnpm exec tsx --test scripts/auth.test.ts` to check the auth routes locally without a database or OAuth credentials.
 
 ## Environment Variables
 

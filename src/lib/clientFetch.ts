@@ -32,7 +32,7 @@ export async function safeFetch<T = unknown>(
 }
 
 /**
- * Build the auth-astro sign-in URL with a `callbackUrl` round-trip.
+ * Build the Auth.js sign-in URL with a `callbackUrl` round-trip.
  * Use on public pages so write-CTAs deep-link the user back after sign-in.
  *
  * Example: `<a href={signInWithReturn('/build?hero=02001')}>Sign in to build</a>`

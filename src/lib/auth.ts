@@ -1,11 +1,18 @@
-import { getSession } from 'auth-astro/server';
+import { Auth } from '@auth/core';
 
-import { prisma } from './db';
+import { authConfig } from '@/lib/authConfig';
+import { prisma } from '@/lib/db';
 
+import type { Session } from '@auth/core/types';
 import type { APIContext } from 'astro';
 
-export async function getUser(context: APIContext) {
-  const session = await getSession(context.request);
+export async function getUser({ request }: APIContext) {
+  const url = new URL(`${authConfig.basePath}/session`, request.url);
+  const headers = { cookie: request.headers.get('cookie') ?? '' };
+  const response = await Auth(new Request(url, { headers }), authConfig);
+  if (!response.ok) throw new Error(`Auth.js session lookup failed: HTTP ${response.status}`);
+
+  const session: Session | null = await response.json();
   return session?.user ?? null;
 }
 
@@ -46,7 +53,7 @@ export async function requireAdmin(context: APIContext) {
 export async function requireAuth(context: APIContext) {
   const user = await getUser(context);
   if (!user) {
-    return context.redirect('/api/auth/signin');
+    return context.redirect(`${authConfig.basePath}/signin`);
   }
   return user;
 }

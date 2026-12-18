@@ -39,7 +39,7 @@ Additional models in the schema:
 
 ### Auth
 
-`auth-astro` wraps Auth.js. The integration **must be listed in `astro.config.ts` integrations** (not just imported in `auth.config.ts`) — this is what exposes the `auth:config` virtual module. OAuth (Google and Discord) upserts the user to Postgres inside the `jwt` callback in `auth.config.ts`; the resulting DB user id is stored as `token.dbUserId` and forwarded to `session.user.id`.
+`src/pages/api/auth/[...auth].ts` passes GET and POST requests directly to `@auth/core`. The route and server-side session lookup share `src/lib/authConfig.ts` and the `/api/auth` base path. OAuth (Google and Discord) upserts the user to Postgres inside the `jwt` callback; the resulting DB user id is stored as `token.dbUserId` and forwarded to `session.user.id`.
 
 Helper functions live in `src/lib/auth.ts`:
 

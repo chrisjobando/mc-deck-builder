@@ -1,22 +1,23 @@
 import Discord from '@auth/core/providers/discord';
 import Google from '@auth/core/providers/google';
-import { defineConfig } from 'auth-astro';
 
-import { prisma } from './src/lib/db';
+import { prisma } from '@/lib/db';
 
-import type { JWT } from '@auth/core/jwt';
-import type { Session, User } from '@auth/core/types';
+import type { AuthConfig } from '@auth/core';
 
-// Augment JWT with the custom fields we attach in the `jwt` callback so the
-// `session` callback can read them without `as any` casts.
 declare module '@auth/core/jwt' {
   interface JWT {
     dbUserId?: string;
-    picture?: string;
   }
 }
 
-export default defineConfig({
+export const authConfig = {
+  basePath: '/api/auth',
+  secret: import.meta.env.AUTH_SECRET,
+  trustHost:
+    import.meta.env.AUTH_TRUST_HOST === undefined
+      ? import.meta.env.DEV || Boolean(import.meta.env.VERCEL)
+      : import.meta.env.AUTH_TRUST_HOST === 'true',
   providers: [
     Google({
       clientId: import.meta.env.AUTH_GOOGLE_ID,
@@ -28,7 +29,7 @@ export default defineConfig({
     }),
   ],
   callbacks: {
-    jwt: async ({ token, user }: { token: JWT; user?: User }) => {
+    jwt: async ({ token, user }) => {
       if (user) {
         if (user.image) token.picture = user.image;
         if (user.name) token.name = user.name;
@@ -51,7 +52,7 @@ export default defineConfig({
       }
       return token;
     },
-    session: ({ session, token }: { session: Session; token: JWT }) => ({
+    session: ({ session, token }) => ({
       ...session,
       user: {
         ...session.user,
@@ -61,4 +62,4 @@ export default defineConfig({
       },
     }),
   },
-});
+} satisfies AuthConfig;
