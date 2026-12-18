@@ -18,4 +18,4 @@ export const pusher = {
 
 // Channel + event constants live in `pusherEvents.ts` so the browser client
 // (`pusherClient.ts`) can share them without pulling in the server SDK.
-export { EVENTS,sessionChannel } from '@/lib/pusherEvents';
+export { EVENTS, sessionChannel } from '@/lib/pusherEvents';
