@@ -1,5 +1,5 @@
 import { google } from '@ai-sdk/google';
-import { streamText } from 'ai';
+import { createTextStreamResponse, streamText, toTextStream } from 'ai';
 
 import { getUser } from '../../../lib/auth';
 import { searchDocuments } from '../../../lib/embeddings';
@@ -287,9 +287,9 @@ Analyze this deck and provide specific improvements.${focusInstruction}`;
 
   const result = streamText({
     model: google('gemini-2.5-flash'),
-    system,
+    instructions: system,
     messages: [{ role: 'user', content: userMessage }],
   });
 
-  return result.toTextStreamResponse();
+  return createTextStreamResponse({ stream: toTextStream({ stream: result.stream }) });
 };

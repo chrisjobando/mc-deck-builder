@@ -3,6 +3,7 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import postgres from 'postgres';
@@ -11,6 +12,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 const MARVELCDB_BASE = 'https://marvelcdb.com';
+const MAX_FETCH_ATTEMPTS = 4;
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('DATABASE_URL is not set');
@@ -166,9 +168,44 @@ function computeHash(obj: unknown): string {
 
 async function fetchJson<T>(url: string): Promise<T> {
   console.log(`Fetching ${url}...`);
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
-  return res.json() as Promise<T>;
+  for (let attempt = 1; ; attempt++) {
+    let waitMs = 1000 * 2 ** (attempt - 1);
+    let reason: string;
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+      if (res.ok) return await res.json();
+
+      await res.body?.cancel();
+      if (res.status !== 408 && res.status !== 429 && res.status < 500) {
+        throw new Error(`Failed to fetch ${url}: HTTP ${res.status}`);
+      }
+      reason = `HTTP ${res.status}`;
+      const retryAfter = res.headers.get('retry-after');
+      if (retryAfter) {
+        const ms = /^\d+$/.test(retryAfter)
+          ? Number(retryAfter) * 1000
+          : Date.parse(retryAfter) - Date.now();
+        if (ms > 60_000) throw new Error(`${url}: ${reason}, retry after ${retryAfter}`);
+        if (ms > waitMs) waitMs = ms;
+      }
+    } catch (error) {
+      if (!(
+        error instanceof TypeError ||
+        (error instanceof Error && error.name === 'TimeoutError')
+      )) {
+        throw error;
+      }
+      reason = error.cause instanceof Error ? error.cause.message : error.message;
+    }
+
+    if (attempt === MAX_FETCH_ATTEMPTS) {
+      throw new Error(`Failed to fetch ${url} after ${attempt} attempts: ${reason}`);
+    }
+    console.warn(
+      `${url}: ${reason}. Retrying in ${waitMs}ms (${attempt + 1}/${MAX_FETCH_ATTEMPTS})`
+    );
+    await delay(waitMs);
+  }
 }
 
 async function syncCards(): Promise<void> {
@@ -630,7 +667,8 @@ async function syncCards(): Promise<void> {
     const modularIds = modularCards.map((c) => c.code);
     if (modularIds.length > 0) {
       if (dryRun) {
-        console.log(`[dry-run] Would remove ${modularIds.length} modular/encounter cards\n`);
+        const existingIds = new Set(modularIds.filter((id) => deckHashMap.has(id)));
+        console.log(`[dry-run] Would remove ${existingIds.size} modular/encounter cards\n`);
       } else {
         const deleted =
           await sql`DELETE FROM deck_cards WHERE id = ANY(${modularIds}) RETURNING id`;
@@ -778,12 +816,15 @@ async function syncCards(): Promise<void> {
   else console.log(`✓ Updated ${packsToSync.length} pack(s) in synced_packs table\n`);
 
   await sql.end();
-  console.log('\n✅ Sync complete!');
-
   await applyImageOverrides();
+  console.log('\n✅ Sync complete!');
 }
 
 async function applyImageOverrides() {
+  if (dryRun) {
+    console.log('[dry-run] Skipping image overrides');
+    return;
+  }
   const overridesPath = join(__dirname, 'hallofheroes-image-urls.txt');
   if (!existsSync(overridesPath)) return;
   const overrideSql = postgres(databaseUrl!, { prepare: false, max: 1 });

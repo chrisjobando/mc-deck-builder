@@ -1,20 +1,23 @@
 # Marvel Champions AI Deck Builder
 
-An AI-powered deck builder for the Marvel Champions LCG. Build optimized decks for 1–4 players with Claude AI recommendations based on your owned card collection.
+An AI-powered deck builder for the Marvel Champions LCG. Build optimized decks for 1–4 players with Gemini recommendations based on your owned card collection.
 
 ## Stack
 
-- **Astro 6** (SSR, Vercel adapter) + **React 19**
+- **Astro 7** (SSR, Vercel adapter) + **React 19**
 - **Tailwind CSS v4**
 - **Prisma** + **Supabase** (PostgreSQL)
 - **auth-astro** — Google & Discord OAuth
-- **Anthropic AI SDK** — Claude-powered deck suggestions
+- **AI SDK 7** — Google Gemini deck suggestions and rules embeddings
 
 ## Getting Started
+
+Use Node.js 22.23.4 or later in the 22.x line, or Node.js 24+. For a new database, enable the `vector` extension before running `pnpm exec prisma db push`. The rules search uses a `vector(768)` column on `document_chunks`.
 
 ```sh
 pnpm install
 cp .env.example .env   # fill in your credentials
+pnpm exec prisma generate
 pnpm dev
 ```
 
@@ -27,13 +30,16 @@ pnpm dev
 | `AUTH_TRUST_HOST`                         | Set to `true`                             |
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET`   | Google OAuth credentials                  |
 | `AUTH_DISCORD_ID` / `AUTH_DISCORD_SECRET` | Discord OAuth credentials                 |
-| `ANTHROPIC_API_KEY`                       | Anthropic API key for Claude              |
+| `GOOGLE_GENERATIVE_AI_API_KEY`            | Google AI key for Gemini                  |
 
 ## Commands
 
-| Command        | Action                               |
-| -------------- | ------------------------------------ |
-| `pnpm dev`     | Start dev server at `localhost:4321` |
-| `pnpm build`   | Build for production                 |
-| `pnpm preview` | Preview production build             |
-| `pnpm db:sync` | Sync cards from MarvelCDB API        |
+| Command                  | Action                                                                           |
+| ------------------------ | -------------------------------------------------------------------------------- |
+| `pnpm dev`               | Start dev server at `localhost:4321`                                             |
+| `pnpm build`             | Build for production                                                             |
+| `pnpm preview`           | Preview production build                                                         |
+| `pnpm db:sync`           | Sync cards from MarvelCDB API                                                    |
+| `pnpm db:sync --dry-run` | Preview card changes without writing to the database or applying image overrides |
+
+The sync retries failed connections, timeouts, and HTTP 408, 429, and 5xx responses up to three times per request. If MarvelCDB asks for a wait longer than a minute, the sync stops rather than retrying early.

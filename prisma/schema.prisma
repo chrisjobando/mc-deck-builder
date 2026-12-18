@@ -169,12 +169,14 @@ model RulesDocument {
 }
 
 model DocumentChunk {
-  id         String        @id @default(uuid())
+  id         String                      @id @default(uuid())
   content    String
-  chunkIndex Int           @map("chunk_index")
-  documentId String        @map("document_id")
-  createdAt  DateTime      @default(now()) @map("created_at")
-  document   RulesDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  chunkIndex Int                         @map("chunk_index")
+  documentId String                      @map("document_id")
+  createdAt  DateTime                    @default(now()) @map("created_at")
+  // pgvector column (gemini-embedding-001 at 768 dims); read/written via raw SQL in src/lib/embeddings.ts
+  embedding  Unsupported("vector(768)")?
+  document   RulesDocument               @relation(fields: [documentId], references: [id], onDelete: Cascade)
 
   @@map("document_chunks")
 }
