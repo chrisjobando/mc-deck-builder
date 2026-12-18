@@ -34,7 +34,7 @@ pnpm-debug.log*
 # TypeScript build cache
 *.tsbuildinfo
 
-# Claude Code local settings
+# Local agent settings
 .claude/
 
 # Vercel

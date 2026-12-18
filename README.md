@@ -47,3 +47,9 @@ Run `pnpm exec tsx --test scripts/auth.test.ts` to check the auth routes locally
 | `pnpm db:sync --dry-run` | Preview card changes without writing to the database or applying image overrides |
 
 The sync retries failed connections, timeouts, and HTTP 408, 429, and 5xx responses up to three times per request. If MarvelCDB asks for a wait longer than a minute, the sync stops rather than retrying early.
+
+## Development tools
+
+- [Copilot instructions](.github/copilot-instructions.md) cover project conventions and database workflows. Review and accept [the Copilot app configuration](.github/github-app.yml) to use its manual commands. Nothing runs automatically. The sync preview reads the configured database and calls MarvelCDB.
+- In VS Code, open **Extensions: Show Recommended Extensions** for [the workspace recommendations](.vscode/extensions.json). Astro and Tailwind CSS IntelliSense help with templates and design tokens, Prisma supports schema editing, and ESLint and Prettier power the existing save actions.
+- For UI work, use Playwright to check card filters and hero pages at desktop and mobile widths. Use the shadcn registry with `components.json` to look up primitives before adding components to `src/components/ui`.

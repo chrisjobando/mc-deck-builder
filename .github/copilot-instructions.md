@@ -1,0 +1,32 @@
+# MC Deckbuilder
+
+Marvel Champions deck builder: Astro SSR on Vercel, React islands, Tailwind v4 and Prisma on Supabase Postgres. Check `src/pages` for actual routes; some APIs lack a UI.
+
+## Development and checks
+
+- Follow `package.json` for Node compatibility. Run `pnpm install --frozen-lockfile` then `pnpm exec prisma generate`. Use `.env.example` for local setup; never print or commit secrets.
+- `pnpm dev` serves `http://localhost:4321`. Check `/browse` and `/heroes` with `DATABASE_URL` configured.
+- Run `pnpm lint`, `pnpm exec tsc --noEmit` and `pnpm format:check`. Prefer targeted fixes over repo-wide formatting. Test auth without credentials via `pnpm exec tsx --test scripts/auth.test.ts`.
+- `pnpm build` generates Prisma Client and builds for Vercel. For Windows symlink errors, retry in a clean copy with `pnpm install --frozen-lockfile --config.node-linker=hoisted`.
+
+## Source conventions
+
+- In `src/`, import via `@/`. Put value imports first, then a blank line and separate `import type` statements. No inline type markers. Sort by source in ASCII order within `eslint.config.js` groups.
+- Insert all top-level declarations, including types and exports, in ASCII order by name (uppercase first) unless runtime initialization requires otherwise.
+- Prefer TypeScript. Astro `<script>` supports modules; `is:inline` does not process TypeScript. Use `.ts` modules or React islands for complex interactions. Keep database and secret access server-side.
+- Reuse `src/components/ui` and `src/components/cards`, including `AspectChip` and `TypeChip`. Aspect colors and `.marvel-glyph` live in `src/styles/global.css`. Use `src/lib/utils.ts` for `cn`, `heroSlug` and `timeAgo`; `cardFormatting.ts` for text, traits, labels, `displayAspect` and `COST_BUCKETS`.
+
+## Cards, decks and storage
+
+- Preview MarvelCDB changes with `pnpm db:sync --dry-run`. `pnpm db:sync` writes to the database; `--force` bypasses hashes. Confirm target and approval before writes.
+- In `scripts/sync-cards.ts`, update `hashData`, insert and conflict update together for new fields. Preserve `FACTION_TO_ASPECT`, separate hero identities, hero-specific `heroId` links and encounter card exclusions.
+- In `src/lib/builder-data.ts`, keep `loadBrowseCards` lean. Deduplicate non-hero reprints by name, text and resources. Preserve hero set entries, pack codes and `loadBuilderData`'s `allIds`. `loadEncounterSets` lists non-hero sets.
+- Use `packs.ts` for pack lists and `ALWAYS_OWNED_CODES`, `utils.ts` for `WARLOCK_ID` and `deckRules.ts` for deck limits, aspects and legality. Ownership is separate from legality.
+- No migration history: **never use `prisma migrate dev`**. Run `pnpm exec prisma validate`, review `pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`, then use `pnpm exec prisma db push` with approval and regenerate the client.
+- Keep `DocumentChunk.embedding` as `Unsupported("vector(768)")?` in Prisma. `src/lib/embeddings.ts` uses raw SQL with `::vector`. Match document and query models and dimensions.
+
+## Authentication and multiplayer
+
+- Auth.js routes and `src/lib/auth.ts` share `authConfig.ts`. Preserve `/api/auth`, Google/Discord callbacks and the email upsert mapping `token.dbUserId` to `session.user.id`. Handle `requireAuth` redirects and `requireAdmin` null results.
+- Multiplayer sessions (`draft`, `drafting`, `building`, `completed`) follow `VALID_TRANSITIONS` in `src/pages/api/sessions/[code]/status.ts`. Preserve host and player lock checks. Use `src/lib/sessions.ts` for teammate conflicts and `formatSessionForClient`.
+- `computeSessionCollection`: `single` uses owner packs, `combined` unions packs across players, `duplicates` sums quantities. Reuse `STATUS_LABEL` from `sessionConstants.ts`. Share `EVENTS` and `sessionChannel` from `pusherEvents.ts` between server `pusher.ts` and browser `pusherClient.ts`.

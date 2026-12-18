@@ -1,0 +1,21 @@
+instructions: |
+  Follow .github/copilot-instructions.md for repository conventions and validation.
+  Keep database changes separate from local setup and verification.
+
+scripts:
+  - name: Set up dependencies and Prisma Client
+    command: pnpm install --frozen-lockfile && pnpm exec prisma generate
+  - name: Run Astro
+    command: pnpm dev
+  - name: Check lint, types and formatting
+    command: pnpm lint && pnpm exec tsc --noEmit && pnpm format:check
+  - name: Test Auth.js routes
+    command: pnpm exec tsx --test scripts/auth.test.ts
+  - name: Validate Prisma schema
+    command: pnpm exec prisma validate
+  - name: Preview MarvelCDB sync (read-only)
+    command: pnpm db:sync --dry-run
+  - name: Build for Vercel
+    command: pnpm build
+
+server_ready_pattern: 'Local.*?(https?://(?:localhost|127\.0\.0\.1):[0-9]+/?)'
