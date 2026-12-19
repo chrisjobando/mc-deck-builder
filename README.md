@@ -25,6 +25,18 @@ Register `http://localhost:4321/api/auth/callback/google` and `http://localhost:
 
 Run `pnpm test` to run the Vitest unit tests and the Node.js auth suite without a database or OAuth credentials. To run just one suite, use `pnpm exec vitest run` or `pnpm exec tsx --test scripts/auth.test.ts`.
 
+### Deck builder release checks
+
+Run `pnpm lint`, `pnpm exec tsc --noEmit`, `pnpm format:check`, `pnpm test`, `pnpm exec prisma validate` and `pnpm build`. For a Windows symlink error, use a clean copy, run `pnpm install --frozen-lockfile --config.node-linker=hoisted` and retry the build.
+
+Check the following at desktop and phone widths. A local demo with browser storage can verify the controls and calculations, but not OAuth, database persistence or who can access a saved deck. Use a disposable test deck and a test account for those checks.
+
+1. **Sign in:** From `/heroes`, open a hero and choose **Sign in to build**. After sign-in, the builder should open with that hero selected.
+2. **Browse:** Select two packs containing the same card. Check its combined quantity against **Available in**. Reset should clear the packs and hide hero cards.
+3. **Build:** Start from scratch and from a starter. Check Spider-Woman’s aspect balance and Adam Warlock’s one-copy limit. Move a card to the sideboard and back; deck size and printed resources should return to their original values.
+4. **Import and save:** Try a MarvelCDB URL, a decklist ID and a text list. Correct a missing card without losing the list. Reopen the private deck after saving. With unsaved changes, choose **Keep editing** when leaving. If sign-in expires, the failed save should keep the edits for retry.
+5. **Share:** Check the deck link in a separate signed-out browser before publishing, while public and after making it private again. Only the public view should load. A second account must not be able to edit the deck.
+
 ## Environment Variables
 
 | Variable                                  | Description                               |

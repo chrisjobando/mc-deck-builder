@@ -136,7 +136,8 @@ function DeckContents({ contents, deck }: { contents: NonNullable<Deck['contents
                 return (
                   <img
                     alt=""
-                    className="absolute top-1/2 w-[25%] -translate-x-1/2 -translate-y-1/2 rounded-[6%] shadow-lg ring-1 ring-input"
+                    className="absolute top-1/2 w-[25%] -translate-x-1/2 -translate-y-1/2 rounded-[6%] bg-muted shadow-lg ring-1 ring-input"
+                    height={7}
                     key={card.id}
                     onError={(event) => {
                       event.currentTarget.hidden = true;
@@ -147,17 +148,20 @@ function DeckContents({ contents, deck }: { contents: NonNullable<Deck['contents
                       rotate: `${offset * 7}deg`,
                       zIndex: 4 - Math.abs(offset),
                     }}
+                    width={5}
                   />
                 );
               })}
               {image && (
                 <img
                   alt=""
-                  className="absolute top-1/2 left-1/2 z-10 w-[32%] -translate-x-1/2 -translate-y-1/2 rounded-[6%] shadow-xl ring-1 ring-input"
+                  className="absolute top-1/2 left-1/2 z-10 w-[32%] -translate-x-1/2 -translate-y-1/2 rounded-[6%] bg-muted shadow-xl ring-1 ring-input"
+                  height={7}
                   onError={(event) => {
                     event.currentTarget.hidden = true;
                   }}
                   src={image}
+                  width={5}
                 />
               )}
             </span>

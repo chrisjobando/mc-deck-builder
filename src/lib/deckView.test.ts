@@ -1,19 +1,50 @@
+import { createContext } from 'astro/middleware';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import { loadDeckView } from '@/lib/builder-data';
+import { DELETE, PUT } from '@/pages/api/decks/[id]';
 
-const { findDeck, loadCards } = vi.hoisted(() => ({
+const { findDeck, loadCards, remove, update } = vi.hoisted(() => ({
   findDeck: vi.fn(),
   loadCards: vi.fn(),
+  remove: vi.fn(),
+  update: vi.fn(),
 }));
 
+vi.mock('@/lib/auth', () => ({ requireAuth: async () => ({ id: 'visitor' }) }));
 vi.mock('@/lib/db', () => ({
-  prisma: { deck: { findFirst: findDeck }, deckCard: { findMany: loadCards } },
+  prisma: {
+    deck: {
+      delete: remove,
+      findFirst: findDeck,
+      findUnique: async () => ({ id: 'saved', userId: 'creator', isPublic: true }),
+      update,
+    },
+    deckCard: { findMany: loadCards },
+  },
 }));
 
 beforeEach(() => {
   findDeck.mockReset();
   loadCards.mockReset();
+  remove.mockClear();
+  update.mockClear();
+});
+
+it('keeps a public deck read-only for a signed-in visitor', async () => {
+  const ctx = (method: string) =>
+    createContext({
+      defaultLocale: 'en',
+      params: { id: 'saved' },
+      request: new Request('http://localhost/api/decks/saved', {
+        method,
+        body: method === 'PUT' ? JSON.stringify({ isPublic: false }) : undefined,
+      }),
+    });
+  expect((await PUT(ctx('PUT'))).status).toBe(403);
+  expect((await DELETE(ctx('DELETE'))).status).toBe(403);
+  expect(update).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
 });
 
 it('requires public visibility for anonymous readers before loading any card data', async () => {
