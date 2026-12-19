@@ -61,6 +61,7 @@ interface MarvelCDBCard {
   base_threat?: number;
   base_threat_fixed?: boolean;
   base_threat_per_group?: boolean;
+  base_threat_star?: boolean;
   boost?: number;
   card_set_code: string;
   card_set_name?: string;
@@ -520,11 +521,20 @@ async function syncCards(): Promise<void> {
           ? (card.card_set_name ?? 'hero_special')
           : card.card_set_type_name_code;
 
+      const threat =
+        card.type_code === 'player_side_scheme'
+          ? {
+              baseThreat: card.base_threat ?? null,
+              baseThreatFixed: card.base_threat_fixed ?? false,
+              baseThreatStar: card.base_threat_star ?? false,
+            }
+          : null;
       const hashData = {
         name: card.name,
         aspect,
         attack: card.attack ?? null,
         attackCost: card.attack_cost ?? null,
+        ...threat,
         cost,
         deckLimit: card.deck_limit ?? 3,
         health: card.health ?? null,
@@ -558,7 +568,7 @@ async function syncCards(): Promise<void> {
       if (!dryRun)
         await sql`
       INSERT INTO deck_cards (
-        id, name, aspect, attack, attack_consequential, cost, deck_limit,
+        id, name, aspect, attack, attack_consequential, base_threat, base_threat_fixed, base_threat_star, cost, deck_limit,
         health, hero_id, image_url, is_permanent, is_unique, pack_code, pack_name, quantity,
         resource_energy, resource_mental, resource_physical, resource_wild,
         set_type, set_position, data_hash, synced_at, text, thwart, thwart_consequential, traits, type
@@ -568,6 +578,9 @@ async function syncCards(): Promise<void> {
         ${aspect},
         ${card.attack ?? null},
         ${card.attack_cost ?? null},
+        ${threat?.baseThreat ?? null},
+        ${threat?.baseThreatFixed ?? false},
+        ${threat?.baseThreatStar ?? false},
         ${cost},
         ${card.deck_limit ?? 3},
         ${card.health ?? null},
@@ -597,6 +610,9 @@ async function syncCards(): Promise<void> {
         aspect = EXCLUDED.aspect,
         attack = EXCLUDED.attack,
         attack_consequential = EXCLUDED.attack_consequential,
+        base_threat = EXCLUDED.base_threat,
+        base_threat_fixed = EXCLUDED.base_threat_fixed,
+        base_threat_star = EXCLUDED.base_threat_star,
         cost = EXCLUDED.cost,
         deck_limit = EXCLUDED.deck_limit,
         health = EXCLUDED.health,

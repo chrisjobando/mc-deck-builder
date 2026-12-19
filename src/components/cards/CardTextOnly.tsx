@@ -1,14 +1,14 @@
 import AspectChip from '@/components/cards/AspectChip';
+import CardStats from '@/components/cards/CardStats';
 import TypeChip from '@/components/cards/TypeChip';
 import { displayAspect, formatCardText, formatCost, formatTraits } from '@/lib/cardFormatting';
 import { cn } from '@/lib/utils';
 
+import type { PrintedStats } from '@/lib/cardFormatting';
 import type { DeckCard } from '@/lib/db';
 
-type CardLike = Pick<
-  DeckCard,
-  'aspect' | 'cost' | 'heroId' | 'isUnique' | 'name' | 'text' | 'traits' | 'type'
->;
+type CardLike = PrintedStats &
+  Pick<DeckCard, 'aspect' | 'cost' | 'heroId' | 'isUnique' | 'name' | 'text' | 'traits' | 'type'>;
 
 type Props = {
   card: CardLike;
@@ -78,6 +78,7 @@ export default function CardTextOnly({ card, className, compact = false }: Props
         <div className="flex flex-wrap gap-1.5 border-t pt-2">
           <AspectChip aspect={aspect} size="xs" />
           <TypeChip size="xs" type={card.type} />
+          <CardStats card={card} compact />
         </div>
       )}
       {formattedText ? (

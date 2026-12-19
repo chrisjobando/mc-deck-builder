@@ -13,6 +13,25 @@ type SetCard = Pick<
   'heroId' | 'id' | 'isPermanent' | 'quantity' | 'setPosition' | 'setType'
 >;
 
+type StackCard = Pick<
+  DeckCard,
+  'heroId' | 'id' | 'name' | 'quantity' | 'setType' | 'text' | 'type'
+>;
+
+/** Only hero sets combine variants. Keep separate player printings distinct in Browse. */
+export function groupHeroCopies<T extends StackCard>(cards: readonly T[]) {
+  const stacks = new Map<string, T[]>();
+  for (const card of cards) {
+    const key = card.heroId
+      ? JSON.stringify([card.heroId, card.setType, card.name, card.type, card.text])
+      : card.id;
+    const copies = stacks.get(key) ?? [];
+    for (let i = 0; i < card.quantity; i++) copies.push(card);
+    if (copies.length) stacks.set(key, copies);
+  }
+  return [...stacks.values()];
+}
+
 export function groupHeroSets<T extends SetCard>(cards: readonly T[], heroId: string) {
   const kit: T[] = [];
   const groups = new Map<string, T[]>();

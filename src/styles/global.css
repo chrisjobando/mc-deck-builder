@@ -151,6 +151,42 @@
     font-variant-numeric: tabular-nums;
     color: var(--ob-text);
   }
+  .mc-stat[data-stat='THW'] {
+    --stat-color: var(--color-aspect-leadership);
+  }
+  .mc-stat[data-stat='ATK'] {
+    --stat-color: var(--color-aspect-aggression);
+  }
+  .mc-stat[data-stat='DEF'] {
+    --stat-color: var(--color-aspect-protection);
+  }
+  .mc-stat[data-stat='REC'],
+  .mc-stat[data-stat='Threat'] {
+    --stat-color: var(--color-aspect-justice);
+  }
+  .mc-stat:is(
+    [data-stat='THW'],
+    [data-stat='ATK'],
+    [data-stat='DEF'],
+    [data-stat='REC'],
+    [data-stat='Threat']
+  ) {
+    background: color-mix(in srgb, var(--stat-color) 18%, var(--ob-surface));
+    border-color: color-mix(in srgb, var(--stat-color) 75%, var(--ob-line));
+    border-left: 4px solid var(--stat-color);
+    color: var(--ob-text);
+    font-weight: 600;
+  }
+  .mc-stat-compact {
+    gap: 3px;
+    padding: 2px 4px;
+    font-size: 0.6875rem;
+    line-height: 1.2;
+    border-radius: 5px;
+  }
+  .mc-stat-compact > :last-child {
+    font-size: 0.8125rem;
+  }
   .mc-feedback {
     display: flex;
     align-items: flex-start;
@@ -214,6 +250,158 @@
   .mc-art[data-loading='true'] {
     background-size: 200% 100%;
     animation: mc-loading 1.5s ease-in-out infinite alternate;
+  }
+  /* Swap the sides of a 5:7 slot before rotating; the pickup uses the same angle. */
+  .mc-scheme-portrait {
+    --card-rotation: -90deg;
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 140%;
+    height: calc(100% * 5 / 7);
+    max-width: none;
+    object-fit: contain;
+    translate: -50% -50%;
+    rotate: var(--card-rotation);
+  }
+  .mc-card-stack {
+    position: relative;
+    isolation: isolate;
+    aspect-ratio: 5 / 7;
+    border-radius: var(--radius);
+  }
+  .mc-card-stack[data-lifted='true']:has(> :only-child) {
+    outline: 2px dashed var(--border);
+    outline-offset: -2px;
+    background: var(--muted);
+  }
+  .mc-stack-copy {
+    --fan-angle: 5deg;
+    position: absolute;
+    inset: 0;
+    z-index: calc(-1 * var(--depth));
+    border-radius: inherit;
+    background: var(--ob-surface);
+    transform: translate(var(--offset), calc(-1 * var(--offset)));
+  }
+  .mc-stack-copy:not(:first-child) {
+    pointer-events: none;
+    box-shadow:
+      0 0 0 1px var(--ob-line),
+      0 2px 4px rgb(0 0 0 / 22%);
+  }
+  .mc-stack-copy:nth-child(3) {
+    --fan-angle: -5deg;
+  }
+  .mc-stack-copy:nth-child(4) {
+    --fan-angle: 0deg;
+    --fan-lift: -18px;
+  }
+  .mc-stack-copy:nth-child(n + 5) {
+    --fan-angle: 3deg;
+    --fan-lift: -20px;
+  }
+  .mc-stack-copy:nth-child(n + 6) {
+    --fan-angle: -3deg;
+  }
+  .mc-card-stack[data-lifted='true'] > [data-current='true'] {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .mc-stack-copy {
+      transition: transform var(--ob-select) var(--ob-ease);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .group:is(:hover, :focus-visible)
+      .mc-card-stack[data-lifted='false']
+      > .mc-stack-copy:not(:first-child) {
+      transform: translateY(var(--fan-lift, -8px)) rotate(var(--fan-angle)) scale(0.97);
+    }
+  }
+  .mc-pool-name > img {
+    object-position: 50% 32%;
+    mask-image: linear-gradient(90deg, transparent, #000 52%, #000 74%, transparent);
+    opacity: 0.2;
+  }
+  @container (min-width: 36rem) {
+    .mc-pool-name > img {
+      opacity: 0.32;
+    }
+    .mc-pool-name:hover > img {
+      opacity: 0.45;
+    }
+  }
+  .mc-card-peek {
+    --draw-direction: 1;
+    transform-origin: top center;
+  }
+  .mc-card-peek[data-above='true'] {
+    --draw-direction: -1;
+    transform-origin: bottom center;
+  }
+  .mc-card-peek[data-open='false'] {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .mc-card-peek {
+      --card-rotation: calc(var(--draw-direction) * 2deg);
+      transform: rotate(var(--card-rotation));
+      filter: drop-shadow(0 5px 8px rgb(0 0 0 / 22%));
+      transition:
+        translate var(--ob-press) var(--ob-ease),
+        transform var(--ob-select) var(--ob-ease),
+        opacity var(--ob-press) var(--ob-ease);
+    }
+    .mc-card-peek[data-open='false'] {
+      transform: translateY(calc(var(--draw-direction) * -22%)) scale(0.7) rotate(-5deg);
+    }
+    @starting-style {
+      .mc-card-peek[data-open='true'] {
+        opacity: 0;
+        transform: translateY(calc(var(--draw-direction) * -22%)) scale(0.7) rotate(-5deg);
+      }
+    }
+    .mc-card-peek > :first-child {
+      animation: mc-card-swap var(--ob-select) var(--ob-ease);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .mc-tilt {
+      position: relative;
+      --card-angle: perspective(850px) rotateX(calc((var(--tilt-y, 0.5) - 0.5) * -12deg))
+        rotateY(calc((var(--tilt-x, 0.5) - 0.5) * 16deg)) scale(1.015);
+    }
+    .mc-tilt > :first-child,
+    .mc-tilt::after {
+      transition:
+        transform var(--ob-select) var(--ob-ease),
+        box-shadow var(--ob-select) var(--ob-ease),
+        opacity var(--ob-select) var(--ob-ease);
+    }
+    .mc-tilt::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      background: radial-gradient(
+        circle at calc(var(--tilt-x, 0.5) * 100%) calc(var(--tilt-y, 0.5) * 100%),
+        rgb(255 255 255 / 18%),
+        transparent 58%
+      );
+      opacity: 0;
+    }
+    .mc-tilt[data-tilting] > :first-child,
+    .mc-tilt[data-tilting]::after {
+      transform: var(--card-angle);
+      opacity: 1;
+    }
+    .mc-tilt[data-tilting] > :first-child {
+      box-shadow:
+        0 8px 16px -5px rgb(10 12 25 / 38%),
+        0 2px 3px rgb(10 12 25 / 18%);
+    }
   }
   @media (prefers-reduced-motion: reduce) {
     .mc-art[data-loading='true'] {
@@ -344,6 +532,12 @@
 @keyframes mc-appear {
   from {
     opacity: 0;
+  }
+}
+@keyframes mc-card-swap {
+  from {
+    opacity: 0.7;
+    transform: translateY(calc(var(--draw-direction) * -8px)) rotate(-2deg);
   }
 }
 @keyframes mc-dismiss {

@@ -3,6 +3,9 @@
 import { ArrowLeftRight } from 'lucide-react';
 import { useState } from 'react';
 
+import { StatPill } from '@/components/cards/CardStats';
+import IdentityArt from '@/components/cards/IdentityArt';
+import { useCardPickup } from '@/components/cards/useCardPickup';
 import {
   Dialog,
   DialogContent,
@@ -70,33 +73,6 @@ function modeLabel(heroName: string, i: number, forms: { name: string }[]): stri
 }
 
 /**
- * Card image that detects landscape art on load and swaps to a 7:5 frame.
- * A handful of MC cards (e.g. Archangel's hero side) are printed horizontally;
- * their image is rotated correctly but would otherwise sit in a 5:7 frame.
- */
-function OrientedImage({ alt, className, src }: { alt: string; className?: string; src: string }) {
-  const [landscape, setLandscape] = useState(false);
-  return (
-    <img
-      alt={alt}
-      className={cn(landscape ? 'aspect-[7/5]' : 'aspect-[5/7]', 'object-contain', className)}
-      loading="lazy"
-      onLoad={(e) => setLandscape(e.currentTarget.naturalWidth > e.currentTarget.naturalHeight)}
-      src={src}
-    />
-  );
-}
-
-function StatPill({ label, value }: Stat) {
-  return (
-    <span className="mc-stat min-w-16">
-      <span>{label}</span>
-      <span>{value}</span>
-    </span>
-  );
-}
-
-/**
  * `hero`, `hero_2`, `hero_3`, … are hero-side identities. `alter_ego`,
  * `alter_ego_2`, … are alter-ego-side identities. Prefix check, because the
  * MarvelCDB identityType field is open (Ant-Man has hero_1 + hero_2 + alter_ego;
@@ -151,6 +127,7 @@ export default function HeroHeaderStrip({ className, detailsOnly, hero, identiti
   const [side, setSide] = useState<Side>(heroes.length > 0 ? 'hero' : 'alter');
   const [index, setIndex] = useState(0);
   const [open, setOpen] = useState(false);
+  const { destination, trigger } = useCardPickup();
 
   const forms = side === 'hero' ? heroes : alterForms;
   const otherForms = side === 'hero' ? alterForms : heroes;
@@ -221,10 +198,9 @@ export default function HeroHeaderStrip({ className, detailsOnly, hero, identiti
       {detailsOnly ? (
         <>
           {active.imageUrl && (
-            <OrientedImage
+            <IdentityArt
               alt={activeName}
               className="mx-auto max-h-[42dvh] max-w-full rounded-lg lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:max-h-[60dvh]"
-              key={active.id}
               src={active.imageUrl}
             />
           )}
@@ -252,12 +228,12 @@ export default function HeroHeaderStrip({ className, detailsOnly, hero, identiti
             <DialogTrigger
               aria-label={`${activeName} — open details`}
               className="mx-auto grid w-full max-w-72 place-items-center rounded-xl md:col-start-1 md:row-span-3 md:row-start-1"
+              ref={trigger}
             >
               {active.imageUrl ? (
-                <OrientedImage
+                <IdentityArt
                   alt=""
                   className="max-h-72 max-w-full rounded-xl sm:max-h-80"
-                  key={active.id}
                   src={active.imageUrl}
                 />
               ) : (
@@ -290,7 +266,7 @@ export default function HeroHeaderStrip({ className, detailsOnly, hero, identiti
                 />
               ) : null}
             </div>
-            <DialogContent className="sm:max-w-2xl">
+            <DialogContent className="sm:max-w-2xl" ref={destination}>
               <DialogHeader>
                 <DialogTitle>{activeName}</DialogTitle>
                 <DialogDescription>
@@ -299,9 +275,9 @@ export default function HeroHeaderStrip({ className, detailsOnly, hero, identiti
               </DialogHeader>
               <div className="grid gap-4 sm:grid-cols-[1fr_1.4fr]">
                 {active.imageUrl ? (
-                  <OrientedImage
+                  <IdentityArt
                     alt={activeName}
-                    className="w-full rounded-lg"
+                    className="w-full rounded-lg [&>img]:w-full"
                     src={active.imageUrl}
                   />
                 ) : (

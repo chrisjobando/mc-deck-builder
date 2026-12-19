@@ -6,8 +6,14 @@ import { createDeckCatalog, DeckInputError, prepareDeck, prepareDeckUpdate } fro
 
 const card = {
   aspect: 'Justice',
+  attack: null,
+  attackConsequential: null,
+  baseThreat: null,
+  baseThreatFixed: false,
+  baseThreatStar: false,
   cost: 1,
   deckLimit: 3,
+  health: null,
   heroId: null,
   id: 'a',
   imageUrl: null,
@@ -24,6 +30,8 @@ const card = {
   setPosition: null,
   setType: null,
   text: null,
+  thwart: null,
+  thwartConsequential: null,
   traits: null,
   type: 'event',
 };

@@ -1,33 +1,41 @@
 'use client';
 
 import CardTile from '@/components/cards/CardTile';
+import { groupHeroCopies } from '@/lib/heroSets';
 import { cn } from '@/lib/utils';
 
 import type { CardTileCard } from '@/components/cards/CardTile';
+import type { PrintedResources } from '@/components/cards/ResourcePips';
+import type { DeckCard } from '@/lib/db';
 
 type Props = {
-  cards: CardTileCard[];
+  cards: (CardTileCard & PrintedResources & Pick<DeckCard, 'setType'>)[];
   className?: string;
-  /** Forwarded to each tile — show the printed set quantity (bottom-right). */
+  /** Show the printed set quantity and stack repeated cards in hero sets. */
   showSetQuantity?: boolean;
 };
 
 /**
- * Static responsive grid of `CardTile`s — a single island rather than one
- * island per tile. Read-only (no Add button); hover previews + click dialogs
- * still work. Used on the hero detail page; the builder pool uses its own
- * filtered grid.
+ * Read-only hero sets on profiles and in the builder. Leave room for the fan
+ * without changing the hit area of individual tiles.
  */
 export default function CardGrid({ cards, className, showSetQuantity }: Props) {
+  const stacks = showSetQuantity ? groupHeroCopies(cards) : cards.map((card) => [card]);
   return (
     <div
       className={cn(
-        'grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5',
+        'grid grid-cols-2 gap-5 pt-3 pr-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5',
         className
       )}
     >
-      {cards.map((card) => (
-        <CardTile card={card} key={card.id} showCaption showSetQuantity={showSetQuantity} />
+      {stacks.map((copies) => (
+        <CardTile
+          card={copies[0]}
+          copies={showSetQuantity ? copies : undefined}
+          key={copies[0].id}
+          showCaption
+          showSetQuantity={showSetQuantity}
+        />
       ))}
     </div>
   );

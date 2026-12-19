@@ -73,7 +73,7 @@ export default function DeckPanel({
       <div>
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-2xl font-semibold tracking-tight">Your deck</h2>
-          <span aria-live="polite" className="mc-count">
+          <span aria-live="polite" className="mc-count" data-deck-total>
             {totalCards} cards
           </span>
         </div>
@@ -127,17 +127,22 @@ export default function DeckPanel({
       <HeroSets {...sets} />
       <DeckBreakdown cards={draft.cards} kit={sets.signature.cards} lookup={cardLookup} />
       <h3 className="flex items-center justify-between border-t pt-4 text-lg font-semibold">
-        Chosen cards <span className="mc-count">{chosenCount}</span>
+        Chosen cards{' '}
+        <span className="mc-count" data-pile-count="cards">
+          {chosenCount}
+        </span>
       </h3>
       {draft.cards.length > 0 ? (
-        <div className="divide-y divide-border/50">{entries('cards')}</div>
+        <div className="divide-y divide-border/50" data-pile="cards">
+          {entries('cards')}
+        </div>
       ) : (
         <p className="text-sm text-muted-foreground">Use + on a card to add it here.</p>
       )}
-      <section className="border-t pt-3">
+      <section className="border-t pt-3" data-pile="sideboard">
         <h3 className="mb-2 flex items-center justify-between text-lg font-semibold">
           Sideboard{' '}
-          <span className="mc-count">
+          <span className="mc-count" data-pile-count="sideboard">
             {sideCount} / {MAX_SIDEBOARD}
           </span>
         </h3>

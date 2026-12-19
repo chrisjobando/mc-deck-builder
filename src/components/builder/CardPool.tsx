@@ -1,10 +1,12 @@
 import { Check, Layers, Search, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 
+import CardPeek from '@/components/builder/CardPeek';
 import PoolDetails from '@/components/builder/PoolDetails';
-import { CardPeek, PoolRow } from '@/components/builder/PoolRow';
-import CardTile from '@/components/cards/CardTile';
-import { formatType } from '@/lib/cardFormatting';
+import { PoolRow } from '@/components/builder/PoolRow';
+import CardGrid from '@/components/cards/CardGrid';
+import { useCardPickup } from '@/components/cards/useCardPickup';
+import { compareCardNames, formatType } from '@/lib/cardFormatting';
 import { countOwned, matchesPoolFilters, POOL_COSTS } from '@/lib/cardPool';
 import {
   getAvailableAspects,
@@ -13,8 +15,9 @@ import {
   isCardLegalForDeck,
   MAX_SIDEBOARD,
 } from '@/lib/deckRules';
-import { cn } from '@/lib/utils';
+import { cn, WARLOCK_ID } from '@/lib/utils';
 
+import type { Peek } from '@/components/builder/CardPeek';
 import type { PoolSelection } from '@/components/builder/PoolDetails';
 import type { Draft, Target, useDeckBuilder } from '@/components/builder/useDeckBuilder';
 import type { BuilderCard } from '@/lib/builder-data';
@@ -34,8 +37,9 @@ export default function CardPool({
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [expanded, setExpanded] = useState(false);
   const [ownedOnly, setOwnedOnly] = useState(ownedPacks.size > 0);
-  const [peek, setPeek] = useState<BuilderCard | null>(null);
+  const [peek, setPeek] = useState<Peek | null>(null);
   const [selection, setSelection] = useState<PoolSelection | null>(null);
+  const pickup = useCardPickup<HTMLDivElement>(selection?.trigger);
   const [visible, setVisible] = useState(PAGE);
   const active = filters.types.length + filters.costs.length + Number(!!filters.origin);
   const limit = getMaxAspects(hero);
@@ -56,6 +60,7 @@ export default function CardPool({
           !card.setType &&
           isCardLegalForDeck(card, { heroId: hero.id, aspects: selected })
       )
+      .sort((a, b) => compareCardNames(a.name, b.name))
       .map((card) => ({ card, owned: countOwned(card, ownedPacks) }));
   }, [pool, hero.id, selected, ownedPacks, ready]);
   const results = useMemo(
@@ -69,8 +74,12 @@ export default function CardPool({
     setPeek(null);
     setSelection({ card, trigger, drawer: window.matchMedia('(width < 64rem)').matches });
   }, []);
-  const preview = useCallback((card: BuilderCard | null) => {
-    if (!card || window.matchMedia('(min-width: 64rem) and (pointer: fine)').matches) setPeek(card);
+  const preview = useCallback((next: Peek | null) => {
+    if (
+      !next ||
+      window.matchMedia('(min-width: 64rem) and (hover: hover) and (pointer: fine)').matches
+    )
+      setPeek(next);
   }, []);
   const countLabel = `${results.length} ${results.length === 1 ? 'card' : 'cards'}`;
 
@@ -98,7 +107,7 @@ export default function CardPool({
 
   return (
     <section aria-label="Card pool" className="@container min-w-0 space-y-3">
-      <fieldset className="ob-surface mc-panel min-w-0 p-3" disabled={saving}>
+      <fieldset className="ob-surface mc-panel min-w-0 p-3" data-pool-aspects disabled={saving}>
         <legend className="sr-only">Aspects</legend>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className={cn('font-semibold', ready && 'sr-only')}>
@@ -147,6 +156,13 @@ export default function CardPool({
             </button>
           )}
         </div>
+        {hero.id === WARLOCK_ID && (
+          <p className="mt-3 text-sm text-muted-foreground">
+            <strong className="text-foreground">Avatar of Life:</strong> Use equal numbers of cards
+            from all four aspects. You can add only one copy of each non-signature card, including
+            Basic cards.
+          </p>
+        )}
       </fieldset>
       {!ready ? (
         <div className="space-y-3">
@@ -155,15 +171,18 @@ export default function CardPool({
             These cards are already in your deck. Choose{' '}
             {limit === 1 ? 'an aspect' : `${limit} aspects`} to add more.
           </p>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
-            {kit.map((card) => (
-              <CardTile card={card} key={card.id} showCaption showSetQuantity />
-            ))}
-          </div>
+          <CardGrid
+            cards={kit}
+            className="md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4"
+            showSetQuantity
+          />
         </div>
       ) : (
         <>
-          <div className="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 bg-background py-1">
+          <div
+            className="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 bg-background py-1"
+            data-pool-toolbar
+          >
             <h2 className="font-heading text-xl font-semibold">
               Card pool{' '}
               <span aria-live="polite" className="text-sm font-medium text-muted-foreground">
@@ -216,6 +235,7 @@ export default function CardPool({
                   checked={ownedOnly}
                   onChange={(e) => {
                     setOwnedOnly(e.target.checked);
+                    setPeek(null);
                     setVisible(PAGE);
                   }}
                   role="switch"
@@ -296,7 +316,7 @@ export default function CardPool({
               Show more cards ({results.length - visible} remaining)
             </button>
           )}
-          {peek && !selection && <CardPeek card={peek} />}
+          <CardPeek onDismiss={setPeek} peek={peek} pickingUp={!!selection} ref={pickup.trigger} />
           {selection && (
             <PoolDetails
               builder={builder}
@@ -306,7 +326,11 @@ export default function CardPool({
               }}
               max={getMaxCopies(selection.card, hero.id)}
               onChange={onChange}
-              onClose={() => setSelection(null)}
+              onClose={() => {
+                setSelection(null);
+                setPeek(null);
+              }}
+              pickup={pickup.destination}
               selection={selection}
               sideCount={sideCount}
             />

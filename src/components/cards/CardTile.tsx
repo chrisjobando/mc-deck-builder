@@ -1,11 +1,14 @@
 'use client';
 
 import { Plus } from 'lucide-react';
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useId, useState, useSyncExternalStore } from 'react';
 
 import AspectChip from '@/components/cards/AspectChip';
 import CardImage from '@/components/cards/CardImage';
+import CardStats from '@/components/cards/CardStats';
+import ResourcePips from '@/components/cards/ResourcePips';
 import TypeChip from '@/components/cards/TypeChip';
+import { useCardPickup } from '@/components/cards/useCardPickup';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -18,13 +21,19 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/h
 import { displayAspect, formatCardText, formatCost, formatTraits } from '@/lib/cardFormatting';
 import { cn } from '@/lib/utils';
 
+import type { CSSProperties, ReactNode } from 'react';
+
+import type { PrintedResources } from '@/components/cards/ResourcePips';
+import type { PrintedStats } from '@/lib/cardFormatting';
 import type { DeckCard } from '@/lib/db';
 
 export function CardDetails({
   card,
+  children,
   count,
   countLabel = 'deck',
-}: Pick<Props, 'card' | 'count' | 'countLabel'>) {
+}: Pick<Props, 'card' | 'count' | 'countLabel'> & { children?: ReactNode }) {
+  const landscape = card.type === 'player_side_scheme';
   const traits = formatTraits(card.traits);
   return (
     <>
@@ -41,15 +50,20 @@ export function CardDetails({
             Unique
           </span>
         )}
+        {landscape && <CardStats card={card} />}
         {!!count && (
           <span className="mc-count">
             ×{count} in {countLabel}
           </span>
         )}
       </div>
-      <div className="grid gap-4 sm:grid-cols-[1fr_1.4fr]">
-        <CardImage card={card} className="mx-auto w-full max-w-64" loading="eager" />
+      <div className={cn('grid gap-4', !landscape && 'sm:grid-cols-[1fr_1.4fr]')}>
+        <div className={cn('mx-auto w-full space-y-3', !landscape && 'max-w-64')}>
+          <CardImage card={card} className="w-full" loading="eager" />
+          {children}
+        </div>
         <div className="space-y-3">
+          {!landscape && <CardStats card={card} />}
           {traits.length > 0 && (
             <div className="text-sm text-muted-foreground italic">{traits.join(' · ')}</div>
           )}
@@ -65,24 +79,76 @@ export function CardDetails({
   );
 }
 
-type CardTileCard = Pick<
-  DeckCard,
-  | 'aspect'
-  | 'cost'
-  | 'heroId'
-  | 'id'
-  | 'imageUrl'
-  | 'isUnique'
-  | 'name'
-  | 'quantity'
-  | 'text'
-  | 'traits'
-  | 'type'
->;
+type CardTileCard = PrintedStats &
+  Pick<
+    DeckCard,
+    | 'aspect'
+    | 'cost'
+    | 'heroId'
+    | 'id'
+    | 'imageUrl'
+    | 'isUnique'
+    | 'name'
+    | 'quantity'
+    | 'text'
+    | 'traits'
+    | 'type'
+  >;
+
+function CopySelector({
+  copies,
+  index,
+  onSelect,
+}: {
+  copies: readonly PrintedResources[];
+  index: number;
+  onSelect: (index: number) => void;
+}) {
+  const name = useId();
+  return (
+    <fieldset className="min-w-0 space-y-2">
+      <legend className="sr-only">Inspect copies</legend>
+      <div className="mc-segments grid w-full auto-cols-fr grid-flow-col gap-0.5 p-0.5">
+        {copies.map((copy, position) => (
+          <label
+            className="min-h-11 min-w-0 cursor-pointer gap-0.5 px-0 py-1 leading-none has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring"
+            key={position}
+          >
+            <input
+              checked={index === position}
+              className="sr-only"
+              name={name}
+              onChange={() => onSelect(position)}
+              type="radio"
+              value={position}
+            />
+            <span>
+              <span className="sr-only">Copy </span>
+              {position + 1}
+            </span>
+            <span className="flex items-center gap-0.5 text-base">
+              <ResourcePips card={copy} />
+            </span>
+          </label>
+        ))}
+      </div>
+      <div
+        aria-live="polite"
+        className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm"
+      >
+        <span className="text-muted-foreground tabular-nums">
+          Copy {index + 1} of {copies.length}
+        </span>
+        <ResourcePips card={copies[index]} showLabels />
+      </div>
+    </fieldset>
+  );
+}
 
 type Props = {
   card: CardTileCard;
   className?: string;
+  copies?: readonly (CardTileCard & PrintedResources)[];
   /** Current number of copies in the deck. If > 0, shown as a count badge. */
   count?: number;
   countLabel?: 'deck' | 'sideboard';
@@ -108,6 +174,7 @@ type Props = {
 export default function CardTile({
   card,
   className,
+  copies,
   count,
   countLabel = 'deck',
   disabled,
@@ -123,31 +190,64 @@ export default function CardTile({
   );
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const [index, setIndex] = useState(0);
+  const { destination, trigger } = useCardPickup();
   const aspect = displayAspect(card);
   const formattedText = card.text ? formatCardText(card.text) : '';
   const traits = formatTraits(card.traits);
   const canAdd = !!onAdd && !disabled;
   const inDeck = count && count > 0 ? count : 0;
+  const quantity = copies?.length ?? card.quantity;
+  const active = copies?.[index];
+  const stacked = copies && quantity > 1;
+  const countDescription = inDeck
+    ? `, ${inDeck} in ${countLabel}`
+    : stacked
+      ? `, ${quantity} copies`
+      : '';
 
   const detailsButton = (
     <button
-      aria-label={`${card.name} — open details${inDeck ? `, ${inDeck} in ${countLabel}` : ''}`}
+      aria-label={`${card.name} — open details${countDescription}`}
       className={cn(
         'group relative block w-full rounded-lg text-left focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-ring',
         disabled && 'opacity-60',
         className
       )}
       onClick={() => {
+        setIndex(0);
         setPreview(false);
         setOpen(true);
       }}
       ref={trigger}
       type="button"
     >
-      <CardImage card={card} className="w-full" compact selected={inDeck > 0} />
+      {copies ? (
+        <div className="mc-card-stack" data-lifted={open}>
+          {copies.map((copy, position) => {
+            const depth = open && position > index ? position - 1 : position;
+            const style: CSSProperties & { '--depth': number; '--offset': string } = {
+              '--depth': depth,
+              '--offset': `${depth * Math.min(4, 12 / Math.max(1, quantity - 1))}px`,
+            };
+            return (
+              <div
+                aria-hidden
+                className="mc-stack-copy"
+                data-current={index === position}
+                key={`${copy.id}-${position}`}
+                style={style}
+              >
+                <CardImage card={copy} className="w-full" compact />
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <CardImage card={card} className="w-full" compact selected={inDeck > 0} />
+      )}
       {!showCaption && (inDeck > 0 || showSetQuantity) && (
-        <span className="mc-count absolute right-2 bottom-2">×{inDeck || card.quantity}</span>
+        <span className="mc-count absolute right-2 bottom-2">×{inDeck || quantity}</span>
       )}
       {showCaption && (
         <span className="mt-2 flex items-baseline gap-2 text-sm font-semibold">
@@ -161,7 +261,7 @@ export default function CardTile({
                 !inDeck && 'border-border bg-card text-muted-foreground'
               )}
             >
-              ×{inDeck || card.quantity}
+              ×{inDeck || quantity}
             </span>
           )}
         </span>
@@ -191,6 +291,7 @@ export default function CardTile({
                 ) : null}
               </div>
               <div className="text-sm font-semibold">{card.name}</div>
+              <CardStats card={card} />
               {traits.length > 0 ? (
                 <div className="text-sm text-muted-foreground italic">{traits.join(' · ')}</div>
               ) : null}
@@ -225,11 +326,14 @@ export default function CardTile({
             event.preventDefault();
             trigger.current?.focus({ preventScroll: true });
           }}
+          ref={destination}
         >
           <DialogHeader>
             <DialogTitle>{card.name}</DialogTitle>
           </DialogHeader>
-          <CardDetails card={card} count={inDeck} countLabel={countLabel} />
+          <CardDetails card={active ?? card} count={inDeck} countLabel={countLabel}>
+            {stacked && <CopySelector copies={copies} index={index} onSelect={setIndex} />}
+          </CardDetails>
           {packs && packs.length > 0 && (
             <section aria-label="Available in" className="min-w-0 space-y-3 border-t pt-4">
               <h3 className="flex items-center gap-2 text-base font-semibold">

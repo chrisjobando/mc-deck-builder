@@ -58,6 +58,9 @@ const {
 <script>
   import { parallax } from '@chrisjobando/obando-ui/parallax';
 
+  import { enableCardTilt } from '@/lib/cardTilt';
+
   const dots = document.querySelector<HTMLElement>('body > .ob-dots');
   if (dots) parallax(dots);
+  enableCardTilt();
 </script>

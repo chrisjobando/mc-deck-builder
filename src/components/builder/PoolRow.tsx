@@ -1,23 +1,14 @@
 import { memo } from 'react';
 
-import CardImage from '@/components/cards/CardImage';
+import CardStats from '@/components/cards/CardStats';
 import QuantityControl from '@/components/cards/QuantityControl';
+import ResourcePips from '@/components/cards/ResourcePips';
 import { displayAspect, formatCost, formatType } from '@/lib/cardFormatting';
 import { cn } from '@/lib/utils';
 
+import type { Peek } from '@/components/builder/CardPeek';
 import type { Target } from '@/components/builder/useDeckBuilder';
 import type { BuilderCard } from '@/lib/builder-data';
-
-export function CardPeek({ card }: { card: BuilderCard }) {
-  return (
-    <div
-      aria-hidden
-      className="pointer-events-none fixed right-5 bottom-5 z-30 hidden w-[min(15rem,52dvh)] rounded-xl bg-card shadow-xl ring-1 ring-input lg:pointer-fine:block"
-    >
-      <CardImage card={card} loading="eager" />
-    </div>
-  );
-}
 
 export const PoolRow = memo(function PoolRow({
   card,
@@ -35,17 +26,23 @@ export const PoolRow = memo(function PoolRow({
   const aspect = displayAspect(card);
   const color = `var(--color-aspect-${aspect.toLowerCase()})`;
   const type = formatType(card.type);
-  const resources = RESOURCES.filter(([key]) => card[key]);
   return (
     <li
       className={cn(
         'flex items-center gap-2 border-l-4 border-l-transparent pr-2 hover:bg-muted focus-within:bg-muted pointer-coarse:py-1',
         count > 0 && 'bg-secondary/50'
       )}
-      onBlur={() => onPeek(null)}
-      onFocus={() => onPeek(card)}
-      onMouseEnter={() => onPeek(card)}
-      onMouseLeave={() => onPeek(null)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) onPeek(null);
+      }}
+      onFocus={(event) => {
+        if (event.target.matches(':focus-visible')) onPeek({ card, row: event.currentTarget });
+      }}
+      onPointerCancel={() => onPeek(null)}
+      onPointerEnter={(event) => {
+        if (event.pointerType !== 'touch') onPeek({ card, row: event.currentTarget });
+      }}
+      onPointerLeave={() => onPeek(null)}
       style={{ borderLeftColor: inDeck ? color : undefined }}
     >
       <button
@@ -62,40 +59,51 @@ export const PoolRow = memo(function PoolRow({
             </>
           )}
         </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-1 @xl:flex-row @xl:items-center @xl:gap-2">
-          <span className="flex min-w-0 flex-1 items-center gap-1.5 font-semibold leading-tight">
-            <span
-              aria-hidden
-              className="size-2 shrink-0 rounded-sm"
-              style={{ backgroundColor: color }}
-              title={aspect}
-            />
-            <span className="sr-only">{aspect}</span>
-            <span className="[overflow-wrap:anywhere]">
-              {card.isUnique && (
-                <>
-                  <span aria-hidden>◆ </span>
-                  <span className="sr-only">Unique </span>
-                </>
-              )}
-              {card.name}
+        <span className="flex min-w-0 flex-1 flex-col gap-1 self-stretch @xl:flex-row @xl:items-center @xl:gap-2">
+          <span
+            className="mc-pool-name relative isolate flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1 self-stretch font-semibold leading-tight"
+            data-pool-card={card.id}
+          >
+            {card.imageUrl && (
+              <img
+                alt=""
+                className="pointer-events-none absolute inset-y-0 right-0 -z-10 h-full w-full max-w-64 object-cover"
+                decoding="async"
+                draggable={false}
+                fetchPriority="low"
+                loading="lazy"
+                onError={(event) => {
+                  event.currentTarget.hidden = true;
+                }}
+                src={card.imageUrl}
+              />
+            )}
+            <span className="flex min-w-0 flex-auto items-center gap-1.5">
+              <span
+                aria-hidden
+                className="size-2 shrink-0 rounded-sm"
+                style={{ backgroundColor: color }}
+                title={aspect}
+              />
+              <span className="sr-only">{aspect}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                {card.isUnique && (
+                  <>
+                    <span aria-hidden>◆ </span>
+                    <span className="sr-only">Unique </span>
+                  </>
+                )}
+                {card.name}
+              </span>
             </span>
+            <CardStats card={card} compact />
           </span>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             <span className="w-auto @xl:w-16" title={type}>
               {card.type === 'player_side_scheme' ? 'PSS' : type}
             </span>
             <span className="flex items-center gap-0.5 text-sm leading-none text-foreground @xl:w-10">
-              {resources.map(([key, glyph, label]) => (
-                <span key={key} title={label}>
-                  <span aria-hidden className="marvel-glyph">
-                    {glyph.repeat(card[key] ?? 0)}
-                  </span>
-                  <span className="sr-only">
-                    {card[key]} {label}
-                  </span>
-                </span>
-              ))}
+              <ResourcePips card={card} />
             </span>
             <span className="text-[0.6875rem] font-medium uppercase tabular-nums @xl:w-9">
               Max {max}
@@ -130,14 +138,7 @@ type Props = {
   max: number;
   onChange: (id: string, delta: 1 | -1, target: Target) => void;
   onOpen: (card: BuilderCard, trigger: HTMLButtonElement) => void;
-  onPeek: (card: BuilderCard | null) => void;
+  onPeek: (peek: Peek | null) => void;
   owned: number | null;
   target: Target;
 };
-
-const RESOURCES = [
-  ['resourceEnergy', 'e', 'Energy'],
-  ['resourceMental', 'm', 'Mental'],
-  ['resourcePhysical', 'p', 'Physical'],
-  ['resourceWild', 'w', 'Wild'],
-] as const;

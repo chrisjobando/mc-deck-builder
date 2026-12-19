@@ -4,8 +4,10 @@ import { useCallback, useMemo, useState } from 'react';
 import CardPool from '@/components/builder/CardPool';
 import DeckPanel from '@/components/builder/DeckPanel';
 import HeroSets from '@/components/builder/HeroSets';
+import { useCardTransfer } from '@/components/builder/useCardTransfer';
 import { saveDeck, useDeckBuilder } from '@/components/builder/useDeckBuilder';
 import HeroHeaderStrip from '@/components/cards/HeroHeaderStrip';
+import { useCardPickup } from '@/components/cards/useCardPickup';
 import {
   Dialog,
   DialogContent,
@@ -53,8 +55,10 @@ export default function DeckBuilder({
   );
   const builder = useDeckBuilder(normalized, hero.id, deckId, onSave);
   const { dirty, dispatch, draft, error, id, save, saving } = builder;
+  const startTransfer = useCardTransfer(draft);
   const [review, setReview] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const identityPickup = useCardPickup();
   const ownedPacks = useMemo(() => new Set(collection), [collection]);
   const image = primaryHeroImage(hero.identities);
   const sets = useMemo(() => groupHeroSets(pool, hero.id), [hero.id, pool]);
@@ -75,6 +79,7 @@ export default function DeckBuilder({
     (cardId: string, delta: 1 | -1, target: Target) => {
       if (saving) return;
       const card = cardLookup.get(cardId);
+      if (card) startTransfer(card, delta, target);
       dispatch({
         type: 'quantity',
         target,
@@ -83,7 +88,7 @@ export default function DeckBuilder({
         max: card ? getMaxCopies(card, hero.id) : 0,
       });
     },
-    [cardLookup, dispatch, hero.id, saving]
+    [cardLookup, dispatch, hero.id, saving, startTransfer]
   );
 
   async function saveAndView() {
@@ -177,10 +182,15 @@ export default function DeckBuilder({
             <DialogTrigger
               aria-label={`View ${hero.name} identity`}
               className="group hidden max-w-full items-center gap-3 rounded-lg text-left lg:flex"
+              ref={identityPickup.trigger}
             >
               {identityLabel}
             </DialogTrigger>
-            <DialogContent aria-describedby={undefined} className="max-w-3xl">
+            <DialogContent
+              aria-describedby={undefined}
+              className="max-w-3xl"
+              ref={identityPickup.destination}
+            >
               <DialogTitle>{hero.name}</DialogTitle>
               {identity}
             </DialogContent>
@@ -241,7 +251,10 @@ export default function DeckBuilder({
             precon && { aspects: precon.aspects, cards: consolidateCards(precon.cards, cardLookup) }
           }
         />
-        <aside className="ob-surface sticky top-20 hidden max-h-[calc(100dvh-6rem)] overflow-y-auto p-5 lg:block">
+        <aside
+          className="ob-surface sticky top-20 hidden max-h-[calc(100dvh-6rem)] overflow-y-auto p-5 lg:block"
+          data-deck-panel
+        >
           {panel}
         </aside>
       </div>
@@ -249,7 +262,7 @@ export default function DeckBuilder({
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-input bg-card px-4 pt-3 pb-[max(.75rem,env(safe-area-inset-bottom))] lg:hidden">
           {saveError}
           <div className="flex items-center justify-between gap-2 font-semibold">
-            <DrawerTrigger className="flex min-h-11 items-center gap-2 text-sm">
+            <DrawerTrigger className="flex min-h-11 items-center gap-2 text-sm" data-deck-toggle>
               <Layers className="size-5" />
               <span aria-live="polite">
                 {totalCards} / {MIN_DECK_SIZE}
@@ -264,11 +277,13 @@ export default function DeckBuilder({
             <DrawerTitle className="min-w-0 truncate">
               {draft.name.trim() || 'Your deck'}
             </DrawerTitle>
-            <DrawerClose className="ob-button shrink-0" data-variant="secondary">
+            <DrawerClose className="ob-button shrink-0" data-pool-return data-variant="secondary">
               Back to cards
             </DrawerClose>
           </DrawerHeader>
-          <div className="overflow-y-auto p-4 pb-12">{panel}</div>
+          <div className="overflow-y-auto p-4 pb-12" data-deck-panel>
+            {panel}
+          </div>
           <div className="mt-auto flex flex-col border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
             {saveError}
             {viewButton}

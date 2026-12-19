@@ -12,6 +12,8 @@ import {
 } from '@/components/ui/drawer';
 import { MAX_SIDEBOARD } from '@/lib/deckRules';
 
+import type { Ref } from 'react';
+
 import type { Target, useDeckBuilder } from '@/components/builder/useDeckBuilder';
 import type { BuilderCard } from '@/lib/builder-data';
 
@@ -21,6 +23,7 @@ export default function PoolDetails({
   max,
   onChange,
   onClose,
+  pickup,
   selection: { card, drawer, trigger },
   sideCount,
 }: Props) {
@@ -69,6 +72,7 @@ export default function PoolDetails({
       <DrawerContent
         aria-describedby={undefined}
         className="mx-auto max-w-xl"
+        data-pool-details
         onCloseAutoFocus={restoreFocus}
       >
         <DrawerHeader>
@@ -92,7 +96,9 @@ export default function PoolDetails({
       <DialogContent
         aria-describedby={undefined}
         className="sm:max-w-2xl"
+        data-pool-details
         onCloseAutoFocus={restoreFocus}
+        ref={pickup}
       >
         <DialogTitle>{card.name}</DialogTitle>
         <CardDetails card={card} />
@@ -114,6 +120,7 @@ type Props = {
   max: number;
   onChange: (id: string, delta: 1 | -1, target: Target) => void;
   onClose: () => void;
+  pickup: Ref<HTMLDivElement>;
   selection: PoolSelection;
   sideCount: number;
 };
