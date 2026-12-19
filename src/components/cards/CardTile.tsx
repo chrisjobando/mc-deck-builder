@@ -10,16 +10,60 @@ import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
-import { displayAspect, formatCardText, formatTraits } from '@/lib/cardFormatting';
+import { displayAspect, formatCardText, formatCost, formatTraits } from '@/lib/cardFormatting';
 import { cn } from '@/lib/utils';
 
 import type { DeckCard } from '@/lib/db';
+
+export function CardDetails({
+  card,
+  count,
+  countLabel = 'deck',
+}: Pick<Props, 'card' | 'count' | 'countLabel'>) {
+  const traits = formatTraits(card.traits);
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <AspectChip aspect={displayAspect(card)} size="xs" />
+        <TypeChip size="xs" type={card.type} />
+        {card.cost !== null && (
+          <span className="font-mono text-xs text-muted-foreground">
+            Cost {formatCost(card.cost)}
+          </span>
+        )}
+        {card.isUnique && (
+          <span className="mc-badge" data-size="xs">
+            Unique
+          </span>
+        )}
+        {!!count && (
+          <span className="mc-count">
+            ×{count} in {countLabel}
+          </span>
+        )}
+      </div>
+      <div className="grid gap-4 sm:grid-cols-[1fr_1.4fr]">
+        <CardImage card={card} className="mx-auto w-full max-w-64" loading="eager" />
+        <div className="space-y-3">
+          {traits.length > 0 && (
+            <div className="text-sm text-muted-foreground italic">{traits.join(' · ')}</div>
+          )}
+          {card.text && (
+            <div
+              className="text-sm leading-relaxed text-foreground"
+              dangerouslySetInnerHTML={{ __html: formatCardText(card.text) }}
+            />
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
 
 type CardTileCard = Pick<
   DeckCard,
@@ -175,6 +219,7 @@ export default function CardTile({
 
       <Dialog onOpenChange={setOpen} open={open}>
         <DialogContent
+          aria-describedby={undefined}
           className="sm:max-w-2xl"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -183,40 +228,8 @@ export default function CardTile({
         >
           <DialogHeader>
             <DialogTitle>{card.name}</DialogTitle>
-            <DialogDescription asChild>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <AspectChip aspect={aspect} size="xs" />
-                <TypeChip size="xs" type={card.type} />
-                {card.cost != null ? (
-                  <span className="font-mono text-xs text-muted-foreground">Cost {card.cost}</span>
-                ) : null}
-                {card.isUnique ? (
-                  <span className="mc-badge" data-size="xs">
-                    Unique
-                  </span>
-                ) : null}
-                {inDeck > 0 ? (
-                  <span className="mc-count">
-                    ×{inDeck} in {countLabel}
-                  </span>
-                ) : null}
-              </div>
-            </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4 sm:grid-cols-[1fr_1.4fr]">
-            <CardImage card={card} loading="eager" />
-            <div className="space-y-3">
-              {traits.length > 0 ? (
-                <div className="italic text-sm text-muted-foreground">{traits.join(' · ')}</div>
-              ) : null}
-              {formattedText ? (
-                <div
-                  className="text-sm leading-relaxed text-foreground"
-                  dangerouslySetInnerHTML={{ __html: formattedText }}
-                />
-              ) : null}
-            </div>
-          </div>
+          <CardDetails card={card} count={inDeck} countLabel={countLabel} />
           {packs && packs.length > 0 && (
             <section aria-label="Available in" className="min-w-0 space-y-3 border-t pt-4">
               <h3 className="flex items-center gap-2 text-base font-semibold">

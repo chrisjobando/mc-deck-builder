@@ -53,6 +53,10 @@ The sync retries failed connections, timeouts, and HTTP 408, 429, and 5xx respon
 
 Sign in at `/build` to choose a hero, or use `/build?hero=01001a` to start with Spider-Man. Choose the required aspects or load a starter when available. Selecting a card opens its details; use the separate plus and minus buttons to change quantities. The deck panel stays alongside the pool on desktop and opens from **View deck** on mobile.
 
+Search the card pool by name, trait or rules text. Choose an origin, then combine type and cost filters (on phones, tap **Filters**). **5+** includes higher costs; resources without a printed cost are not zero-cost cards. **Owned only** starts on when you’ve set up your collection. The count covers all matches, including rows that load as you scroll.
+
+Hover or focus a row on desktop to preview the card. Select **Add to deck** or **Add to sideboard** to set the destination for the +/− controls. In card details, **Move one** transfers a copy from the selected pile to the other without changing the total number of copies.
+
 **Save** creates a private deck and replaces the address with `/build?deck=<id>`. Bookmark that address to edit it again. Only the owner can open the editor. **Save & view** opens a read-only summary. Leaving with unsaved edits prompts for confirmation.
 
 Open **Your deck** (on phones, tap **View deck**) to inspect the signature kit and extra sets, including Doctor Strange’s Invocation Deck, Storm’s Weather Deck and both of Hercules’s decks. Extra sets are read-only, separate from the sideboard and excluded from deck size and statistics. The picker and identity preview start on the first hero form; alternate forms remain available under **View identity**.

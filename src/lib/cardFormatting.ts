@@ -1,9 +1,15 @@
 export const COST_BUCKETS = [0, 1, 2, 3, 4] as const;
 const G = (char: string) => `<span class="marvel-glyph">${char}</span>`;
 
-export function costBucket({ cost, type }: { cost: number | null; type: string }) {
+type PricedCard = { cost: number | null; type: string };
+
+export function cappedCost({ cost, type }: PricedCard, ceiling: number) {
   if (cost === null || cost < 0 || type === 'resource') return null;
-  return Math.min(cost, COST_BUCKETS[COST_BUCKETS.length - 1]);
+  return Math.min(cost, ceiling);
+}
+
+export function costBucket(card: PricedCard) {
+  return cappedCost(card, COST_BUCKETS[COST_BUCKETS.length - 1]);
 }
 
 /**
@@ -31,6 +37,10 @@ export function formatCardText(text: string): string {
     .replace(/\[per_hero\]/g, G('P'))
     .replace(/→/g, G('E'))
     .replace(/\n/g, '<br>');
+}
+
+export function formatCost(cost: number | null) {
+  return cost === -1 ? 'X' : cost;
 }
 
 export function formatTraits(traits: string | null | undefined): string[] {

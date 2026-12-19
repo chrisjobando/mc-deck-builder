@@ -1,6 +1,6 @@
 import AspectChip from '@/components/cards/AspectChip';
 import TypeChip from '@/components/cards/TypeChip';
-import { displayAspect, formatCardText, formatTraits } from '@/lib/cardFormatting';
+import { displayAspect, formatCardText, formatCost, formatTraits } from '@/lib/cardFormatting';
 import { cn } from '@/lib/utils';
 
 import type { DeckCard } from '@/lib/db';
@@ -54,7 +54,7 @@ export default function CardTextOnly({ card, className, compact = false }: Props
               compact ? 'size-8 text-base' : 'size-7 text-sm'
             )}
           >
-            {card.cost}
+            {formatCost(card.cost)}
           </div>
         ) : null}
         <div className="min-w-0 flex-1">

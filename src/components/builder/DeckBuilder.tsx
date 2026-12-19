@@ -1,12 +1,18 @@
 import { ArrowLeft, ChevronRight, Layers, Save, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import CardPool from '@/components/builder/CardPool';
 import DeckPanel from '@/components/builder/DeckPanel';
 import HeroSets from '@/components/builder/HeroSets';
 import { saveDeck, useDeckBuilder } from '@/components/builder/useDeckBuilder';
 import HeroHeaderStrip from '@/components/cards/HeroHeaderStrip';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
 import {
   Drawer,
   DrawerClose,
@@ -65,17 +71,20 @@ export default function DeckBuilder({
   const canSave = !!draft.name.trim() && validation.canSave && !saving;
   const saved = !dirty && !!id;
 
-  function change(cardId: string, delta: 1 | -1, target: Target) {
-    if (saving) return;
-    const card = cardLookup.get(cardId);
-    dispatch({
-      type: 'quantity',
-      target,
-      cardId,
-      delta,
-      max: card ? getMaxCopies(card, hero.id) : 0,
-    });
-  }
+  const change = useCallback(
+    (cardId: string, delta: 1 | -1, target: Target) => {
+      if (saving) return;
+      const card = cardLookup.get(cardId);
+      dispatch({
+        type: 'quantity',
+        target,
+        cardId,
+        delta,
+        max: card ? getMaxCopies(card, hero.id) : 0,
+      });
+    },
+    [cardLookup, dispatch, hero.id, saving]
+  );
 
   async function saveAndView() {
     if (saved || (await save())) {
@@ -84,6 +93,24 @@ export default function DeckBuilder({
     }
   }
 
+  const identity = <HeroHeaderStrip detailsOnly hero={hero} identities={hero.identities} />;
+  const identityLabel = (
+    <>
+      {image && (
+        <img
+          alt=""
+          className="h-16 w-14 rounded-lg border object-cover object-[center_22%]"
+          src={image}
+        />
+      )}
+      <span className="min-w-0">
+        <span className="block font-heading text-2xl font-bold tracking-tight">{hero.name}</span>
+        <span className="flex items-center gap-1 text-sm font-medium text-ring group-hover:underline">
+          View identity <ChevronRight className="size-4" />
+        </span>
+      </span>
+    </>
+  );
   const panel = (
     <DeckPanel
       cardLookup={cardLookup}
@@ -146,26 +173,24 @@ export default function DeckBuilder({
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          <Dialog>
+            <DialogTrigger
+              aria-label={`View ${hero.name} identity`}
+              className="group hidden max-w-full items-center gap-3 rounded-lg text-left lg:flex"
+            >
+              {identityLabel}
+            </DialogTrigger>
+            <DialogContent aria-describedby={undefined} className="max-w-3xl">
+              <DialogTitle>{hero.name}</DialogTitle>
+              {identity}
+            </DialogContent>
+          </Dialog>
           <Drawer>
             <DrawerTrigger
               aria-label={`View ${hero.name} identity`}
-              className="group flex max-w-full items-center gap-3 rounded-lg text-left"
+              className="group flex max-w-full items-center gap-3 rounded-lg text-left lg:hidden"
             >
-              {image && (
-                <img
-                  alt=""
-                  className="h-16 w-14 rounded-lg border object-cover object-[center_22%]"
-                  src={image}
-                />
-              )}
-              <span className="min-w-0">
-                <span className="block font-heading text-2xl font-bold tracking-tight">
-                  {hero.name}
-                </span>
-                <span className="flex items-center gap-1 text-sm font-medium text-ring group-hover:underline">
-                  View identity <ChevronRight className="size-4" />
-                </span>
-              </span>
+              {identityLabel}
             </DrawerTrigger>
             <DrawerContent aria-describedby={undefined} className="mx-auto max-w-xl">
               <DrawerHeader>
@@ -178,12 +203,7 @@ export default function DeckBuilder({
                   <X className="size-4" />
                 </DrawerClose>
               </DrawerHeader>
-              <HeroHeaderStrip
-                className="px-5 pb-8"
-                detailsOnly
-                hero={hero}
-                identities={hero.identities}
-              />
+              <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{identity}</div>
             </DrawerContent>
           </Drawer>
           <h1 className="sr-only">Build a deck with {hero.name}</h1>

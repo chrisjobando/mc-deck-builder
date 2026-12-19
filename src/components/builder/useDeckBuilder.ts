@@ -10,6 +10,7 @@ type Action =
   | { name: string; type: 'name' }
   | { aspect: Aspect; limit: number; type: 'aspect' }
   | { precon: Pick<Draft, 'aspects' | 'cards'>; type: 'precon' }
+  | { cardId: string; from: Target; max: number; type: 'move' }
   | { cardId: string; delta: 1 | -1; max: number; target: Target; type: 'quantity' };
 
 export type Draft = {
@@ -36,6 +37,15 @@ export function editDeck(draft: Draft, action: Action): Draft {
       if (limit === 1) return { ...draft, aspects: [aspect] };
       if (draft.aspects.length >= limit) return draft;
       return { ...draft, aspects: [...draft.aspects, aspect] };
+    }
+    case 'move': {
+      const { cardId, from, max } = action;
+      const target = from === 'cards' ? 'sideboard' : 'cards';
+      const change = { type: 'quantity', cardId, max } as const;
+      const removed = editDeck(draft, { ...change, target: from, delta: -1 });
+      if (removed === draft) return draft;
+      const moved = editDeck(removed, { ...change, target, delta: 1 });
+      return moved === removed ? draft : moved;
     }
     case 'quantity': {
       const { cardId, delta, max, target } = action;

@@ -2,7 +2,7 @@
 
 import AspectChip from '@/components/cards/AspectChip';
 import QuantityControl from '@/components/cards/QuantityControl';
-import { displayAspect } from '@/lib/cardFormatting';
+import { displayAspect, formatCost } from '@/lib/cardFormatting';
 import { cn } from '@/lib/utils';
 
 import type { DeckCard } from '@/lib/db';
@@ -57,7 +57,7 @@ export default function CardListItem({
         )}
       </span>
       <span className="grid size-6 shrink-0 place-items-center rounded-md border bg-background text-xs font-bold tabular-nums empty:invisible">
-        {card.cost}
+        {formatCost(card.cost)}
       </span>
       <div className="min-w-0 flex-1">
         <div className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]">

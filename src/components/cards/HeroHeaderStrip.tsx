@@ -112,12 +112,15 @@ function formatIdentityType(t: string): string {
 
 /**
  * Stats per side, in canonical display order:
- *  - Hero side: Hand · THW · ATK · DEF
- *  - Alter-ego: Hand · REC
+ *  - Hero side: Hand · HP · THW · ATK · DEF
+ *  - Alter-ego: Hand · HP · REC
  * Nulls filtered out so missing data degrades gracefully.
  */
-function statsFor(identity: Identity): Stat[] {
-  const stats: Stat[] = [{ label: 'Hand', value: identity.handSize }];
+function statsFor(identity: Identity, health: HeroCard['health']): Stat[] {
+  const stats: Stat[] = [
+    { label: 'Hand', value: identity.handSize },
+    { label: 'HP', value: health },
+  ];
   if (isHeroSide(identity.identityType)) {
     stats.push(
       { label: 'THW', value: identity.thwart },
@@ -162,7 +165,7 @@ export default function HeroHeaderStrip({ className, detailsOnly, hero, identiti
   if (!active) return null;
 
   const activeName = displayHeroName(active);
-  const stats = statsFor(active);
+  const stats = statsFor(active, hero.health);
   const traits = formatTraits(active.traits);
   const formattedText = active.text ? formatCardText(active.text) : '';
 
@@ -170,8 +173,9 @@ export default function HeroHeaderStrip({ className, detailsOnly, hero, identiti
     <section
       className={cn(
         'ob-stack',
-        !detailsOnly &&
-          'ob-surface mc-panel md:grid-cols-[minmax(12rem,20rem)_1fr] md:items-center md:gap-x-8',
+        detailsOnly
+          ? 'lg:grid-cols-[17rem_minmax(0,1fr)] lg:items-center lg:gap-x-6'
+          : 'ob-surface mc-panel md:grid-cols-[minmax(12rem,20rem)_1fr] md:items-center md:gap-x-8',
         className
       )}
     >
@@ -180,12 +184,13 @@ export default function HeroHeaderStrip({ className, detailsOnly, hero, identiti
           <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{hero.name}</h1>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
             {hero.packName ? <span>{hero.packName}</span> : null}
-            <StatPill label="HP" value={hero.health} />
           </div>
         </header>
       )}
 
-      <div className={cn('ob-cluster', !detailsOnly && 'md:col-start-2')}>
+      <div
+        className={cn('ob-cluster', detailsOnly ? 'lg:col-start-2 lg:self-end' : 'md:col-start-2')}
+      >
         <button
           className="ob-button gap-2"
           data-variant="secondary"
@@ -214,31 +219,33 @@ export default function HeroHeaderStrip({ className, detailsOnly, hero, identiti
       </div>
 
       {detailsOnly ? (
-        <div className="space-y-3">
+        <>
           {active.imageUrl && (
             <OrientedImage
               alt={activeName}
-              className="mx-auto max-h-[48dvh] max-w-full rounded-lg"
+              className="mx-auto max-h-[42dvh] max-w-full rounded-lg lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:max-h-[60dvh]"
+              key={active.id}
               src={active.imageUrl}
             />
           )}
-          <h3 className="text-xl font-semibold">{activeName}</h3>
-          <div className="flex flex-wrap gap-2">
-            <StatPill label="HP" value={hero.health} />
-            {stats.map(({ label, value }) => (
-              <StatPill key={label} label={label} value={value} />
-            ))}
+          <div aria-live="polite" className="space-y-3 lg:col-start-2 lg:self-start">
+            <h3 className="text-xl font-semibold">{activeName}</h3>
+            <div className="flex flex-wrap gap-2">
+              {stats.map(({ label, value }) => (
+                <StatPill key={label} label={label} value={value} />
+              ))}
+            </div>
+            {traits.length > 0 && (
+              <p className="text-sm text-muted-foreground italic">{traits.join(' · ')}</p>
+            )}
+            {formattedText && (
+              <div
+                className="text-sm leading-relaxed"
+                dangerouslySetInnerHTML={{ __html: formattedText }}
+              />
+            )}
           </div>
-          {traits.length > 0 && (
-            <p className="text-sm text-muted-foreground italic">{traits.join(' · ')}</p>
-          )}
-          {formattedText && (
-            <div
-              className="text-sm leading-relaxed"
-              dangerouslySetInnerHTML={{ __html: formattedText }}
-            />
-          )}
-        </div>
+        </>
       ) : (
         <>
           <Dialog onOpenChange={setOpen} open={open}>

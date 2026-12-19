@@ -1,9 +1,11 @@
-import { Check, Layers, Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Check, Layers, Search, SlidersHorizontal } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
 
+import PoolDetails from '@/components/builder/PoolDetails';
+import { CardPeek, PoolRow } from '@/components/builder/PoolRow';
 import CardTile from '@/components/cards/CardTile';
-import QuantityControl from '@/components/cards/QuantityControl';
-import { countOwned } from '@/lib/cardPool';
+import { formatType } from '@/lib/cardFormatting';
+import { countOwned, matchesPoolFilters, POOL_COSTS } from '@/lib/cardPool';
 import {
   getAvailableAspects,
   getMaxAspects,
@@ -11,9 +13,12 @@ import {
   isCardLegalForDeck,
   MAX_SIDEBOARD,
 } from '@/lib/deckRules';
+import { cn } from '@/lib/utils';
 
+import type { PoolSelection } from '@/components/builder/PoolDetails';
 import type { Draft, Target, useDeckBuilder } from '@/components/builder/useDeckBuilder';
 import type { BuilderCard } from '@/lib/builder-data';
+import type { PoolFilters } from '@/lib/cardPool';
 import type { HeroCard } from '@/lib/db';
 
 export default function CardPool({
@@ -26,46 +31,114 @@ export default function CardPool({
   precon,
 }: Props) {
   const { dispatch, draft, saving, setTarget, target } = builder;
-  const [query, setQuery] = useState('');
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [expanded, setExpanded] = useState(false);
   const [ownedOnly, setOwnedOnly] = useState(ownedPacks.size > 0);
+  const [peek, setPeek] = useState<BuilderCard | null>(null);
+  const [selection, setSelection] = useState<PoolSelection | null>(null);
   const [visible, setVisible] = useState(PAGE);
+  const active = filters.types.length + filters.costs.length + Number(!!filters.origin);
   const limit = getMaxAspects(hero);
   const selected = draft.aspects;
   const ready = selected.length === limit;
   const available = new Set([...getAvailableAspects(ownedPacks), ...selected]);
   const sideCount = draft.sideboard.reduce((sum, entry) => sum + entry.quantity, 0);
-  const counts = new Map(draft[target].map((entry) => [entry.cardId, entry.quantity]));
-  const results = useMemo(() => {
+  const counts = {
+    cards: new Map(draft.cards.map((entry) => [entry.cardId, entry.quantity])),
+    sideboard: new Map(draft.sideboard.map((entry) => [entry.cardId, entry.quantity])),
+  };
+  const eligible = useMemo(() => {
     if (!ready) return [];
-    const text = query.trim().toLowerCase();
-    return pool.filter(
-      (card) =>
-        !card.heroId &&
-        !card.setType &&
-        isCardLegalForDeck(card, { heroId: hero.id, aspects: selected }) &&
-        (!ownedOnly || countOwned(card, ownedPacks) > 0) &&
-        (!text ||
-          `${card.name} ${card.traits ?? ''} ${card.text ?? ''}`.toLowerCase().includes(text))
-    );
-  }, [pool, hero.id, selected, query, ownedOnly, ownedPacks, ready]);
+    return pool
+      .filter(
+        (card) =>
+          !card.heroId &&
+          !card.setType &&
+          isCardLegalForDeck(card, { heroId: hero.id, aspects: selected })
+      )
+      .map((card) => ({ card, owned: countOwned(card, ownedPacks) }));
+  }, [pool, hero.id, selected, ownedPacks, ready]);
+  const results = useMemo(
+    () =>
+      eligible.filter(
+        ({ card, owned }) => (!ownedOnly || owned > 0) && matchesPoolFilters(card, filters)
+      ),
+    [eligible, filters, ownedOnly]
+  );
+  const openCard = useCallback((card: BuilderCard, trigger: HTMLButtonElement) => {
+    setPeek(null);
+    setSelection({ card, trigger, drawer: window.matchMedia('(width < 64rem)').matches });
+  }, []);
+  const preview = useCallback((card: BuilderCard | null) => {
+    if (!card || window.matchMedia('(min-width: 64rem) and (pointer: fine)').matches) setPeek(card);
+  }, []);
+  const countLabel = `${results.length} ${results.length === 1 ? 'card' : 'cards'}`;
+
+  function updateFilters(next: Partial<PoolFilters>) {
+    setFilters({ ...filters, ...next });
+    setVisible(PAGE);
+    setPeek(null);
+  }
+
+  const loadMore = useCallback(() => setVisible((size) => size + PAGE), []);
+  const observeMore = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (!button || !('IntersectionObserver' in window)) return;
+      const observer = new IntersectionObserver(
+        ([entry]) => {
+          if (entry.isIntersecting) loadMore();
+        },
+        { rootMargin: '600px' }
+      );
+      observer.observe(button);
+      return () => observer.disconnect();
+    },
+    [loadMore]
+  );
 
   return (
-    <section aria-label="Card pool" className="min-w-0 space-y-5">
-      <fieldset className="ob-surface mc-panel min-w-0 p-4" disabled={saving}>
+    <section aria-label="Card pool" className="@container min-w-0 space-y-3">
+      <fieldset className="ob-surface mc-panel min-w-0 p-3" disabled={saving}>
         <legend className="sr-only">Aspects</legend>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <p className="font-semibold">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className={cn('font-semibold', ready && 'sr-only')}>
             {limit === 1 ? 'Choose an aspect' : `Choose ${limit} aspects`}{' '}
             <span className="text-sm font-normal text-muted-foreground">· Basic is included</span>
           </p>
+          <div className={cn('flex flex-wrap gap-2', !ready && 'order-last w-full')}>
+            {[...available].map((aspect) => {
+              const active = selected.includes(aspect);
+              return (
+                <button
+                  aria-pressed={active}
+                  className="ob-button gap-1.5 px-2 @xl:px-4"
+                  data-variant="secondary"
+                  disabled={!active && limit > 1 && selected.length >= limit}
+                  key={aspect}
+                  onClick={() => {
+                    dispatch({ type: 'aspect', aspect, limit });
+                    updateFilters({ origin: '' });
+                  }}
+                  type="button"
+                >
+                  <span
+                    aria-hidden
+                    className="size-3 rounded-full"
+                    style={{ backgroundColor: `var(--color-aspect-${aspect.toLowerCase()})` }}
+                  />
+                  {aspect}
+                  {active && <Check className="size-4" />}
+                </button>
+              );
+            })}
+          </div>
           {precon && !draft.cards.length && (
             <button
               className="mc-action"
               onClick={() => {
                 dispatch({ type: 'precon', precon });
                 setTarget('cards');
-                setVisible(PAGE);
-                setQuery('');
+                updateFilters(EMPTY_FILTERS);
               }}
               type="button"
             >
@@ -73,33 +146,6 @@ export default function CardPool({
               Use starter deck
             </button>
           )}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {[...available].map((aspect) => {
-            const active = selected.includes(aspect);
-            return (
-              <button
-                aria-pressed={active}
-                className="ob-button gap-2"
-                data-variant="secondary"
-                disabled={!active && limit > 1 && selected.length >= limit}
-                key={aspect}
-                onClick={() => {
-                  dispatch({ type: 'aspect', aspect, limit });
-                  setVisible(PAGE);
-                }}
-                type="button"
-              >
-                <span
-                  aria-hidden
-                  className="size-3 rounded-full"
-                  style={{ backgroundColor: `var(--color-aspect-${aspect.toLowerCase()})` }}
-                />
-                {aspect}
-                {active && <Check className="size-4" />}
-              </button>
-            );
-          })}
         </div>
       </fieldset>
       {!ready ? (
@@ -117,14 +163,11 @@ export default function CardPool({
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 bg-background py-1">
             <h2 className="font-heading text-xl font-semibold">
               Card pool{' '}
-              <span
-                aria-live="polite"
-                className="text-sm font-medium text-muted-foreground max-sm:sr-only"
-              >
-                {results.length} {results.length === 1 ? 'card' : 'cards'}
+              <span aria-live="polite" className="text-sm font-medium text-muted-foreground">
+                {countLabel}
               </span>
             </h2>
             <div aria-label="Add cards to" className="mc-segments" role="group">
@@ -136,82 +179,137 @@ export default function CardPool({
                   onClick={() => setTarget(value)}
                   type="button"
                 >
-                  {value === 'cards' ? 'Deck' : `Sideboard (${sideCount})`}
+                  {value === 'cards'
+                    ? 'Add to deck'
+                    : `Add to sideboard (${sideCount}/${MAX_SIDEBOARD})`}
                 </button>
               ))}
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <label className="relative min-w-0 flex-1">
-              <Search
-                aria-hidden
-                className="absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground"
+          <div className="ob-surface mc-panel space-y-2 p-3 [&_button]:scroll-mt-28 [&_input]:scroll-mt-28">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <label className="relative min-w-0 basis-full @xl:flex-1">
+                <Search
+                  aria-hidden
+                  className="absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground"
+                />
+                <input
+                  aria-label="Search the card pool by name, trait or text"
+                  className="ob-control pl-10 placeholder:text-[0.8125rem] @xl:placeholder:text-base"
+                  onChange={(e) => updateFilters({ query: e.target.value })}
+                  placeholder={`Search ${countLabel} by name, trait or text`}
+                  type="search"
+                  value={filters.query}
+                />
+              </label>
+              <button
+                aria-expanded={expanded}
+                className="mc-action @xl:hidden"
+                onClick={() => setExpanded(!expanded)}
+                type="button"
+              >
+                <SlidersHorizontal aria-hidden className="size-4" /> Filters
+                {active > 0 && ` (${active})`}
+              </button>
+              <label className="ob-choice">
+                <input
+                  checked={ownedOnly}
+                  onChange={(e) => {
+                    setOwnedOnly(e.target.checked);
+                    setVisible(PAGE);
+                  }}
+                  role="switch"
+                  type="checkbox"
+                />
+                Owned only
+              </label>
+              {(active > 0 || filters.query || ownedOnly) && (
+                <button
+                  className="mc-action"
+                  onClick={() => {
+                    updateFilters(EMPTY_FILTERS);
+                    setOwnedOnly(false);
+                  }}
+                  type="button"
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
+            <div className={cn('space-y-1.5 @xl:block', !expanded && 'hidden')}>
+              <FilterRow
+                label="Origin"
+                onSelect={(origin) => updateFilters({ origin })}
+                options={['', ...selected, 'Basic']}
+                selected={[filters.origin]}
               />
-              <input
-                aria-label="Search the card pool"
-                className="ob-control pl-10"
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setVisible(PAGE);
-                }}
-                placeholder={`Search (${results.length})`}
-                type="search"
-                value={query}
+              <FilterRow
+                label="Type"
+                onSelect={(type) => updateFilters({ types: toggle(filters.types, type) })}
+                options={TYPES}
+                selected={filters.types}
               />
-            </label>
-            <label className="ob-choice">
-              <input
-                checked={ownedOnly}
-                onChange={(e) => {
-                  setOwnedOnly(e.target.checked);
-                  setVisible(PAGE);
-                }}
-                role="switch"
-                type="checkbox"
+              <FilterRow
+                label="Cost"
+                onSelect={(cost) => updateFilters({ costs: toggle(filters.costs, cost) })}
+                options={POOL_COSTS}
+                selected={filters.costs}
               />
-              Owned only
-            </label>
+            </div>
           </div>
           {!results.length && (
             <p className="ob-notice bg-card" role="status">
               No cards match. Try another search{ownedOnly ? ' or turn off Owned only' : ''}.
             </p>
           )}
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4">
-            {results.slice(0, visible).map((card) => {
-              const count = counts.get(card.id) ?? 0;
-              return (
-                <div className="flex min-w-0 flex-col justify-between gap-2" key={card.id}>
-                  <CardTile
-                    card={card}
-                    count={count}
-                    countLabel={target === 'cards' ? 'deck' : 'sideboard'}
-                    showCaption
-                  />
-                  <QuantityControl
-                    count={count}
-                    disabled={saving}
-                    disableInc={
-                      count >= getMaxCopies(card, hero.id) ||
-                      (target === 'sideboard' && sideCount >= MAX_SIDEBOARD)
-                    }
-                    name={card.name}
-                    onDec={() => onChange(card.id, -1, target)}
-                    onInc={() => onChange(card.id, 1, target)}
-                  />
-                </div>
-              );
-            })}
-          </div>
+          {results.length > 0 && (
+            <ul
+              aria-label="Matching cards"
+              className="ob-surface divide-y overflow-clip p-0 [&_button]:scroll-mt-28 [&_button]:scroll-mb-24"
+            >
+              {results.slice(0, visible).map(({ card, owned }) => (
+                <PoolRow
+                  card={card}
+                  count={counts[target].get(card.id) ?? 0}
+                  disabled={saving}
+                  full={target === 'sideboard' && sideCount >= MAX_SIDEBOARD}
+                  inDeck={counts.cards.has(card.id)}
+                  key={card.id}
+                  max={getMaxCopies(card, hero.id)}
+                  onChange={onChange}
+                  onOpen={openCard}
+                  onPeek={preview}
+                  owned={ownedPacks.size || ownedOnly ? owned : null}
+                  target={target}
+                />
+              ))}
+            </ul>
+          )}
           {visible < results.length && (
             <button
               className="ob-button"
               data-variant="secondary"
-              onClick={() => setVisible(visible + PAGE)}
+              onClick={loadMore}
+              ref={observeMore}
               type="button"
             >
-              Show more cards
+              Show more cards ({results.length - visible} remaining)
             </button>
+          )}
+          {peek && !selection && <CardPeek card={peek} />}
+          {selection && (
+            <PoolDetails
+              builder={builder}
+              counts={{
+                cards: counts.cards.get(selection.card.id) ?? 0,
+                sideboard: counts.sideboard.get(selection.card.id) ?? 0,
+              }}
+              max={getMaxCopies(selection.card, hero.id)}
+              onChange={onChange}
+              onClose={() => setSelection(null)}
+              selection={selection}
+              sideCount={sideCount}
+            />
           )}
         </>
       )}
@@ -219,7 +317,55 @@ export default function CardPool({
   );
 }
 
-const PAGE = 24;
+const EMPTY_FILTERS: PoolFilters = { origin: '', query: '', types: [], costs: [] };
+
+function FilterRow<T extends string | number>({
+  label,
+  onSelect,
+  options,
+  selected,
+}: {
+  label: string;
+  onSelect: (value: T) => void;
+  options: readonly T[];
+  selected: T[];
+}) {
+  return (
+    <div aria-label={label} className="flex items-baseline gap-2" role="group">
+      <span className="w-12 shrink-0 text-sm font-medium text-muted-foreground">{label}</span>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map((option) => (
+          <button
+            aria-label={option === 'player_side_scheme' ? 'Player Side Scheme' : undefined}
+            aria-pressed={selected.includes(option)}
+            className="ob-button min-h-8 min-w-8 gap-1.5 px-2.5 py-1 text-sm pointer-coarse:min-h-11"
+            data-variant="secondary"
+            key={option}
+            onClick={() => onSelect(option)}
+            type="button"
+          >
+            {label === 'Origin' && option !== '' && (
+              <span
+                aria-hidden
+                className="size-2 rounded-sm"
+                style={{ backgroundColor: `var(--color-aspect-${String(option).toLowerCase()})` }}
+              />
+            )}
+            {typeof option === 'number'
+              ? option === 5
+                ? '5+'
+                : option
+              : option === 'player_side_scheme'
+                ? 'PSS'
+                : formatType(option) || 'All'}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const PAGE = 60;
 
 type Props = {
   builder: Pick<
@@ -233,3 +379,9 @@ type Props = {
   pool: BuilderCard[];
   precon?: Pick<Draft, 'aspects' | 'cards'>;
 };
+
+const TYPES = ['ally', 'event', 'player_side_scheme', 'support', 'upgrade', 'resource'];
+
+function toggle<T>(values: T[], value: T) {
+  return values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
+}
