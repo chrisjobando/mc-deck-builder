@@ -2,6 +2,7 @@ import { ChartColumn, ChevronDown } from 'lucide-react';
 
 import AspectBreakdown from '@/components/cards/AspectBreakdown';
 import CostCurveChart from '@/components/cards/CostCurveChart';
+import { formatType } from '@/lib/cardFormatting';
 import { deckStats } from '@/lib/deckStats';
 
 import type { BuilderCard } from '@/lib/builder-data';
@@ -29,6 +30,18 @@ export default function DeckBreakdown({ cards, kit, lookup }: Props) {
         </p>
       ) : (
         <div className="space-y-4 pb-3 text-sm">
+          <div className="space-y-2">
+            <h4 className="font-semibold">Card types including signatures</h4>
+            <div className="flex flex-wrap gap-1.5">
+              {Object.entries(stats.types)
+                .sort(([a], [b]) => a.localeCompare(b, 'en'))
+                .map(([type, count]) => (
+                  <span className="mc-badge" key={type}>
+                    {formatType(type)} <strong className="tabular-nums">{count}</strong>
+                  </span>
+                ))}
+            </div>
+          </div>
           <h4 className="font-semibold">Cost curve</h4>
           <CostCurveChart counts={stats.costs} heightClass="h-16" />
           <h4 className="font-semibold">Printed resources</h4>

@@ -2,10 +2,10 @@ import { ArrowLeft, ChevronRight, Layers, Save, X } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 
 import CardPool from '@/components/builder/CardPool';
-import DeckPanel from '@/components/builder/DeckPanel';
+import DeckPanel, { DeckTotal } from '@/components/builder/DeckPanel';
 import HeroSets from '@/components/builder/HeroSets';
 import { useCardTransfer } from '@/components/builder/useCardTransfer';
-import { saveDeck, useDeckBuilder } from '@/components/builder/useDeckBuilder';
+import { canMoveCopy, saveDeck, useDeckBuilder } from '@/components/builder/useDeckBuilder';
 import HeroHeaderStrip from '@/components/cards/HeroHeaderStrip';
 import { useCardPickup } from '@/components/cards/useCardPickup';
 import {
@@ -25,7 +25,7 @@ import {
 } from '@/components/ui/drawer';
 import { ApiError, signInWithReturn } from '@/lib/clientFetch';
 import { createDeckCatalog } from '@/lib/deckInput';
-import { consolidateCards, getMaxCopies, MIN_DECK_SIZE, validateDeck } from '@/lib/deckRules';
+import { consolidateCards, getMaxCopies, validateDeck } from '@/lib/deckRules';
 import { primaryHeroImage } from '@/lib/heroForms';
 import { groupHeroSets } from '@/lib/heroSets';
 
@@ -54,10 +54,12 @@ export default function DeckBuilder({
     [initial, cardLookup]
   );
   const builder = useDeckBuilder(normalized, hero.id, deckId, onSave);
-  const { dirty, dispatch, draft, error, id, save, saving } = builder;
+  const { dirty, dispatch, draft, error, id, save, saving, setTarget } = builder;
   const startTransfer = useCardTransfer(draft);
   const [review, setReview] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [confirmStarter, setConfirmStarter] = useState(false);
+  const [starterVersion, setStarterVersion] = useState(0);
   const identityPickup = useCardPickup();
   const ownedPacks = useMemo(() => new Set(collection), [collection]);
   const image = primaryHeroImage(hero.identities);
@@ -79,7 +81,7 @@ export default function DeckBuilder({
     (cardId: string, delta: 1 | -1, target: Target) => {
       if (saving) return;
       const card = cardLookup.get(cardId);
-      if (card) startTransfer(card, delta, target);
+      if (card) startTransfer(card, delta === 1 ? 'pool' : target, delta === 1 ? target : 'pool');
       dispatch({
         type: 'quantity',
         target,
@@ -90,6 +92,32 @@ export default function DeckBuilder({
     },
     [cardLookup, dispatch, hero.id, saving, startTransfer]
   );
+
+  function applyStarter() {
+    if (!precon || draft.cards.length || saving) return;
+    dispatch({
+      type: 'precon',
+      precon: { aspects: precon.aspects, cards: consolidateCards(precon.cards, cardLookup) },
+    });
+    setTarget('cards');
+    setStarterVersion((version) => version + 1);
+    setConfirmStarter(false);
+  }
+
+  function move(card: BuilderCard, from: Target) {
+    const max = getMaxCopies(card, hero.id);
+    if (saving || !canMoveCopy(draft, card.id, from, max)) return;
+    startTransfer(card, from, from === 'cards' ? 'sideboard' : 'cards');
+    dispatch({ type: 'move', cardId: card.id, from, max });
+  }
+
+  function requestStarter() {
+    if (draft.aspects.some((aspect) => !precon?.aspects.includes(aspect))) {
+      setConfirmStarter(true);
+    } else {
+      applyStarter();
+    }
+  }
 
   async function saveAndView() {
     if (saved || (await save())) {
@@ -122,6 +150,8 @@ export default function DeckBuilder({
       draft={draft}
       hero={hero}
       onChange={change}
+      onMove={move}
+      onStarter={precon && !draft.cards.length ? requestStarter : undefined}
       saving={saving}
       sets={sets}
       validation={validation}
@@ -243,13 +273,12 @@ export default function DeckBuilder({
         <CardPool
           builder={builder}
           hero={hero}
+          key={starterVersion}
           kit={sets.signature.cards}
           onChange={change}
+          onStarter={precon && !draft.cards.length ? requestStarter : undefined}
           ownedPacks={ownedPacks}
           pool={pool}
-          precon={
-            precon && { aspects: precon.aspects, cards: consolidateCards(precon.cards, cardLookup) }
-          }
         />
         <aside
           className="ob-surface sticky top-20 hidden max-h-[calc(100dvh-6rem)] overflow-y-auto p-5 lg:block"
@@ -264,9 +293,7 @@ export default function DeckBuilder({
           <div className="flex items-center justify-between gap-2 font-semibold">
             <DrawerTrigger className="flex min-h-11 items-center gap-2 text-sm" data-deck-toggle>
               <Layers className="size-5" />
-              <span aria-live="polite">
-                {totalCards} / {MIN_DECK_SIZE}
-              </span>
+              <DeckTotal validation={validation} />
               <span className="text-ring">View deck</span>
             </DrawerTrigger>
             {saveButton}
@@ -290,6 +317,28 @@ export default function DeckBuilder({
           </div>
         </DrawerContent>
       </Drawer>
+      <Dialog onOpenChange={setConfirmStarter} open={confirmStarter}>
+        <DialogContent>
+          <DialogTitle>Switch to the starter deck?</DialogTitle>
+          <DialogDescription>
+            {hero.name}’s starter uses {precon?.aspects.join(' / ')} instead of your current aspect
+            selection. Your deck name and sideboard will stay the same.
+          </DialogDescription>
+          <div className="ob-cluster justify-end">
+            <button
+              className="ob-button"
+              data-variant="secondary"
+              onClick={() => setConfirmStarter(false)}
+              type="button"
+            >
+              Cancel
+            </button>
+            <button className="ob-button" disabled={saving} onClick={applyStarter} type="button">
+              Use starter deck
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog onOpenChange={setReview} open={review}>
         <DialogContent className="sm:max-w-lg">
           <DialogTitle>{draft.name}</DialogTitle>

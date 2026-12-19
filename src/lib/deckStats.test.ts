@@ -1,7 +1,30 @@
 import { expect, it } from 'vitest';
 
 import { costBucket } from '@/lib/cardFormatting';
-import { deckStats } from '@/lib/deckStats';
+import { deckStats, groupDeckEntries } from '@/lib/deckStats';
+
+it('groups chosen copies by type without reordering saved entries or losing unknown cards', () => {
+  const lookup = new Map([
+    ['s1', { name: 'Helicarrier', type: 'support' }],
+    ['s2', { name: 'The Bifrost', type: 'support' }],
+    ['a', { name: 'Mockingbird', type: 'ally' }],
+  ]);
+  const deck = [
+    { cardId: 's1', quantity: 2 },
+    { cardId: 'missing', quantity: 1 },
+    { cardId: 'a', quantity: 1 },
+    { cardId: 's2', quantity: 1 },
+  ];
+  const groups = groupDeckEntries(deck, lookup);
+  expect(
+    groups.map(({ type, count, entries }) => [type, count, entries.map((e) => e.cardId)])
+  ).toEqual([
+    ['ally', 1, ['a']],
+    ['support', 3, ['s2', 's1']],
+    ['unknown', 1, ['missing']],
+  ]);
+  expect(deck.map((e) => e.cardId)).toEqual(['s1', 'missing', 'a', 's2']);
+});
 
 it('keeps unpriced cards out of the zero-cost filter and groups high costs under 4+', () => {
   const cards = [

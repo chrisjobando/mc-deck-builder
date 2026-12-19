@@ -4,31 +4,37 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 type Props = {
-  compact?: boolean;
   count: number;
   disabled?: boolean;
   disableInc?: boolean;
+  layout?: 'deck' | 'pool';
   name: string;
   onDec: () => void;
   onInc: () => void;
 };
 
 export default function QuantityControl({
-  compact,
   count,
   disabled,
   disableInc,
+  layout,
   name,
   onDec,
   onInc,
 }: Props) {
-  const size = compact ? 'size-9 min-h-9 pointer-coarse:size-11' : undefined;
+  const deck = layout === 'deck';
+  const size = cn(
+    layout && 'size-9 min-h-9 pointer-coarse:size-11',
+    deck &&
+      'size-8 min-h-8 border-transparent bg-transparent shadow-none enabled:hover:bg-secondary disabled:opacity-35'
+  );
   return (
     <div
       aria-label={`${name} copies`}
       className={cn(
         'flex shrink-0 items-center justify-between gap-1',
-        !compact && 'rounded-lg bg-card'
+        deck && 'gap-0',
+        !layout && 'rounded-lg bg-card'
       )}
       role="group"
     >
@@ -51,6 +57,7 @@ export default function QuantityControl({
         disabled={disabled || disableInc}
         onClick={onInc}
         size="icon"
+        variant={deck ? 'secondary' : undefined}
       >
         <Plus className="size-4" />
       </Button>

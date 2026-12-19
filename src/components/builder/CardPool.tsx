@@ -19,7 +19,7 @@ import { cn, WARLOCK_ID } from '@/lib/utils';
 
 import type { Peek } from '@/components/builder/CardPeek';
 import type { PoolSelection } from '@/components/builder/PoolDetails';
-import type { Draft, Target, useDeckBuilder } from '@/components/builder/useDeckBuilder';
+import type { Target, useDeckBuilder } from '@/components/builder/useDeckBuilder';
 import type { BuilderCard } from '@/lib/builder-data';
 import type { PoolFilters } from '@/lib/cardPool';
 import type { HeroCard } from '@/lib/db';
@@ -29,9 +29,9 @@ export default function CardPool({
   hero,
   kit,
   onChange,
+  onStarter,
   ownedPacks,
   pool,
-  precon,
 }: Props) {
   const { dispatch, draft, saving, setTarget, target } = builder;
   const [filters, setFilters] = useState(EMPTY_FILTERS);
@@ -141,16 +141,8 @@ export default function CardPool({
               );
             })}
           </div>
-          {precon && !draft.cards.length && (
-            <button
-              className="mc-action"
-              onClick={() => {
-                dispatch({ type: 'precon', precon });
-                setTarget('cards');
-                updateFilters(EMPTY_FILTERS);
-              }}
-              type="button"
-            >
+          {!ready && onStarter && (
+            <button className="mc-action" onClick={onStarter} type="button">
               <Layers className="size-4" />
               Use starter deck
             </button>
@@ -399,9 +391,9 @@ type Props = {
   hero: Pick<HeroCard, 'id' | 'isMultiAspect'>;
   kit: BuilderCard[];
   onChange: (cardId: string, delta: 1 | -1, target: Target) => void;
+  onStarter?: () => void;
   ownedPacks: ReadonlySet<string>;
   pool: BuilderCard[];
-  precon?: Pick<Draft, 'aspects' | 'cards'>;
 };
 
 const TYPES = ['ally', 'event', 'player_side_scheme', 'support', 'upgrade', 'resource'];

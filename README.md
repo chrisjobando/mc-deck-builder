@@ -59,9 +59,15 @@ Hover or focus a row on desktop to preview the card beside it. Press Escape to d
 
 Browse and the builder’s card pool ignore punctuation and a leading **A**, **An** or **The** when sorting by name. For example, **The Bifrost** sorts under B. Printed titles, search text and hero set order are unchanged.
 
-Player side schemes fit portrait slots in grids and deck lists, then turn to landscape in the dialog. Floating previews stay landscape. **Threat** shows the printed starting value; “per player” scales with player count and `*` refers to the card’s rules. Allies show HP, THW and ATK. Each star beneath an ally’s THW or ATK represents one consequential damage for using that action. As on the printed cards, THW is blue, ATK red, DEF green and alter-ego REC yellow. `X` is variable and `—` means no printed value.
+Player side schemes fit portrait slots in grids, then turn to landscape in the dialog. Floating previews stay landscape. **Threat** shows the printed starting value; “per player” scales with player count and `*` refers to the card’s rules. Allies show HP, THW and ATK. Each star beneath an ally’s THW or ATK represents one consequential damage for using that action. As on the printed cards, THW is blue, ATK red, DEF green and alter-ego REC yellow. `X` is variable and `—` means no printed value.
 
-Select **Add to deck** or **Add to sideboard** to set the destination for the +/− controls. Adding a copy moves it into that list; removing it sends it back to the pool. Counts update immediately, without waiting for the animation. In card details, **Move one** transfers a copy from the selected pile to the other without changing the total number of copies.
+Select **Add to deck** or **Add to sideboard** to set the destination for the +/− controls. Adding a copy moves it into that list; removing it sends it back to the pool. Counts update immediately, without waiting for the animation. Use the down arrow on a deck row or the up arrow on a sideboard row to move one copy, or use **Move one** in the card pool’s details. Copy limits and the 15-card sideboard limit still apply.
+
+Deck rows show cost, aspect color, name, printed resources and quantity. Hover or focus the name to preview stats on desktop, or select it for full details. The deck panel and mobile bar show the count against the 50-card maximum. A green checkmark means the deck is legal.
+
+In **Your deck**, collapse a card type to shorten the list or use the shortcuts beside **Chosen cards** and **Sideboard** to jump between them. Group counts include just the copies you picked. **Deck statistics** includes signature cards but excludes the sideboard and extra hero sets.
+
+Once you’ve chosen your aspects, the starter shortcut moves out of the card pool. You can still load an available starter from **Your deck** until you add a card to the main deck. The builder keeps your name and sideboard and asks before replacing an aspect selection.
 
 **Save** creates a private deck and replaces the address with `/build?deck=<id>`. Bookmark that address to edit it again. Only the owner can open the editor. **Save & view** opens a read-only summary. Leaving with unsaved edits prompts for confirmation.
 
@@ -83,7 +89,7 @@ When upgrading an existing catalog to player side scheme threat, apply the revie
 
 `src/styles/global.css` imports the versioned Obando UI archive from `vendor/` through pnpm and maps its color roles to Tailwind. Keep the archive and its bundled MIT and font notices with the app. To upgrade, replace it with the verified [starter archive](https://github.com/chrisjobando/project-starter/tree/main/vendor) and update `package.json` and `pnpm-lock.yaml` together. No Svelte runtime or registry credentials are needed.
 
-Use native controls with the shared classes, e.g. `<button type="button" class="ob-button"><span>Reset</span></button>`. Use `data-variant="secondary"` for secondary actions and `aria-pressed` for toggles. The header’s Light, System or Dark choice applies to portals and account pages. `/admin/design` is the admin-only interactive reference.
+Use native controls with the shared classes, e.g. `<button type="button" class="ob-button"><span>Reset</span></button>`. Use `data-variant="secondary"` for secondary actions and `aria-pressed` for toggles. The header’s System, Light or Dark choice applies to portals and account pages. `/admin/design` is the admin-only interactive reference.
 
 | Pattern  | Usage                                                                                                                                                                                                                              |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

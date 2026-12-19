@@ -60,7 +60,7 @@ function pickUpCard(source: HTMLImageElement, target: HTMLImageElement, onReturn
     source.closest<HTMLElement>('.mc-tilt') ??
     source;
   const destination = target.closest<HTMLElement>('.mc-tilt') ?? target;
-  const row = source.closest('[data-pool-card]');
+  const row = source.closest('[data-pool-card], [data-deck-card]');
   const finish = playCardFlight(
     card,
     onReturn

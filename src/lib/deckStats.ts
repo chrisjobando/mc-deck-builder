@@ -1,8 +1,8 @@
-import { COST_BUCKETS, costBucket } from '@/lib/cardFormatting';
+import { compareCardNames, COST_BUCKETS, costBucket } from '@/lib/cardFormatting';
 import { isAspect } from '@/lib/deckRules';
 
 import type { Aspect, DeckCard } from '@/lib/db';
-import type { DeckJson } from '@/lib/types';
+import type { DeckCardEntry, DeckJson } from '@/lib/types';
 
 type StatCard = Pick<
   DeckCard,
@@ -56,4 +56,27 @@ export function deckStats(
     resources,
     types,
   };
+}
+
+export function groupDeckEntries(
+  entries: DeckJson,
+  lookup: ReadonlyMap<string, Pick<DeckCard, 'name' | 'type'>>
+) {
+  const groups = new Map<string, { count: number; entries: DeckCardEntry[]; type: string }>();
+  for (const entry of entries) {
+    const type = lookup.get(entry.cardId)?.type ?? 'unknown';
+    const group = groups.get(type) ?? { count: 0, entries: [], type };
+    group.count += entry.quantity;
+    group.entries.push(entry);
+    groups.set(type, group);
+  }
+  for (const group of groups.values()) {
+    group.entries.sort((a, b) =>
+      compareCardNames(
+        lookup.get(a.cardId)?.name ?? a.cardId,
+        lookup.get(b.cardId)?.name ?? b.cardId
+      )
+    );
+  }
+  return [...groups.values()].sort((a, b) => a.type.localeCompare(b.type, 'en'));
 }

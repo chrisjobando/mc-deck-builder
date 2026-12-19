@@ -147,6 +147,8 @@ function CopySelector({
 
 type Props = {
   card: CardTileCard;
+  /** A compact trigger can share the tile's hover preview and details dialog. */
+  children?: ReactNode;
   className?: string;
   copies?: readonly (CardTileCard & PrintedResources)[];
   /** Current number of copies in the deck. If > 0, shown as a count badge. */
@@ -173,6 +175,7 @@ type Props = {
  */
 export default function CardTile({
   card,
+  children,
   className,
   copies,
   count,
@@ -208,7 +211,8 @@ export default function CardTile({
 
   const detailsButton = (
     <button
-      aria-label={`${card.name} — open details${countDescription}`}
+      aria-haspopup="dialog"
+      aria-label={children ? undefined : `${card.name} — open details${countDescription}`}
       className={cn(
         'group relative block w-full rounded-lg text-left focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-ring',
         disabled && 'opacity-60',
@@ -222,34 +226,35 @@ export default function CardTile({
       ref={trigger}
       type="button"
     >
-      {copies ? (
-        <div className="mc-card-stack" data-lifted={open}>
-          {copies.map((copy, position) => {
-            const depth = open && position > index ? position - 1 : position;
-            const style: CSSProperties & { '--depth': number; '--offset': string } = {
-              '--depth': depth,
-              '--offset': `${depth * Math.min(4, 12 / Math.max(1, quantity - 1))}px`,
-            };
-            return (
-              <div
-                aria-hidden
-                className="mc-stack-copy"
-                data-current={index === position}
-                key={`${copy.id}-${position}`}
-                style={style}
-              >
-                <CardImage card={copy} className="w-full" compact />
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <CardImage card={card} className="w-full" compact selected={inDeck > 0} />
-      )}
-      {!showCaption && (inDeck > 0 || showSetQuantity) && (
+      {children ??
+        (copies ? (
+          <div className="mc-card-stack" data-lifted={open}>
+            {copies.map((copy, position) => {
+              const depth = open && position > index ? position - 1 : position;
+              const style: CSSProperties & { '--depth': number; '--offset': string } = {
+                '--depth': depth,
+                '--offset': `${depth * Math.min(4, 12 / Math.max(1, quantity - 1))}px`,
+              };
+              return (
+                <div
+                  aria-hidden
+                  className="mc-stack-copy"
+                  data-current={index === position}
+                  key={`${copy.id}-${position}`}
+                  style={style}
+                >
+                  <CardImage card={copy} className="w-full" compact />
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <CardImage card={card} className="w-full" compact selected={inDeck > 0} />
+        ))}
+      {!children && !showCaption && (inDeck > 0 || showSetQuantity) && (
         <span className="mc-count absolute right-2 bottom-2">×{inDeck || quantity}</span>
       )}
-      {showCaption && (
+      {!children && showCaption && (
         <span className="mt-2 flex items-baseline gap-2 text-sm font-semibold">
           <span className="min-w-0 flex-1 leading-snug break-words group-hover:text-ring">
             {card.name}
@@ -275,7 +280,11 @@ export default function CardTile({
         {canHover ? (
           <HoverCard onOpenChange={setPreview} open={preview && !open} openDelay={250}>
             <HoverCardTrigger asChild>{detailsButton}</HoverCardTrigger>
-            <HoverCardContent align="start" className="space-y-2" side="right">
+            <HoverCardContent
+              align="start"
+              className="space-y-2"
+              side={children ? 'left' : 'right'}
+            >
               <div className="flex flex-wrap items-center gap-1.5">
                 <AspectChip aspect={aspect} size="xs" />
                 <TypeChip size="xs" type={card.type} />

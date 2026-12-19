@@ -1,5 +1,6 @@
 import { memo } from 'react';
 
+import CardRowName from '@/components/cards/CardRowName';
 import CardStats from '@/components/cards/CardStats';
 import QuantityControl from '@/components/cards/QuantityControl';
 import ResourcePips from '@/components/cards/ResourcePips';
@@ -64,38 +65,7 @@ export const PoolRow = memo(function PoolRow({
             className="mc-pool-name relative isolate flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1 self-stretch font-semibold leading-tight"
             data-pool-card={card.id}
           >
-            {card.imageUrl && (
-              <img
-                alt=""
-                className="pointer-events-none absolute inset-y-0 right-0 -z-10 h-full w-full max-w-64 object-cover"
-                decoding="async"
-                draggable={false}
-                fetchPriority="low"
-                loading="lazy"
-                onError={(event) => {
-                  event.currentTarget.hidden = true;
-                }}
-                src={card.imageUrl}
-              />
-            )}
-            <span className="flex min-w-0 flex-auto items-center gap-1.5">
-              <span
-                aria-hidden
-                className="size-2 shrink-0 rounded-sm"
-                style={{ backgroundColor: color }}
-                title={aspect}
-              />
-              <span className="sr-only">{aspect}</span>
-              <span className="min-w-0 [overflow-wrap:anywhere]">
-                {card.isUnique && (
-                  <>
-                    <span aria-hidden>◆ </span>
-                    <span className="sr-only">Unique </span>
-                  </>
-                )}
-                {card.name}
-              </span>
-            </span>
+            <CardRowName card={card} />
             <CardStats card={card} compact />
           </span>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -117,10 +87,10 @@ export const PoolRow = memo(function PoolRow({
         </span>
       </button>
       <QuantityControl
-        compact
         count={count}
         disabled={disabled}
         disableInc={full || count >= max}
+        layout="pool"
         name={card.name}
         onDec={() => onChange(card.id, -1, target)}
         onInc={() => onChange(card.id, 1, target)}

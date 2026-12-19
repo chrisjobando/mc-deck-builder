@@ -12,7 +12,9 @@ export default function HeroSets({ extras, signature }: Props) {
         <summary>
           <Layers aria-hidden className="size-4 text-muted-foreground" />
           <span className="flex-1">{signature.name}</span>
-          <span className="mc-count">{signature.count}</span>
+          <span className="text-sm font-normal text-muted-foreground tabular-nums">
+            {signature.count}
+          </span>
           <ChevronDown aria-hidden className="size-4" />
         </summary>
         <div className="pb-3 text-sm">
@@ -29,7 +31,7 @@ export default function HeroSets({ extras, signature }: Props) {
           <summary>
             <Layers aria-hidden className="size-4 text-ring" />
             <span className="flex-1">{name}</span>
-            <span className="mc-count">{count}</span>
+            <span className="text-sm font-normal text-muted-foreground tabular-nums">{count}</span>
             <ChevronDown aria-hidden className="size-4" />
           </summary>
           <p className="mb-3 text-sm text-muted-foreground">

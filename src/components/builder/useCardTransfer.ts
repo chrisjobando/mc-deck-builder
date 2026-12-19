@@ -5,8 +5,9 @@ import { playCardFlight } from '@/components/cards/cardFlight';
 import type { Draft, Target } from '@/components/builder/useDeckBuilder';
 import type { BuilderCard } from '@/lib/builder-data';
 
+type Location = Target | 'pool';
 type Point = { x: number; y: number };
-type Transfer = { card: BuilderCard; delta: 1 | -1; from: Point; target: Target };
+type Transfer = { card: BuilderCard; from: Point; target: Location };
 
 function center(element: Element | null, top = 0, bottom = innerHeight): Point | null {
   if (!element) return null;
@@ -25,12 +26,10 @@ function deckPoint(id: string, target: Target) {
   const bounds = panel.getBoundingClientRect();
   const top = Math.max(0, bounds.top);
   const bottom = Math.min(innerHeight, bounds.bottom);
-  const thumbnail = panel.querySelector(
-    `[data-pile="${target}"] [data-deck-card="${CSS.escape(id)}"]`
-  );
+  const row = panel.querySelector(`[data-pile="${target}"] [data-deck-card="${CSS.escape(id)}"]`);
   const count = panel.querySelector(`[data-pile-count="${target}"]`);
   return (
-    center(thumbnail, top, bottom) ??
+    center(row, top, bottom) ??
     center(count, top, bottom) ??
     (target === 'cards' ? center(panel.querySelector('[data-deck-total]'), top, bottom) : null) ?? {
       x: bounds.left + 40,
@@ -114,13 +113,13 @@ export function useCardTransfer({ cards, sideboard }: Draft) {
     const transfer = pending.current;
     pending.current = null;
     if (!transfer) return;
-    const { card, delta, target } = transfer;
-    const to = delta === 1 ? deckPoint(card.id, target) : poolPoint(card.id);
+    const { card, target } = transfer;
+    const to = target === 'pool' ? poolPoint(card.id) : deckPoint(card.id, target);
     if (to) return fly(transfer, to);
   }, [cards, sideboard]);
 
-  return useCallback((card: BuilderCard, delta: 1 | -1, target: Target) => {
-    const from = delta === 1 ? poolPoint(card.id) : deckPoint(card.id, target);
-    pending.current = from ? { card, delta, from, target } : null;
+  return useCallback((card: BuilderCard, source: Location, target: Location) => {
+    const from = source === 'pool' ? poolPoint(card.id) : deckPoint(card.id, source);
+    pending.current = from ? { card, from, target } : null;
   }, []);
 }

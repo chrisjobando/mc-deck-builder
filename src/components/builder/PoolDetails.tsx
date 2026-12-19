@@ -1,5 +1,6 @@
 import { ArrowRightLeft, X } from 'lucide-react';
 
+import { canMoveCopy } from '@/components/builder/useDeckBuilder';
 import { CardDetails } from '@/components/cards/CardTile';
 import QuantityControl from '@/components/cards/QuantityControl';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -18,7 +19,7 @@ import type { Target, useDeckBuilder } from '@/components/builder/useDeckBuilder
 import type { BuilderCard } from '@/lib/builder-data';
 
 export default function PoolDetails({
-  builder: { dispatch, saving, target },
+  builder: { dispatch, draft, saving, target },
   counts,
   max,
   onChange,
@@ -46,9 +47,7 @@ export default function PoolDetails({
       </div>
       <button
         className="mc-action disabled:opacity-60"
-        disabled={
-          saving || !counts[target] || counts[other] >= max || (other === 'sideboard' && full)
-        }
+        disabled={saving || !canMoveCopy(draft, card.id, target, max)}
         onClick={() => dispatch({ type: 'move', cardId: card.id, from: target, max })}
         type="button"
       >
@@ -115,7 +114,7 @@ export type PoolSelection = {
 };
 
 type Props = {
-  builder: Pick<ReturnType<typeof useDeckBuilder>, 'dispatch' | 'saving' | 'target'>;
+  builder: Pick<ReturnType<typeof useDeckBuilder>, 'dispatch' | 'draft' | 'saving' | 'target'>;
   counts: Record<Target, number>;
   max: number;
   onChange: (id: string, delta: 1 | -1, target: Target) => void;

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { editDeck, sameDeck, saveDeck } from '@/components/builder/useDeckBuilder';
+import { canMoveCopy, editDeck, sameDeck, saveDeck } from '@/components/builder/useDeckBuilder';
 
 import type { Draft } from '@/components/builder/useDeckBuilder';
 
@@ -38,6 +38,20 @@ describe('builder edits', () => {
     expect(editDeck(draft, { ...move, from: 'sideboard' })).toEqual(draft);
     const full = { ...draft, sideboard: [{ cardId: 'b', quantity: 15 }] };
     expect(editDeck(full, move)).toEqual(full);
+  });
+
+  it('allows moving out of a full sideboard but not into a full pile or past the copy limit', () => {
+    const full = {
+      ...draft,
+      sideboard: ['a', 'b', 'c', 'd', 'e'].map((cardId) => ({ cardId, quantity: 3 })),
+    };
+    expect(canMoveCopy(full, 'a', 'sideboard', 1)).toBe(false);
+    expect(canMoveCopy(full, 'a', 'sideboard', 3)).toBe(true);
+    expect(canMoveCopy(full, 'a', 'cards', 4)).toBe(false);
+    const moved = editDeck(full, { type: 'move', cardId: 'a', from: 'sideboard', max: 3 });
+    expect(moved.cards).toEqual([{ cardId: 'a', quantity: 2 }]);
+    expect(canMoveCopy(moved, 'a', 'cards', 3)).toBe(true);
+    expect(editDeck(moved, { type: 'move', cardId: 'a', from: 'cards', max: 3 })).toEqual(full);
   });
 
   it('switches a single aspect without discarding cards and limits multiple picks', () => {

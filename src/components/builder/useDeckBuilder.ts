@@ -23,6 +23,19 @@ export type Draft = {
 export type SaveDeck = (draft: Draft & { heroCardId: string }, id?: string) => Promise<string>;
 export type Target = 'cards' | 'sideboard';
 
+export function canMoveCopy(draft: Draft, cardId: string, from: Target, max: number) {
+  const destination = from === 'cards' ? draft.sideboard : draft.cards;
+  if (
+    from === 'cards' &&
+    destination.reduce((sum, entry) => sum + entry.quantity, 0) >= MAX_SIDEBOARD
+  )
+    return false;
+  return (
+    draft[from].some((entry) => entry.cardId === cardId && entry.quantity > 0) &&
+    (destination.find((entry) => entry.cardId === cardId)?.quantity ?? 0) < max
+  );
+}
+
 export function editDeck(draft: Draft, action: Action): Draft {
   switch (action.type) {
     case 'name':
@@ -40,12 +53,11 @@ export function editDeck(draft: Draft, action: Action): Draft {
     }
     case 'move': {
       const { cardId, from, max } = action;
+      if (!canMoveCopy(draft, cardId, from, max)) return draft;
       const target = from === 'cards' ? 'sideboard' : 'cards';
       const change = { type: 'quantity', cardId, max } as const;
       const removed = editDeck(draft, { ...change, target: from, delta: -1 });
-      if (removed === draft) return draft;
-      const moved = editDeck(removed, { ...change, target, delta: 1 });
-      return moved === removed ? draft : moved;
+      return editDeck(removed, { ...change, target, delta: 1 });
     }
     case 'quantity': {
       const { cardId, delta, max, target } = action;
