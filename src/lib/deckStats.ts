@@ -1,4 +1,4 @@
-import { COST_BUCKETS } from '@/lib/cardFormatting';
+import { COST_BUCKETS, costBucket } from '@/lib/cardFormatting';
 import { isAspect } from '@/lib/deckRules';
 
 import type { Aspect, DeckCard } from '@/lib/db';
@@ -33,8 +33,9 @@ export function deckStats(
     resources.mental += (card.resourceMental ?? 0) * quantity;
     resources.physical += (card.resourcePhysical ?? 0) * quantity;
     resources.wild += (card.resourceWild ?? 0) * quantity;
-    if (card.cost !== null && card.cost >= 0 && card.type !== 'resource') {
-      costs[Math.min(card.cost, COST_BUCKETS[COST_BUCKETS.length - 1])] += quantity;
+    const bucket = costBucket(card);
+    if (bucket !== null && card.cost !== null) {
+      costs[bucket] += quantity;
       totalCost += card.cost * quantity;
       pricedCards += quantity;
     }

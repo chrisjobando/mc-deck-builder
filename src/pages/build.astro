@@ -1,0 +1,79 @@
+---
+import DeckBuilder from '@/components/builder/DeckBuilder';
+import HeroGrid from '@/components/heroes/HeroGrid';
+import PageShell from '@/layouts/PageShell.astro';
+import { getUser, getUserOwnedPacks } from '@/lib/auth';
+import { loadBuilderPool, loadHeroList } from '@/lib/builder-data';
+import { signInWithReturn } from '@/lib/clientFetch';
+import { prisma } from '@/lib/db';
+import { isDeckJson } from '@/lib/deckRules';
+import { displayHeroName } from '@/lib/heroForms';
+
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const user = await getUser(Astro);
+if (!user?.id) return Astro.redirect(signInWithReturn(Astro.url.pathname + Astro.url.search));
+
+const deckId = Astro.url.searchParams.get('deck');
+const deck = deckId
+  ? await prisma.deck.findFirst({
+      where: { id: deckId, userId: user.id },
+      select: { id: true, name: true, heroCardId: true, aspects: true, cards: true, sideboard: true },
+    })
+  : null;
+if (deckId !== null && !deck) return Astro.rewrite('/404');
+
+const heroId = deck?.heroCardId ?? Astro.url.searchParams.get('hero');
+const record = heroId
+  ? await prisma.heroCard.findUnique({
+      where: { id: heroId },
+      select: {
+        id: true, name: true, health: true, isMultiAspect: true, packName: true,
+        identities: { orderBy: { identityType: 'asc' }, omit: { dataHash: true, heroId: true } },
+      },
+    })
+  : null;
+const hero = record && { ...record, name: displayHeroName(record) };
+if (heroId !== null && !hero?.identities.length) return Astro.rewrite('/404');
+
+const cards = deck ? deck.cards : [];
+const sideboard = deck ? deck.sideboard : [];
+const malformed = !isDeckJson(cards) || !isDeckJson(sideboard);
+if (malformed) Astro.response.status = 422;
+const [pool, collection, starter] = hero && !malformed
+  ? await Promise.all([
+      loadBuilderPool(hero.id),
+      getUserOwnedPacks(user.id),
+      prisma.precon.findUnique({ where: { heroId: hero.id }, select: { aspects: true, cards: true } }),
+    ])
+  : [[], [], null];
+const heroes = hero ? [] : await loadHeroList();
+const precon = starter && isDeckJson(starter.cards)
+  ? { aspects: starter.aspects, cards: starter.cards }
+  : undefined;
+---
+
+<PageShell title={`${hero ? `${hero.name} · ` : ''}Build a deck · MC Deckbuilder`}>
+  {!hero ? (
+    <div class="space-y-6">
+      <header class="space-y-1">
+        <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Choose a hero</h1>
+        <p class="text-muted-foreground">Your deck starts with the hero’s signature cards.</p>
+      </header>
+      <HeroGrid client:load heroes={heroes} pickForDeck />
+    </div>
+  ) : !malformed ? (
+    <DeckBuilder
+      client:load
+      collection={collection}
+      deckId={deck?.id}
+      hero={hero}
+      initial={{ name: deck?.name ?? `${hero.name} deck`, aspects: deck?.aspects ?? [], cards, sideboard }}
+      pool={pool}
+      precon={precon}
+    />
+  ) : (
+    <p class="ob-notice" data-kind="error" role="alert">
+      This deck has unreadable card data. It hasn’t been changed.
+    </p>
+  )}
+</PageShell>

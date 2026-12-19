@@ -1,6 +1,11 @@
 export const COST_BUCKETS = [0, 1, 2, 3, 4] as const;
 const G = (char: string) => `<span class="marvel-glyph">${char}</span>`;
 
+export function costBucket({ cost, type }: { cost: number | null; type: string }) {
+  if (cost === null || cost < 0 || type === 'resource') return null;
+  return Math.min(cost, COST_BUCKETS[COST_BUCKETS.length - 1]);
+}
+
 /**
  * Resolve the aspect label to display for a card. Hero-specific cards
  * (`heroId` set) have a null `aspect` in the data (MarvelCDB faction `hero`),

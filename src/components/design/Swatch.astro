@@ -23,7 +23,7 @@ const { className, label, token, textClassName = 'text-foreground' } = Astro.pro
   <div class="space-y-0.5">
     <div class:list={['text-sm font-medium', textClassName]}>{label}</div>
     {token && (
-      <code class="block font-mono text-[11px] text-muted-foreground">{token}</code>
+      <code class="block break-all font-mono text-xs text-muted-foreground">{token}</code>
     )}
   </div>
 </div>

@@ -10,7 +10,7 @@ type Props = {
 };
 
 /**
- * Neutral pill for a Marvel Champions card type.
+ * Neutral badge for a Marvel Champions card type.
  *
  * Marvel Champions does not assign canonical colors to card types (only to
  * aspects), so this chip is intentionally monochrome. The type label is
@@ -18,13 +18,7 @@ type Props = {
  */
 export default function TypeChip({ className, size = 'sm', type }: Props) {
   return (
-    <span
-      className={cn(
-        'inline-flex items-center rounded-full border border-border/60 bg-muted/60 font-semibold tracking-wide text-muted-foreground',
-        size === 'xs' ? 'px-2 py-0.5 text-[10px]' : 'px-3 py-1 text-xs',
-        className
-      )}
-    >
+    <span className={cn('mc-badge', className)} data-size={size}>
       {formatType(type)}
     </span>
   );

@@ -17,10 +17,11 @@ function Progress({
         className
       )}
       data-slot="progress"
+      value={value}
       {...props}
     >
       <ProgressPrimitive.Indicator
-        className="size-full flex-1 bg-primary transition-all"
+        className="size-full flex-1 bg-primary motion-safe:transition-transform motion-safe:duration-(--ob-select)"
         data-slot="progress-indicator"
         style={{ transform: `translateX(-${100 - (value || 0)}%)` }}
       />

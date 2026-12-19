@@ -1,8 +1,6 @@
 ---
 import '@/styles/global.css';
 
-import { Toaster } from '@/components/ui/sonner';
-
 interface Props {
   description?: string;
   title?: string;
@@ -15,17 +13,51 @@ const {
 ---
 
 <!doctype html>
-<html class="dark scroll-smooth" lang="en">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script is:inline>
+      (() => {
+        const root = document.documentElement;
+        const system = matchMedia('(prefers-color-scheme: dark)');
+        const key = 'mc-theme';
+        function apply(mode) {
+          if (mode === 'light' || mode === 'dark') root.dataset.theme = mode;
+          else delete root.dataset.theme;
+          root.classList.toggle('dark', root.dataset.theme ? mode === 'dark' : system.matches);
+        }
+        try {
+          apply(localStorage.getItem(key));
+        } catch {
+          apply(null);
+        }
+        system.addEventListener('change', () => apply(root.dataset.theme));
+        document.addEventListener('change', ({ target }) => {
+          if (!(target instanceof HTMLInputElement) || target.name !== key) return;
+          apply(target.value);
+          try {
+            localStorage.setItem(key, target.value);
+          } catch {
+            console.warn('Theme preference is only available on this page.');
+          }
+        });
+      })();
+    </script>
     <meta content="width=device-width, initial-scale=1.0" name="viewport" />
     <meta content={description} name="description" />
     <link href="/favicon.svg" rel="icon" type="image/svg+xml" />
     <meta content={Astro.generator} name="generator" />
     <title>{title}</title>
   </head>
-  <body class="min-h-dvh bg-background font-sans text-foreground antialiased">
+  <body class="ob-depth min-h-dvh bg-background font-sans text-foreground antialiased">
+    <div aria-hidden="true" class="ob-dots opacity-50"></div>
     <slot />
-    <Toaster client:load />
   </body>
 </html>
+
+<script>
+  import { parallax } from '@chrisjobando/obando-ui/parallax';
+
+  const dots = document.querySelector<HTMLElement>('body > .ob-dots');
+  if (dots) parallax(dots);
+</script>

@@ -14,17 +14,14 @@ type Props = {
   card: CardLike;
   className?: string;
   /**
-   * Tile-size variant: drops AspectChip/TypeChip and traits to give the cost
-   * circle + name + text the most room. Aspect is still conveyed by the
-   * border color. Use inside `CardTile`; leave off for standalone renderings.
+   * Tile-size variant: keep the cost, name and rules excerpt readable at grid size.
    */
   compact?: boolean;
 };
 
 /**
  * Text-only card placeholder used when `imageUrl` is null. The frame border
- * picks up the aspect color from `var(--color-aspect-{slug})`. In `compact`
- * mode the chip row + traits are dropped so the card breathes inside a tile.
+ * picks up the aspect color from `var(--color-aspect-{slug})`.
  */
 export default function CardTextOnly({ card, className, compact = false }: Props) {
   const aspect = displayAspect(card);
@@ -61,7 +58,12 @@ export default function CardTextOnly({ card, className, compact = false }: Props
           </div>
         ) : null}
         <div className="min-w-0 flex-1">
-          <div className={cn('font-semibold leading-tight', compact ? 'text-base' : 'text-sm')}>
+          <div
+            className={cn(
+              'break-words font-heading font-semibold leading-tight',
+              compact ? 'text-base' : 'text-sm'
+            )}
+          >
             {card.isUnique ? <span aria-label="Unique">◇ </span> : null}
             {card.name}
           </div>
@@ -72,9 +74,15 @@ export default function CardTextOnly({ card, className, compact = false }: Props
           ) : null}
         </div>
       </div>
-      {!compact && formattedText ? (
+      {compact && (
+        <div className="flex flex-wrap gap-1.5 border-t pt-2">
+          <AspectChip aspect={aspect} size="xs" />
+          <TypeChip size="xs" type={card.type} />
+        </div>
+      )}
+      {formattedText ? (
         <div
-          className="line-clamp-6 text-[11px] leading-relaxed text-foreground"
+          className="line-clamp-6 text-xs leading-relaxed text-foreground"
           dangerouslySetInnerHTML={{ __html: formattedText }}
         />
       ) : null}

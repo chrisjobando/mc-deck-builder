@@ -7,14 +7,5 @@ const cards = await loadBrowseCards();
 ---
 
 <PageShell title="Browse cards · MC Deckbuilder">
-  <div class="space-y-6">
-    <header class="space-y-1">
-      <h1 class="text-3xl font-semibold tracking-tight text-foreground">Browse cards</h1>
-      <p class="text-sm text-muted-foreground">
-        Every player card in the game. Filter by aspect, type, cost, and pack; hover a card to
-        preview, click for details.
-      </p>
-    </header>
-    <CardBrowser cards={cards} client:load />
-  </div>
+  <CardBrowser cards={cards} client:load />
 </PageShell>

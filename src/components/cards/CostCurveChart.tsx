@@ -18,26 +18,36 @@ export default function CostCurveChart({ className, counts, heightClass = 'h-24'
   const max = Math.max(1, ...values);
 
   return (
-    <div className={cn('w-full space-y-2', className)}>
+    <div
+      aria-label="Card counts by printed cost"
+      className={cn('w-full space-y-2', className)}
+      role="group"
+    >
       <div className={cn('flex w-full items-end gap-1.5', heightClass)}>
         {values.map((n, i) => {
           const pct = (n / max) * 100;
           return (
-            <div className="flex flex-1 flex-col items-stretch justify-end" key={i}>
+            <div
+              className="flex h-full flex-1 flex-col items-stretch justify-end rounded-md bg-muted"
+              key={i}
+            >
               <div
                 aria-hidden
-                className="rounded-t-sm bg-primary transition-all"
-                style={{ height: `${Math.max(pct, n > 0 ? 6 : 2)}%` }}
+                className="rounded-md bg-primary ring-inset motion-safe:transition-[height] motion-safe:duration-(--ob-select)"
+                style={{ height: `${n ? Math.max(pct, 6) : 0}%` }}
               />
             </div>
           );
         })}
       </div>
-      <div className="flex w-full gap-1.5 text-center text-[10px] font-mono text-muted-foreground">
+      <div className="flex w-full gap-1.5 text-center text-xs text-muted-foreground tabular-nums">
         {COST_BUCKETS.map((bucket, i) => (
           <div className="flex-1" key={i}>
-            <div className="font-semibold text-foreground">{values[i]}</div>
-            <div>{bucket === 4 ? '4+' : bucket}</div>
+            <div className="text-sm font-semibold text-foreground">
+              {values[i]}
+              <span className="sr-only"> cards</span>
+            </div>
+            <div>Cost {bucket === 4 ? '4+' : bucket}</div>
           </div>
         ))}
       </div>

@@ -1,5 +1,5 @@
 ---
-import { Sparkles } from 'lucide-react';
+import { ArrowLeft, Layers } from 'lucide-react';
 
 import EmptyState from '@/components/app/EmptyState';
 import CardGrid from '@/components/cards/CardGrid';
@@ -8,18 +8,21 @@ import PageShell from '@/layouts/PageShell.astro';
 import { getUser } from '@/lib/auth';
 import { signInWithReturn } from '@/lib/clientFetch';
 import { prisma } from '@/lib/db';
+import { displayHeroName } from '@/lib/heroForms';
+import { groupHeroSets } from '@/lib/heroSets';
 import { heroSlug } from '@/lib/utils';
 
 const { slug } = Astro.params;
 const id = slug?.split('-').pop();
 
-const hero = id
+const record = id
   ? await prisma.heroCard.findUnique({ where: { id }, include: { identities: true } })
   : null;
 
-if (!hero) {
-  return new Response(null, { status: 404 });
+if (!record) {
+  return Astro.rewrite('/404');
 }
+const hero = { ...record, name: displayHeroName(record) };
 
 // Redirect to the canonical slug if the name portion differs.
 const canonical = heroSlug(hero.name, hero.id);
@@ -35,19 +38,7 @@ const [user, heroCards] = await Promise.all([
   }),
 ]);
 
-// Group hero-specific cards by setType. 'hero' (regular signature cards) is
-// always rendered first; any other setType is a named special deck — e.g.
-// Doctor Strange's "Invocation", Storm's "Weather Deck", Hercules's "Gift Deck"
-// + "Labor Deck", Iceman's "Frostbite".
-const signatureCards = heroCards.filter((c) => c.setType === 'hero' || !c.setType);
-const specialDecks = new Map<string, typeof heroCards>();
-for (const c of heroCards) {
-  if (c.setType && c.setType !== 'hero') {
-    if (!specialDecks.has(c.setType)) specialDecks.set(c.setType, []);
-    specialDecks.get(c.setType)!.push(c);
-  }
-}
-const specialDeckEntries = [...specialDecks.entries()].sort(([a], [b]) => a.localeCompare(b));
+const { extras, signature } = groupHeroSets(heroCards, hero.id);
 
 const buildHref = user
   ? `/build?hero=${hero.id}`
@@ -56,33 +47,40 @@ const buildLabel = user ? 'Build a deck with this hero' : 'Sign in to build';
 ---
 
 <PageShell title={`${hero.name} · MC Deckbuilder`}>
-  <div class="space-y-8">
-    <div class="flex flex-col gap-4">
-      <a class="text-sm text-muted-foreground transition-colors hover:text-foreground" href="/heroes">
-        ← All heroes
+  <div class="grid min-w-0 gap-6 sm:gap-8">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <a class="mc-action" href="/heroes">
+        <ArrowLeft className="size-4" /> All heroes
       </a>
-      <HeroHeaderStrip client:load hero={hero} identities={hero.identities} />
-      <div>
-        <a
-          class="inline-flex items-center gap-2 rounded-md bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-          href={buildHref}
-        >
-          <Sparkles className="size-4" />
-          {buildLabel}
-        </a>
-      </div>
+      <a class="ob-button" href={buildHref}>
+        <Layers className="size-4" />
+        <span>{buildLabel}</span>
+      </a>
     </div>
+    <HeroHeaderStrip client:load hero={hero} identities={hero.identities} />
 
-    <section class="space-y-4">
+    {extras.length > 0 && (
+      <nav aria-label="Hero card sets" class="ob-cluster">
+        <a class="ob-button" data-variant="secondary" href="#signature">
+          Signature cards <span class="mc-count">{signature.count}</span>
+        </a>
+        {extras.map(({ name, count }, index) => (
+          <a class="ob-button" data-variant="secondary" href={`#extra-${index}`}>
+            {name} <span class="mc-count">{count}</span>
+          </a>
+        ))}
+      </nav>
+    )}
+    <section class="space-y-4" id="signature">
       <header class="space-y-1">
         <h2 class="text-xl font-semibold tracking-tight text-foreground">Signature cards</h2>
         <p class="text-sm text-muted-foreground">
-          Hero-specific cards that are always included when you build with {hero.name}.
+          {signature.count} cards included automatically in every {hero.name} deck.
         </p>
       </header>
       {
-        signatureCards.length > 0 ? (
-          <CardGrid cards={signatureCards} client:load showSetQuantity />
+        signature.cards.length > 0 ? (
+          <CardGrid cards={signature.cards} client:load showSetQuantity />
         ) : (
           <EmptyState
             body="No hero-specific cards found for this hero in the synced data."
@@ -93,12 +91,12 @@ const buildLabel = user ? 'Build a deck with this hero' : 'Sign in to build';
     </section>
 
     {
-      specialDeckEntries.map(([setType, cards]) => (
-        <section class="space-y-4">
+      extras.map(({name, cards, count}, index) => (
+        <section class="space-y-4" id={`extra-${index}`}>
           <header class="space-y-1">
-            <h2 class="text-xl font-semibold tracking-tight text-foreground">{setType}</h2>
+            <h2 class="flex items-center gap-2 text-xl font-semibold tracking-tight">{name} <span class="mc-count">{count}</span></h2>
             <p class="text-sm text-muted-foreground">
-              {cards.length} card{cards.length === 1 ? '' : 's'} unique to {hero.name}.
+              These cards don’t count toward your deck size.
             </p>
           </header>
           <CardGrid cards={cards} client:load showSetQuantity />

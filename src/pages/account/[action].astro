@@ -1,0 +1,78 @@
+---
+import { Auth } from '@auth/core';
+
+import Layout from '@/layouts/Layout.astro';
+import { authConfig } from '@/lib/authConfig';
+
+const { action } = Astro.params;
+if (action !== 'signin' && action !== 'signout' && action !== 'error') {
+  return Astro.rewrite('/404');
+}
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const signingIn = action === 'signin';
+const title = signingIn ? 'Sign in' : action === 'signout' ? 'Sign out' : 'Sign-in problem';
+const requested = Astro.url.searchParams.get('callbackUrl');
+const destination = requested && URL.canParse(requested, Astro.url) ? new URL(requested, Astro.url) : null;
+const callbackUrl = signingIn && destination?.origin === Astro.url.origin && !destination.pathname.startsWith('//')
+  ? destination.pathname + destination.search + destination.hash
+  : '/';
+const { basePath, providers } = authConfig;
+let csrfToken: string | undefined;
+if (action !== 'error') {
+  // Auth.js issues the form token and the matching cookie; never cache either.
+  const url = new URL(`${basePath}/csrf`, Astro.url);
+  url.searchParams.set('callbackUrl', callbackUrl);
+  const response = await Auth(new Request(url, {
+    headers: { cookie: Astro.request.headers.get('cookie') ?? '' },
+  }), authConfig);
+  if (response.ok) {
+    const payload = await response.json();
+    if (typeof payload.csrfToken === 'string') csrfToken = payload.csrfToken;
+    for (const cookie of response.headers.getSetCookie()) Astro.response.headers.append('Set-Cookie', cookie);
+  }
+  if (!csrfToken) Astro.response.status = 503;
+}
+const error = Astro.url.searchParams.get('error');
+---
+
+<Layout title={`${title} · MC Deckbuilder`}>
+  <main class="mx-auto grid min-h-dvh max-w-md content-center gap-6 px-4 py-8">
+    <a class="justify-self-center font-heading text-xl font-bold tracking-tight" href="/">MC Deckbuilder</a>
+    <section class="ob-surface mc-panel grid gap-5">
+      <h1 class="ob-title">{title}</h1>
+      {action === 'error' || !csrfToken ? (
+        <>
+          <p class="ob-notice" data-kind="error" role="alert">
+            {action === 'error' ? 'We couldn’t sign you in. Try again or choose another provider.' : 'We couldn’t load the account form. Try again in a moment.'}
+          </p>
+          <a class="ob-button" href={action === 'error' ? `${basePath}/signin` : Astro.url.pathname + Astro.url.search}>Try again</a>
+        </>
+      ) : (
+        <>
+          <p class="text-muted-foreground">
+            {signingIn ? 'Use your account to build and save Marvel Champions decks.' : 'Sign out of MC Deckbuilder on this device?'}
+          </p>
+          {error && <p class="ob-notice" data-kind="error" role="alert">
+            {error === 'OAuthAccountNotLinked' ? 'Use the provider you originally signed in with.' : 'Sign-in failed. Please try again.'}
+          </p>}
+          {signingIn ? providers.map(provider => (
+            <form action={`${basePath}/signin/${provider.id}`} method="post">
+              <input name="csrfToken" type="hidden" value={csrfToken} />
+              <input name="callbackUrl" type="hidden" value={callbackUrl} />
+              <button class="ob-button w-full" data-variant="secondary" type="submit">
+                <span>Sign in with {provider.name}</span>
+              </button>
+            </form>
+          )) : (
+            <form action={`${basePath}/signout`} method="post">
+              <input name="csrfToken" type="hidden" value={csrfToken} />
+              <input name="callbackUrl" type="hidden" value="/" />
+              <button class="ob-button w-full" type="submit"><span>Sign out</span></button>
+            </form>
+          )}
+        </>
+      )}
+      <a class="mc-action justify-self-center" href="/">Back to home</a>
+    </section>
+  </main>
+</Layout>

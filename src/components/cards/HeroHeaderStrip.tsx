@@ -9,8 +9,10 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from '@/components/ui/dialog';
 import { formatCardText, formatTraits } from '@/lib/cardFormatting';
+import { displayHeroName, heroForms } from '@/lib/heroForms';
 import { cn } from '@/lib/utils';
 
 import type { HeroCard, HeroIdentity } from '@/lib/db';
@@ -32,6 +34,7 @@ type Identity = Pick<
 
 type Props = {
   className?: string;
+  detailsOnly?: boolean;
   hero: Pick<HeroCard, 'health' | 'id' | 'name' | 'packName'>;
   identities: Identity[];
 };
@@ -76,7 +79,7 @@ function OrientedImage({ alt, className, src }: { alt: string; className?: strin
   return (
     <img
       alt={alt}
-      className={cn(landscape ? 'aspect-[7/5]' : 'aspect-[5/7]', 'object-cover', className)}
+      className={cn(landscape ? 'aspect-[7/5]' : 'aspect-[5/7]', 'object-contain', className)}
       loading="lazy"
       onLoad={(e) => setLandscape(e.currentTarget.naturalWidth > e.currentTarget.naturalHeight)}
       src={src}
@@ -84,14 +87,11 @@ function OrientedImage({ alt, className, src }: { alt: string; className?: strin
   );
 }
 
-/** Small labeled stat pill, e.g. `ATK 2`. */
 function StatPill({ label, value }: Stat) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/60 px-2 py-0.5">
-      <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-        {label}
-      </span>
-      <span className="font-mono text-xs font-semibold text-foreground">{value}</span>
+    <span className="mc-stat min-w-16">
+      <span>{label}</span>
+      <span>{value}</span>
     </span>
   );
 }
@@ -99,7 +99,7 @@ function StatPill({ label, value }: Stat) {
 /**
  * `hero`, `hero_2`, `hero_3`, … are hero-side identities. `alter_ego`,
  * `alter_ego_2`, … are alter-ego-side identities. Prefix check, because the
- * MarvelCDB identityType field is open (Ant-Man has hero + hero_2 + alter_ego;
+ * MarvelCDB identityType field is open (Ant-Man has hero_1 + hero_2 + alter_ego;
  * Ironheart has three of each).
  */
 function isHeroSide(identityType: string): boolean {
@@ -139,43 +139,56 @@ function statsFor(identity: Identity): Stat[] {
  *
  * Client island — render with `client:load`.
  */
-export default function HeroHeaderStrip({ className, hero, identities }: Props) {
-  const heroForms = identities.filter((i) => isHeroSide(i.identityType));
-  const alterForms = identities.filter((i) => !isHeroSide(i.identityType));
+export default function HeroHeaderStrip({ className, detailsOnly, hero, identities }: Props) {
+  const heroes = heroForms(identities);
+  const alterForms = identities
+    .filter((i) => !isHeroSide(i.identityType))
+    .sort((a, b) => a.id.localeCompare(b.id));
 
-  const [side, setSide] = useState<Side>(heroForms.length > 0 ? 'hero' : 'alter');
+  const [side, setSide] = useState<Side>(heroes.length > 0 ? 'hero' : 'alter');
   const [index, setIndex] = useState(0);
   const [open, setOpen] = useState(false);
 
-  const forms = side === 'hero' ? heroForms : alterForms;
-  const otherForms = side === 'hero' ? alterForms : heroForms;
+  const forms = side === 'hero' ? heroes : alterForms;
+  const otherForms = side === 'hero' ? alterForms : heroes;
   const active = forms[Math.min(index, forms.length - 1)];
 
   function flip() {
     if (otherForms.length === 0) return;
     setSide((s) => (s === 'hero' ? 'alter' : 'hero'));
-    setIndex(0);
+    setIndex(heroes.length === alterForms.length ? index : 0);
   }
 
   if (!active) return null;
 
+  const activeName = displayHeroName(active);
   const stats = statsFor(active);
   const traits = formatTraits(active.traits);
   const formattedText = active.text ? formatCardText(active.text) : '';
 
   return (
-    <section className={cn('space-y-4', className)}>
-      <header className="space-y-1">
-        <h1 className="text-3xl font-semibold tracking-tight text-foreground">{hero.name}</h1>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-          {hero.packName ? <span>{hero.packName}</span> : null}
-          <StatPill label="HP" value={hero.health} />
-        </div>
-      </header>
+    <section
+      className={cn(
+        'ob-stack',
+        !detailsOnly &&
+          'ob-surface mc-panel md:grid-cols-[minmax(12rem,20rem)_1fr] md:items-center md:gap-x-8',
+        className
+      )}
+    >
+      {!detailsOnly && (
+        <header className="space-y-2 md:col-start-2 md:self-end">
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{hero.name}</h1>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+            {hero.packName ? <span>{hero.packName}</span> : null}
+            <StatPill label="HP" value={hero.health} />
+          </div>
+        </header>
+      )}
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className={cn('ob-cluster', !detailsOnly && 'md:col-start-2')}>
         <button
-          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-sm font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+          className="ob-button gap-2"
+          data-variant="secondary"
           disabled={otherForms.length === 0}
           onClick={flip}
           type="button"
@@ -185,15 +198,10 @@ export default function HeroHeaderStrip({ className, hero, identities }: Props) 
         </button>
 
         {forms.length > 1 ? (
-          <div className="inline-flex rounded-md border border-border/60 p-0.5">
+          <div aria-label="Identity form" className="mc-segments" role="group">
             {forms.map((form, i) => (
               <button
-                className={cn(
-                  'rounded px-2.5 py-1 text-xs font-medium transition-colors',
-                  i === index
-                    ? 'bg-muted text-foreground'
-                    : 'text-muted-foreground hover:text-foreground'
-                )}
+                aria-pressed={i === index}
                 key={form.id}
                 onClick={() => setIndex(i)}
                 type="button"
@@ -205,64 +213,59 @@ export default function HeroHeaderStrip({ className, hero, identities }: Props) 
         ) : null}
       </div>
 
-      <button
-        aria-label={`${active.name} — open details`}
-        className="flex w-full max-w-xl gap-4 rounded-xl border border-border/60 bg-card/40 p-4 text-left transition hover:border-border hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-        onClick={() => setOpen(true)}
-        type="button"
-      >
-        {active.imageUrl ? (
-          <OrientedImage alt="" className="h-44 flex-shrink-0 rounded-md" src={active.imageUrl} />
-        ) : (
-          <div className="aspect-[5/7] h-44 flex-shrink-0 rounded-md bg-muted" />
-        )}
-        <div className="min-w-0 flex-1 space-y-2">
-          <div>
-            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
-              {formatIdentityType(active.identityType)}
-            </div>
-            <div className="text-lg font-semibold leading-tight">{active.name}</div>
+      {detailsOnly ? (
+        <div className="space-y-3">
+          {active.imageUrl && (
+            <OrientedImage
+              alt={activeName}
+              className="mx-auto max-h-[48dvh] max-w-full rounded-lg"
+              src={active.imageUrl}
+            />
+          )}
+          <h3 className="text-xl font-semibold">{activeName}</h3>
+          <div className="flex flex-wrap gap-2">
+            <StatPill label="HP" value={hero.health} />
+            {stats.map(({ label, value }) => (
+              <StatPill key={label} label={label} value={value} />
+            ))}
           </div>
-          {stats.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {stats.map(({ label, value }) => (
-                <StatPill key={label} label={label} value={value} />
-              ))}
-            </div>
-          ) : null}
-          {traits.length > 0 ? (
-            <div className="italic text-xs text-muted-foreground">{traits.join(' · ')}</div>
-          ) : null}
-          {formattedText ? (
+          {traits.length > 0 && (
+            <p className="text-sm text-muted-foreground italic">{traits.join(' · ')}</p>
+          )}
+          {formattedText && (
             <div
-              className="line-clamp-5 text-xs leading-relaxed text-foreground"
+              className="text-sm leading-relaxed"
               dangerouslySetInnerHTML={{ __html: formattedText }}
             />
-          ) : null}
+          )}
         </div>
-      </button>
-
-      <Dialog onOpenChange={setOpen} open={open}>
-        <DialogContent className="sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>{active.name}</DialogTitle>
-            <DialogDescription>
-              {formatIdentityType(active.identityType)} · {hero.name}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 sm:grid-cols-[1fr_1.4fr]">
-            {active.imageUrl ? (
-              <OrientedImage
-                alt={active.name}
-                className="w-full rounded-lg"
-                src={active.imageUrl}
-              />
-            ) : (
-              <div className="grid aspect-[5/7] w-full place-items-center rounded-lg bg-muted text-sm text-muted-foreground">
-                {active.name}
-              </div>
-            )}
-            <div className="space-y-3">
+      ) : (
+        <>
+          <Dialog onOpenChange={setOpen} open={open}>
+            <DialogTrigger
+              aria-label={`${activeName} — open details`}
+              className="mx-auto grid w-full max-w-72 place-items-center rounded-xl md:col-start-1 md:row-span-3 md:row-start-1"
+            >
+              {active.imageUrl ? (
+                <OrientedImage
+                  alt=""
+                  className="max-h-72 max-w-full rounded-xl sm:max-h-80"
+                  key={active.id}
+                  src={active.imageUrl}
+                />
+              ) : (
+                <span className="ob-button" data-variant="secondary">
+                  View {activeName}
+                </span>
+              )}
+            </DialogTrigger>
+            <div aria-live="polite" className="min-w-0 space-y-3 md:col-start-2 md:self-start">
+              <h2 className="text-xl font-semibold">
+                {activeName}{' '}
+                <span className="text-sm font-normal text-muted-foreground">
+                  · {formatIdentityType(active.identityType)}
+                </span>
+              </h2>
               {stats.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
                   {stats.map(({ label, value }) => (
@@ -275,14 +278,53 @@ export default function HeroHeaderStrip({ className, hero, identities }: Props) 
               ) : null}
               {formattedText ? (
                 <div
-                  className="text-sm leading-relaxed text-foreground"
+                  className="max-w-prose leading-relaxed text-foreground"
                   dangerouslySetInnerHTML={{ __html: formattedText }}
                 />
               ) : null}
             </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+            <DialogContent className="sm:max-w-2xl">
+              <DialogHeader>
+                <DialogTitle>{activeName}</DialogTitle>
+                <DialogDescription>
+                  {formatIdentityType(active.identityType)} · {hero.name}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="grid gap-4 sm:grid-cols-[1fr_1.4fr]">
+                {active.imageUrl ? (
+                  <OrientedImage
+                    alt={activeName}
+                    className="w-full rounded-lg"
+                    src={active.imageUrl}
+                  />
+                ) : (
+                  <div className="grid aspect-[5/7] w-full place-items-center rounded-lg bg-muted text-sm text-muted-foreground">
+                    {activeName}
+                  </div>
+                )}
+                <div className="space-y-3">
+                  {stats.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {stats.map(({ label, value }) => (
+                        <StatPill key={label} label={label} value={value} />
+                      ))}
+                    </div>
+                  ) : null}
+                  {traits.length > 0 ? (
+                    <div className="italic text-sm text-muted-foreground">{traits.join(' · ')}</div>
+                  ) : null}
+                  {formattedText ? (
+                    <div
+                      className="text-sm leading-relaxed text-foreground"
+                      dangerouslySetInnerHTML={{ __html: formattedText }}
+                    />
+                  ) : null}
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
+        </>
+      )}
     </section>
   );
 }

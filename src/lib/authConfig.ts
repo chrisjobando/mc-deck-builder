@@ -13,6 +13,7 @@ declare module '@auth/core/jwt' {
 
 export const authConfig = {
   basePath: '/api/auth',
+  pages: { signIn: '/account/signin', signOut: '/account/signout', error: '/account/error' },
   secret: import.meta.env.AUTH_SECRET,
   trustHost:
     import.meta.env.AUTH_TRUST_HOST === undefined

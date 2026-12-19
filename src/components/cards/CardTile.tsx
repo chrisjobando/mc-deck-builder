@@ -1,7 +1,7 @@
 'use client';
 
 import { Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 
 import AspectChip from '@/components/cards/AspectChip';
 import CardImage from '@/components/cards/CardImage';
@@ -41,15 +41,14 @@ type Props = {
   className?: string;
   /** Current number of copies in the deck. If > 0, shown as a count badge. */
   count?: number;
+  countLabel?: 'deck' | 'sideboard';
   /** When true, the Add button is hidden / disabled (illegal, at max, unowned…). */
   disabled?: boolean;
   /** Optional callback when the Add button is clicked. If omitted, no Add button renders. */
   onAdd?: (card: CardTileCard) => void;
-  /**
-   * Show the card's set quantity (copies printed in the product) in the
-   * bottom-right when there's no deck count. Used on browse / hero pages where
-   * there's no deck context.
-   */
+  packs?: readonly string[];
+  showCaption?: boolean;
+  /** Show printed copies when there is no deck count. */
   showSetQuantity?: boolean;
 };
 
@@ -60,98 +59,128 @@ type Props = {
  *  - **Hover/focus** opens a `HoverCard` showing card text, traits, and chips.
  *  - **Click** opens a `Dialog` with a larger image, full info, and an Add button
  *    (when `onAdd` is provided).
- *  - Add button on the tile itself is a separate click target with `stopPropagation`.
+ *  - Add is a separate button, never nested inside the details trigger.
  */
 export default function CardTile({
   card,
   className,
   count,
+  countLabel = 'deck',
   disabled,
   onAdd,
+  packs,
+  showCaption,
   showSetQuantity,
 }: Props) {
+  const canHover = useSyncExternalStore(
+    subscribeHover,
+    () => hoverQuery?.matches ?? false,
+    () => false
+  );
   const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const aspect = displayAspect(card);
   const formattedText = card.text ? formatCardText(card.text) : '';
   const traits = formatTraits(card.traits);
   const canAdd = !!onAdd && !disabled;
   const inDeck = count && count > 0 ? count : 0;
 
+  const detailsButton = (
+    <button
+      aria-label={`${card.name} — open details${inDeck ? `, ${inDeck} in ${countLabel}` : ''}`}
+      className={cn(
+        'group relative block w-full rounded-lg text-left focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-ring',
+        disabled && 'opacity-60',
+        className
+      )}
+      onClick={() => {
+        setPreview(false);
+        setOpen(true);
+      }}
+      ref={trigger}
+      type="button"
+    >
+      <CardImage card={card} className="w-full" compact selected={inDeck > 0} />
+      {!showCaption && (inDeck > 0 || showSetQuantity) && (
+        <span className="mc-count absolute right-2 bottom-2">×{inDeck || card.quantity}</span>
+      )}
+      {showCaption && (
+        <span className="mt-2 flex items-baseline gap-2 text-sm font-semibold">
+          <span className="min-w-0 flex-1 leading-snug break-words group-hover:text-ring">
+            {card.name}
+          </span>
+          {(showSetQuantity || inDeck > 0) && (
+            <span
+              className={cn(
+                'mc-count px-1.5',
+                !inDeck && 'border-border bg-card text-muted-foreground'
+              )}
+            >
+              ×{inDeck || card.quantity}
+            </span>
+          )}
+        </span>
+      )}
+    </button>
+  );
+
   return (
     <>
-      <HoverCard openDelay={250}>
-        <HoverCardTrigger asChild>
+      <div className="relative min-w-0">
+        {canHover ? (
+          <HoverCard onOpenChange={setPreview} open={preview && !open} openDelay={250}>
+            <HoverCardTrigger asChild>{detailsButton}</HoverCardTrigger>
+            <HoverCardContent align="start" className="space-y-2" side="right">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <AspectChip aspect={aspect} size="xs" />
+                <TypeChip size="xs" type={card.type} />
+                {card.isUnique ? (
+                  <span className="mc-badge" data-size="xs">
+                    Unique
+                  </span>
+                ) : null}
+                {inDeck > 0 ? (
+                  <span className="mc-count">
+                    ×{inDeck} in {countLabel}
+                  </span>
+                ) : null}
+              </div>
+              <div className="text-sm font-semibold">{card.name}</div>
+              {traits.length > 0 ? (
+                <div className="text-sm text-muted-foreground italic">{traits.join(' · ')}</div>
+              ) : null}
+              {formattedText ? (
+                <div
+                  className="text-sm leading-relaxed text-foreground"
+                  dangerouslySetInnerHTML={{ __html: formattedText }}
+                />
+              ) : null}
+            </HoverCardContent>
+          </HoverCard>
+        ) : (
+          detailsButton
+        )}
+        {canAdd && (
           <button
-            aria-label={`${card.name} — open details`}
-            className={cn(
-              'group relative block w-full overflow-hidden rounded-lg text-left ring-offset-background transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-              disabled ? 'opacity-60' : 'hover:scale-[1.02]',
-              className
-            )}
-            onClick={() => setOpen(true)}
+            aria-label={`Add ${card.name} to deck`}
+            className="ob-button mc-icon absolute top-1.5 right-1.5"
+            onClick={() => onAdd(card)}
             type="button"
           >
-            <CardImage card={card} compact />
-            {/* No cost badge over real art — the card image already shows the
-                cost. CardTextOnly renders its own cost circle when imageUrl
-                is null (no art to read it from). */}
-            {/* Bottom-right: deck count (primary) takes priority; otherwise the
-                card's set quantity (neutral) when requested. */}
-            {inDeck > 0 ? (
-              <span className="absolute bottom-1.5 right-1.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-1.5 font-mono text-xs font-bold text-primary-foreground shadow-sm">
-                ×{inDeck}
-              </span>
-            ) : showSetQuantity && card.quantity != null ? (
-              <span className="absolute bottom-1.5 right-1.5 flex h-6 min-w-6 items-center justify-center rounded-full border border-border bg-background/90 px-1.5 font-mono text-xs font-semibold text-foreground shadow-sm backdrop-blur">
-                ×{card.quantity}
-              </span>
-            ) : null}
-            {/* Add affordance, top-right on hover */}
-            {canAdd ? (
-              <span
-                aria-hidden
-                className="absolute right-1.5 top-1.5 inline-flex size-7 items-center justify-center rounded-full bg-primary text-primary-foreground opacity-0 shadow-sm transition group-hover:opacity-100"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onAdd?.(card);
-                }}
-                role="button"
-              >
-                <Plus className="size-4" />
-              </span>
-            ) : null}
+            <Plus className="size-4" />
           </button>
-        </HoverCardTrigger>
-        <HoverCardContent align="start" className="space-y-2" side="right">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <AspectChip aspect={aspect} size="xs" />
-            <TypeChip size="xs" type={card.type} />
-            {card.isUnique ? (
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Unique
-              </span>
-            ) : null}
-            {inDeck > 0 ? (
-              <span className="ml-auto rounded-full bg-primary px-2 py-0.5 font-mono text-[11px] font-bold text-primary-foreground">
-                ×{inDeck} in deck
-              </span>
-            ) : null}
-          </div>
-          <div className="text-sm font-semibold">{card.name}</div>
-          {traits.length > 0 ? (
-            <div className="italic text-[11px] text-muted-foreground">{traits.join(' · ')}</div>
-          ) : null}
-          {formattedText ? (
-            <div
-              className="text-[12px] leading-relaxed text-foreground"
-              dangerouslySetInnerHTML={{ __html: formattedText }}
-            />
-          ) : null}
-        </HoverCardContent>
-      </HoverCard>
+        )}
+      </div>
 
       <Dialog onOpenChange={setOpen} open={open}>
-        <DialogContent className="sm:max-w-2xl">
+        <DialogContent
+          className="sm:max-w-2xl"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            trigger.current?.focus({ preventScroll: true });
+          }}
+        >
           <DialogHeader>
             <DialogTitle>{card.name}</DialogTitle>
             <DialogDescription asChild>
@@ -162,13 +191,13 @@ export default function CardTile({
                   <span className="font-mono text-xs text-muted-foreground">Cost {card.cost}</span>
                 ) : null}
                 {card.isUnique ? (
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <span className="mc-badge" data-size="xs">
                     Unique
                   </span>
                 ) : null}
                 {inDeck > 0 ? (
-                  <span className="rounded-full bg-primary px-2 py-0.5 font-mono text-[11px] font-bold text-primary-foreground">
-                    ×{inDeck} in deck
+                  <span className="mc-count">
+                    ×{inDeck} in {countLabel}
                   </span>
                 ) : null}
               </div>
@@ -188,6 +217,23 @@ export default function CardTile({
               ) : null}
             </div>
           </div>
+          {packs && packs.length > 0 && (
+            <section aria-label="Available in" className="min-w-0 space-y-3 border-t pt-4">
+              <h3 className="flex items-center gap-2 text-base font-semibold">
+                Available in
+                <span className="mc-count">
+                  {packs.length} {packs.length === 1 ? 'pack' : 'packs'}
+                </span>
+              </h3>
+              <ol className="flex flex-wrap gap-2">
+                {packs.map((pack) => (
+                  <li className="mc-badge" key={pack}>
+                    {pack}
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
           {onAdd ? (
             <DialogFooter>
               <Button
@@ -209,3 +255,11 @@ export default function CardTile({
 }
 
 export type { CardTileCard };
+
+const hoverQuery =
+  typeof window === 'undefined' ? null : window.matchMedia('(hover: hover) and (pointer: fine)');
+
+function subscribeHover(notify: () => void) {
+  hoverQuery?.addEventListener('change', notify);
+  return () => hoverQuery?.removeEventListener('change', notify);
+}

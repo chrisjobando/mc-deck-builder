@@ -1,98 +1,68 @@
 ---
-import { Library, Sparkles, Swords, Users } from 'lucide-react';
+import { ArrowRight, Layers, Library } from 'lucide-react';
 
+import HeroCardTile from '@/components/heroes/HeroCardTile';
 import PageShell from '@/layouts/PageShell.astro';
 import { getUser } from '@/lib/auth';
+import { loadHeroList } from '@/lib/builder-data';
+import { signInWithReturn } from '@/lib/clientFetch';
 import { prisma } from '@/lib/db';
+import { ALWAYS_OWNED_CODES } from '@/lib/packs';
 
-const user = await getUser(Astro);
-
-const [heroCount, cardCount, publicDeckCount] = await Promise.all([
-  prisma.heroCard.count(),
+const [user, heroes, cardCount, publicDeckCount] = await Promise.all([
+  getUser(Astro),
+  loadHeroList(),
   prisma.deckCard.count({ where: { heroId: null } }),
   prisma.deck.count({ where: { isPublic: true } }),
 ]);
-
-const stats = [
-  { Icon: Users, href: '/heroes', label: 'Heroes', value: heroCount },
-  { Icon: Library, href: '/browse', label: 'Player cards', value: cardCount },
-  { Icon: Swords, href: '/decks', label: 'Public decks', value: publicDeckCount },
-];
+const core = heroes.filter(hero => hero.packCode && ALWAYS_OWNED_CODES.has(hero.packCode));
+const featured = core.filter(hero => hero.imageUrl).slice(0, 3);
 ---
 
 <PageShell title="MC Deckbuilder — build decks for Marvel Champions">
-  <section class="mx-auto max-w-3xl space-y-6 py-12 text-center sm:py-16">
-    <p class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-      Marvel Champions: The Card Game
-    </p>
-    <h1 class="text-4xl font-semibold tracking-tight text-foreground sm:text-5xl">
-      Build, tune, and share decks
-    </h1>
-    <p class="mx-auto max-w-xl text-base text-muted-foreground">
-      Browse every hero and player card, build decks with live legality checks, and draft
-      together in real-time multiplayer sessions.
-    </p>
-
-    <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
-      {
-        user ? (
-          <>
-            <a
-              class="inline-flex items-center gap-2 rounded-md bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-              href="/build"
-            >
-              <Sparkles className="size-4" />
-              Build a deck
-            </a>
-            <a
-              class="inline-flex items-center gap-2 rounded-md border border-border bg-background px-5 py-2.5 text-sm font-medium transition-colors hover:bg-muted"
-              href="/my-decks"
-            >
-              My decks
-            </a>
-            <a
-              class="inline-flex items-center gap-2 rounded-md border border-border bg-background px-5 py-2.5 text-sm font-medium transition-colors hover:bg-muted"
-              href="/sessions/new"
-            >
-              <Users className="size-4" />
-              Start a session
-            </a>
-          </>
-        ) : (
-          <>
-            <a
-              class="inline-flex items-center gap-2 rounded-md bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-              href="/browse"
-            >
-              <Library className="size-4" />
-              Browse cards
-            </a>
-            <a
-              class="inline-flex items-center gap-2 rounded-md border border-border bg-background px-5 py-2.5 text-sm font-medium transition-colors hover:bg-muted"
-              href="/api/auth/signin?callbackUrl=/build"
-            >
-              Sign in to build
-            </a>
-          </>
-        )
-      }
-    </div>
-  </section>
-
-  <section class="mx-auto grid max-w-3xl gap-4 sm:grid-cols-3">
-    {
-      stats.map(({ Icon, href, label, value }) => (
-        <a
-          class="group flex flex-col gap-2 rounded-xl border border-border/60 bg-card/40 p-5 transition-colors hover:border-border hover:bg-card"
-          href={href}
-        >
-          <Icon className="size-5 text-muted-foreground transition-colors group-hover:text-foreground" />
-          <div class="text-2xl font-semibold tabular-nums text-foreground">
-            {value.toLocaleString()}
-          </div>
-          <div class="text-sm text-muted-foreground">{label}</div>
+  <section class:list={['ob-surface mc-panel my-3 grid items-center gap-6 p-6 sm:p-10 lg:p-12', featured.length === 3 && 'md:grid-cols-[1.25fr_1fr]']}>
+    <div class="space-y-5">
+      <p class="text-sm font-semibold text-ring">Marvel Champions: The Card Game</p>
+      <h1 class="max-w-[15ch] text-balance text-4xl font-bold leading-[1.04] tracking-tight sm:text-5xl lg:text-6xl">
+        Build a deck around your hero
+      </h1>
+      <p class="max-w-md text-muted-foreground sm:text-lg">
+        Start with your hero’s signature cards or a starter deck. Pick your aspects and see which cards from your collection fit.
+      </p>
+      <div class="ob-cluster pt-1">
+        <a class="ob-button" href={user ? '/build' : signInWithReturn('/build')}>
+          <Layers className="size-4" /><span>{user ? 'Build a deck' : 'Sign in to build'}</span>
         </a>
-      ))
-    }
+        <a class="ob-button" data-variant="secondary" href="/browse">
+          <Library className="size-4" /><span>Browse cards</span>
+        </a>
+      </div>
+      <p class="text-sm text-muted-foreground tabular-nums">
+        {heroes.length} heroes · {cardCount.toLocaleString('en-US')} player cards · {publicDeckCount.toLocaleString('en-US')} public decks
+      </p>
+    </div>
+    {featured.length === 3 && <div aria-hidden="true" class="relative mx-auto hidden aspect-[1.4] w-full max-w-[27rem] md:block">
+      {featured.map((hero, i) => (
+        <img
+          alt=""
+          class:list={[
+            'absolute left-1/2 top-1/2 w-[46%] rounded-[6%] shadow-lg ring-1 ring-input',
+            i === 0 && '-translate-x-[100%] -translate-y-[39%] -rotate-12',
+            i === 1 && '-translate-x-1/2 -translate-y-[54%] z-10',
+            i === 2 && 'translate-x-0 -translate-y-[39%] rotate-12',
+          ]}
+          src={hero.imageUrl ?? undefined}
+        />
+      ))}
+    </div>}
   </section>
+  {core.length > 0 ? <section class="mt-10 space-y-4">
+    <header class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="text-2xl font-semibold tracking-tight">Core Set heroes</h2>
+      <a class="mc-action" href="/heroes">All {heroes.length} heroes <ArrowRight className="size-4" /></a>
+    </header>
+    <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+      {core.map(hero => <HeroCardTile hero={hero} />)}
+    </div>
+  </section> : <p class="ob-notice mt-6 bg-card" role="status">Core Set heroes are not available yet.</p>}
 </PageShell>

@@ -1,35 +1,15 @@
 ---
 import HeroGrid from '@/components/heroes/HeroGrid';
 import PageShell from '@/layouts/PageShell.astro';
-import { prisma } from '@/lib/db';
-import { heroSlug } from '@/lib/utils';
+import { loadHeroList } from '@/lib/builder-data';
 
-import type { HeroListItem } from '@/components/heroes/HeroCardTile';
-
-const heroes = await prisma.heroCard.findMany({
-  orderBy: { name: 'asc' },
-  include: { identities: true },
-});
-
-const heroList: HeroListItem[] = heroes
-  .filter((h) => h.identities.length > 0)
-  .map((h) => {
-    const heroForm = h.identities.find((i) => i.identityType === 'hero') ?? h.identities[0];
-    return {
-      id: h.id,
-      imageUrl: heroForm?.imageUrl ?? null,
-      isMultiAspect: h.isMultiAspect,
-      name: h.name,
-      packName: h.packName,
-      slug: heroSlug(h.name, h.id),
-    };
-  });
+const heroList = await loadHeroList();
 ---
 
 <PageShell title="Heroes · MC Deckbuilder">
   <div class="space-y-6">
     <header class="space-y-1">
-      <h1 class="text-3xl font-semibold tracking-tight text-foreground">Heroes</h1>
+      <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Heroes</h1>
       <p class="text-sm text-muted-foreground">
         Every playable hero. Pick one to see their identities, signature cards, and start a deck.
       </p>

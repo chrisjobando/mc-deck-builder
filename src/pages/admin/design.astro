@@ -8,13 +8,10 @@ import CardImage from '@/components/cards/CardImage';
 import CardTextOnly from '@/components/cards/CardTextOnly';
 import HeroHeaderStrip from '@/components/cards/HeroHeaderStrip';
 import TypeChip from '@/components/cards/TypeChip';
-import BorderBeamDemo from '@/components/design/BorderBeamDemo.tsx';
 import CardsShowcase from '@/components/design/CardsShowcase';
-import ComponentsShowcase from '@/components/design/ComponentsShowcase.tsx';
+import ComponentsShowcase from '@/components/design/ComponentsShowcase';
 import GlyphGrid from '@/components/design/GlyphGrid.astro';
-import MotionDemo from '@/components/design/MotionDemo.tsx';
 import Section from '@/components/design/Section.astro';
-import ShaderDemo from '@/components/design/ShaderDemo.tsx';
 import Subsection from '@/components/design/Subsection.astro';
 import Swatch from '@/components/design/Swatch.astro';
 import PageShell from '@/layouts/PageShell.astro';
@@ -44,6 +41,7 @@ const aspects = [
   { label: 'Protection', token: '--color-aspect-protection', className: 'bg-aspect-protection' },
   { label: 'Pool',       token: '--color-aspect-pool',       className: 'bg-aspect-pool'       },
   { label: 'Basic',      token: '--color-aspect-basic',      className: 'bg-aspect-basic'      },
+  { label: 'Hero',       token: '--color-aspect-hero',       className: 'bg-aspect-hero'       },
 ];
 
 const radii = [
@@ -55,7 +53,7 @@ const radii = [
   { label: 'full', className: 'rounded-full' },
 ];
 
-const spacing = [1, 2, 3, 4, 6, 8, 10, 12, 16];
+const spacing = [1, 2, 3, 4, 5, 6, 8];
 
 const sampleCardText = formatCardText(
   '[[hero action]] Spend 1 [energy] [mental] or [physical] resource → draw a card. If you control a [unique] ally, draw 2 instead.\n[[response]] After this character defeats an enemy, ready them.'
@@ -66,7 +64,7 @@ const navItems = [
   { id: 'components',    label: 'Components'    },
   { id: 'marvel',        label: 'Marvel-specific' },
   { id: 'cards',         label: 'Cards & data viz' },
-  { id: 'motion',        label: 'Motion & effects' },
+  { id: 'motion',        label: 'Interaction states' },
 ];
 
 // Sample cards for the Cards showcase. Loose-typed (avoids importing the full
@@ -116,7 +114,7 @@ const sampleCards = [
     traits: 'S.H.I.E.L.D. Leader.', type: 'ally',
   },
   {
-    aspect: 'Basic', cost: 1, deckLimit: 3, id: 's6', quantity: 2,
+    aspect: 'Basic', cost: null, deckLimit: 1, id: 's6', quantity: 2,
     imageUrl: 'https://hallofheroeslcg.com/wp-content/uploads/2026/03/58006.jpg',
     isUnique: false,
     name: 'Energy',
@@ -175,14 +173,14 @@ const sampleIdentities = [
 ---
 
 <PageShell title="Design system · MC Deckbuilder">
-  <div class="mx-auto grid w-full max-w-7xl gap-10 px-6 py-10 lg:grid-cols-[14rem_1fr]">
+  <div class="grid gap-8 lg:grid-cols-[13rem_minmax(0,1fr)]">
     {/* Sidebar */}
-    <aside class="hidden lg:sticky lg:top-10 lg:block lg:self-start">
+    <aside class="hidden lg:sticky lg:top-24 lg:block lg:self-start">
       <div class="space-y-1">
         <div class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           MC Deckbuilder
         </div>
-        <h1 class="text-xl font-semibold tracking-tight text-foreground">Design system</h1>
+        <h1 class="text-xl font-semibold tracking-tight text-foreground">Obando UI</h1>
         <p class="text-xs text-muted-foreground">Tokens, components, and effects.</p>
       </div>
       <nav class="mt-6 space-y-1">
@@ -199,23 +197,23 @@ const sampleIdentities = [
     </aside>
 
     {/* Main */}
-    <main class="min-w-0">
+    <div class="min-w-0">
       <header class="mb-8 space-y-3 lg:hidden">
         <div class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           MC Deckbuilder
         </div>
-        <h1 class="text-3xl font-semibold tracking-tight text-foreground">Design system</h1>
+        <h1 class="text-3xl font-semibold tracking-tight text-foreground">Obando UI</h1>
         <p class="max-w-xl text-sm text-muted-foreground">
-          Tokens, components, and effects. Dark mode by default.
+          Tokens, components, and effects.
         </p>
       </header>
 
       <Section
-        description="Color tokens, typography, radii, and spacing. Marvel-specific brand tokens are defined alongside shadcn's neutral base."
+        description="Obando UI provides the theme and typography. Aspect colors and card glyphs belong to Marvel Champions."
         id="foundations"
         title="Foundations"
       >
-        <Subsection description="shadcn radix-nova / neutral base, dark theme." title="Theme palette">
+        <Subsection description="Obando UI colors mapped to app roles." title="Theme palette">
           <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-5">
             {themeTokens.map(t => (
               <Swatch className={t.className} label={t.label} token={t.token} />
@@ -231,12 +229,12 @@ const sampleIdentities = [
           </div>
         </Subsection>
 
-        <Subsection description="Geist Variable across the app." title="Typography">
-          <div class="space-y-3 rounded-xl border border-border/60 bg-card/40 p-6">
-            <div class="text-5xl font-semibold tracking-tight">Display · 5xl semibold</div>
-            <div class="text-3xl font-semibold tracking-tight">Heading 1 · 3xl</div>
-            <div class="text-2xl font-semibold tracking-tight">Heading 2 · 2xl</div>
-            <div class="text-xl font-medium">Heading 3 · xl</div>
+        <Subsection description="Outfit headings and IBM Plex Sans body text." title="Typography">
+          <div class="ob-surface ob-stack">
+            <div class="font-heading text-5xl font-semibold tracking-tight">Display · 5xl semibold</div>
+            <div class="font-heading text-3xl font-semibold tracking-tight">Heading 1 · 3xl</div>
+            <div class="font-heading text-2xl font-semibold tracking-tight">Heading 2 · 2xl</div>
+            <div class="font-heading text-xl font-medium">Heading 3 · xl</div>
             <div class="text-lg">Lead · lg</div>
             <div class="text-base">Body · base. The quick brown fox jumps over the lazy Hulk.</div>
             <div class="text-sm text-muted-foreground">Small · sm muted-foreground</div>
@@ -268,7 +266,7 @@ const sampleIdentities = [
               <div class="space-y-2 text-center">
                 <div
                   class="bg-primary"
-                  style={`height: ${s * 4}px; width: ${s * 4}px;`}
+                  style={`width: var(--ob-space-${s}); height: var(--ob-space-${s});`}
                 ></div>
                 <code class="block font-mono text-[11px] text-muted-foreground">{s} · {s * 4}px</code>
               </div>
@@ -278,7 +276,7 @@ const sampleIdentities = [
       </Section>
 
       <Section
-        description="shadcn primitives in the radix-nova style. Interactive demos run as React islands."
+        description="Native Obando UI controls and React overlays. Use Tab to move focus and Escape to dismiss an overlay."
         id="components"
         title="Components"
       >
@@ -297,20 +295,13 @@ const sampleIdentities = [
         <Subsection description="Badges painted with the aspect tokens." title="Aspect chips">
           <div class="flex flex-wrap gap-2">
             {aspects.map(a => (
-              <span
-                class:list={[
-                  'inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold tracking-wide text-white shadow-sm',
-                  a.className,
-                ]}
-              >
-                {a.label}
-              </span>
+              <AspectChip aspect={a.label} />
             ))}
           </div>
         </Subsection>
 
         <Subsection description="Routed through formatCardText() from src/lib/cardFormatting.ts." title="Formatted card text">
-          <div class="rounded-xl border border-border/60 bg-card/40 p-6">
+          <div class="ob-surface">
             <div class="text-base leading-relaxed text-foreground" set:html={sampleCardText} />
           </div>
         </Subsection>
@@ -381,7 +372,7 @@ const sampleIdentities = [
           />
         </Subsection>
 
-        <Subsection description="ErrorAlert wraps shadcn Alert destructive with consistent slots. Use sonner toast.error() for ephemeral failures." title="ErrorAlert">
+        <Subsection description="Inline errors use the Obando UI error notice and an alert role." title="ErrorAlert">
           <ErrorAlert
             description="Your invite code did not match any active session. Double-check the 6-character code and try again."
             title="Session not found"
@@ -390,37 +381,18 @@ const sampleIdentities = [
       </Section>
 
       <Section
-        description="Animation libraries shipped with the app: motion/react, tw-animate-css, border-beam, and @paper-design/shaders-react."
+        description="Hover to see the offset shadow. Press to see the inset state. Turn on reduced motion to remove transitions and background movement."
         id="motion"
-        title="Motion & effects"
+        title="Interaction states"
       >
-        <Subsection title="motion/react">
-          <MotionDemo client:load />
-        </Subsection>
-
-        <Subsection description="Class-driven keyframe utilities — no JS needed." title="tw-animate-css">
-          <div class="flex flex-wrap items-center gap-6">
-            <div class="grid h-24 w-24 place-items-center rounded-xl bg-primary text-sm font-medium text-primary-foreground animate-in fade-in zoom-in-95 duration-700">
-              fade-in
-            </div>
-            <div class="grid h-24 w-24 place-items-center rounded-xl bg-secondary text-sm font-medium text-secondary-foreground animate-in slide-in-from-bottom-4 duration-700">
-              slide-up
-            </div>
-            <div class="grid h-24 w-24 place-items-center rounded-xl border border-border/60 bg-card text-sm font-medium animate-pulse">
-              pulse
-            </div>
-          </div>
-        </Subsection>
-
-        <Subsection title="border-beam">
-          <BorderBeamDemo client:load />
-        </Subsection>
-
-        <Subsection description="GPU shader background sample (MeshGradient)." title="@paper-design/shaders-react">
-          <ShaderDemo client:load />
-        </Subsection>
+        <div class="ob-surface ob-cluster">
+          <a class="ob-button" href="/build"><span>Build a deck</span></a>
+          <a class="ob-button" data-variant="secondary" href="/browse"><span>Browse cards</span></a>
+          <button class="ob-button" disabled type="button">Saving…</button>
+          <a class="mc-action" href="https://chrisjobando.github.io/obando-ui/">Obando UI reference</a>
+        </div>
       </Section>
-    </main>
+    </div>
   </div>
 </PageShell>
 
@@ -464,19 +436,5 @@ const sampleIdentities = [
   const initial = location.hash.replace(/^#/, '') || sections[0]?.id;
   if (initial) setActive(initial);
 
-  // JS-based smooth scroll fallback: works even if `scroll-behavior: smooth`
-  // on <html> is overridden in the cascade by something we don't see.
-  for (const link of links) {
-    link.addEventListener('click', (e) => {
-      const href = link.getAttribute('href') ?? '';
-      const id = href.replace(/^#/, '');
-      const target = document.getElementById(id);
-      if (!target) return;
-      e.preventDefault();
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      // Keep URL hash in sync without triggering an instant jump.
-      history.replaceState(null, '', `#${id}`);
-      setActive(id);
-    });
-  }
+  window.addEventListener('hashchange', () => setActive(location.hash.slice(1)));
 </script>

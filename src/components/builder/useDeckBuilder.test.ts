@@ -1,0 +1,80 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { editDeck, sameDeck, saveDeck } from '@/components/builder/useDeckBuilder';
+
+import type { Draft } from '@/components/builder/useDeckBuilder';
+
+const draft: Draft = {
+  name: 'Test deck',
+  aspects: ['Justice'],
+  cards: [{ cardId: 'a', quantity: 1 }],
+  sideboard: [],
+};
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('builder edits', () => {
+  it('keeps the main deck independent from the sideboard and enforces both caps', () => {
+    const add = { type: 'quantity', target: 'sideboard', cardId: 'a', delta: 1, max: 1 } as const;
+    const next = editDeck(draft, add);
+    expect(next.cards).toEqual(draft.cards);
+    expect(next.sideboard).toEqual([{ cardId: 'a', quantity: 1 }]);
+    expect(editDeck(next, add)).toEqual(next);
+    const full = {
+      ...draft,
+      sideboard: Array.from({ length: 5 }, (_, i) => ({ cardId: `slot${i}`, quantity: 3 })),
+    };
+    expect(editDeck(full, add)).toEqual(full);
+    expect(sameDeck(editDeck(next, { ...add, delta: -1 }), draft)).toBe(true);
+  });
+
+  it('switches a single aspect without discarding cards and limits multiple picks', () => {
+    const select = { type: 'aspect', aspect: 'Leadership', limit: 1 } as const;
+    expect(editDeck(draft, select)).toEqual({ ...draft, aspects: ['Leadership'] });
+    const dual = editDeck(draft, { ...select, limit: 2 });
+    expect(editDeck(dual, { ...select, aspect: 'Protection', limit: 2 })).toEqual(dual);
+    expect(sameDeck(dual, { ...dual, aspects: ['Leadership', 'Justice'] })).toBe(true);
+  });
+
+  it('applies a starter only to an empty deck, retaining the name and sideboard', () => {
+    const empty = { ...draft, cards: [], sideboard: draft.cards };
+    const precon = { aspects: draft.aspects, cards: [{ cardId: 'b', quantity: 2 }] };
+    expect(editDeck(empty, { type: 'precon', precon })).toEqual({ ...empty, ...precon });
+    expect(editDeck(draft, { type: 'precon', precon })).toEqual(draft);
+  });
+});
+
+describe('builder saves', () => {
+  const body = { ...draft, heroCardId: '01001a' };
+
+  it('creates once and updates the saved ID, including the sideboard', async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ deckId: 'saved' }, { status: 201 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', request);
+    const id = await saveDeck(body);
+    expect(id).toBe('saved');
+    const updated = { ...body, sideboard: draft.cards };
+    expect(await saveDeck(updated, id)).toBe(id);
+    expect(request).toHaveBeenLastCalledWith(
+      '/api/decks/saved',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify(updated),
+      })
+    );
+  });
+
+  it('does not treat a sign-in page, redirect or missing ID as a save', async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302 }))
+      .mockResolvedValueOnce(new Response('<html>Sign in</html>'))
+      .mockResolvedValueOnce(Response.json({}, { status: 201 }));
+    vi.stubGlobal('fetch', request);
+    await expect(saveDeck(body)).rejects.toMatchObject({ status: 401 });
+    await expect(saveDeck(body, 'saved')).rejects.toThrow(/not confirm/);
+    await expect(saveDeck(body)).rejects.toThrow(/not confirm/);
+  });
+});

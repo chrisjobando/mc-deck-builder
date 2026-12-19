@@ -8,29 +8,16 @@ type Props = {
   title: string;
 };
 
-/**
- * Standard empty-state block for "no results", "no decks yet", etc.
- * Render inside a parent that has its own padding; this component is
- * unpadded so it can be slotted anywhere.
- */
 export default function EmptyState({ action, body, className, icon: Icon, title }: Props) {
   return (
-    <div
-      className={cn(
-        'flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border/60 bg-card/40 p-10 text-center',
-        className
-      )}
-    >
+    <div className={cn('ob-notice ob-cluster bg-card', className)} data-kind="empty">
       {Icon ? <Icon className="size-8 text-muted-foreground" /> : null}
-      <div className="space-y-1">
+      <div className="min-w-0 flex-1 basis-56 space-y-1" role="status">
         <h3 className="text-base font-semibold text-foreground">{title}</h3>
         {body ? <p className="max-w-md text-sm text-muted-foreground">{body}</p> : null}
       </div>
       {action ? (
-        <a
-          className="mt-2 inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          href={action.href}
-        >
+        <a className="ob-button" href={action.href}>
           {action.label}
         </a>
       ) : null}

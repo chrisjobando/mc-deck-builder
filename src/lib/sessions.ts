@@ -1,6 +1,7 @@
-import { getUserOwnedPacks } from './auth';
-import { prisma } from './db';
-import { ALWAYS_OWNED_CODES } from './packs';
+import { getUserOwnedPacks } from '@/lib/auth';
+import { prisma } from '@/lib/db';
+import { displayHeroName, primaryHeroImage } from '@/lib/heroForms';
+import { ALWAYS_OWNED_CODES } from '@/lib/packs';
 
 export { STATUS_LABEL } from './sessionConstants';
 
@@ -65,8 +66,8 @@ export function formatSessionForClient(
       userName: p.user.name,
       userImage: p.user.image,
       heroCardId: p.heroCardId,
-      heroName: p.heroCard?.name ?? null,
-      heroImageUrl: p.heroCard?.identities.find((i) => i.identityType === 'hero')?.imageUrl ?? null,
+      heroName: p.heroCard ? displayHeroName(p.heroCard) : null,
+      heroImageUrl: primaryHeroImage(p.heroCard?.identities ?? []),
       deckId: p.deckId,
       deckName: p.deck?.name ?? null,
       aspects: p.aspects,
@@ -86,8 +87,8 @@ export function formatTeammates(session: SessionWithParticipants, userId: string
       userId: p.userId,
       userName: p.user.name,
       userImage: p.user.image,
-      heroName: p.heroCard?.name ?? null,
-      heroImageUrl: p.heroCard?.identities.find((i) => i.identityType === 'hero')?.imageUrl ?? null,
+      heroName: p.heroCard ? displayHeroName(p.heroCard) : null,
+      heroImageUrl: primaryHeroImage(p.heroCard?.identities ?? []),
       aspects: p.aspects,
       deckName: p.deck?.name ?? null,
     }));

@@ -1,5 +1,6 @@
 import { DeckInputError, isRecord, prepareDeck } from '@/lib/deckInput';
 import { getMaxAspects, isAspect, isCardLegalForDeck, SELECTABLE_ASPECTS } from '@/lib/deckRules';
+import { displayHeroName } from '@/lib/heroForms';
 
 import type { DeckCatalog } from '@/lib/deckInput';
 import type { DeckJson } from '@/lib/types';
@@ -136,7 +137,7 @@ export function resolveImport(
   }
   return prepareDeck(
     {
-      name: options.name ?? list.name ?? `${hero.name} deck`,
+      name: options.name ?? list.name ?? `${displayHeroName(hero)} deck`,
       heroCardId,
       aspects,
       cards,

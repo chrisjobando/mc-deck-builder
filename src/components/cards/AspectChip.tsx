@@ -1,5 +1,7 @@
 import { cn } from '@/lib/utils';
 
+import type { CSSProperties } from 'react';
+
 import type { Aspect } from '@/lib/db';
 
 type Props = {
@@ -11,23 +13,19 @@ type Props = {
 };
 
 /**
- * Colored pill for a Marvel Champions aspect. Pulls its background color from
+ * Outlined badge for a Marvel Champions aspect. Pulls its accent from
  * the `--color-aspect-{name}` CSS variable in `global.css` (single source of
  * truth — no JS color map). For unknown aspects, falls back to Basic.
  */
 export default function AspectChip({ aspect, className, size = 'sm' }: Props) {
-  const name = (aspect ?? 'Basic') as string;
+  const name = aspect ?? 'Basic';
   const slug = name.toLowerCase();
+  const style: CSSProperties & { '--mc-aspect': string } = {
+    '--mc-aspect': `var(--color-aspect-${slug}, var(--color-aspect-basic))`,
+  };
 
   return (
-    <span
-      className={cn(
-        'inline-flex items-center rounded-full font-semibold tracking-wide text-white shadow-sm',
-        size === 'xs' ? 'px-2 py-0.5 text-[10px]' : 'px-3 py-1 text-xs',
-        className
-      )}
-      style={{ backgroundColor: `var(--color-aspect-${slug}, var(--color-aspect-basic))` }}
-    >
+    <span className={cn('mc-badge', className)} data-aspect={slug} data-size={size} style={style}>
       {name}
     </span>
   );

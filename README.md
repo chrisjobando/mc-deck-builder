@@ -6,6 +6,7 @@ A deck builder for the Marvel Champions LCG. Browse heroes and player cards and 
 
 - **Astro 7** (SSR, Vercel adapter) + **React 19**
 - **Tailwind CSS v4**
+- **[Obando UI](https://github.com/chrisjobando/obando-ui)** — shared CSS, local fonts and themes; Astro and React own the interactions
 - **Prisma** + **Supabase** (PostgreSQL)
 - **Auth.js (`@auth/core`)** — Google & Discord OAuth
 
@@ -50,7 +51,15 @@ The sync retries failed connections, timeouts, and HTTP 408, 429, and 5xx respon
 
 ## Deck data
 
+Sign in at `/build` to choose a hero, or use `/build?hero=01001a` to start with Spider-Man. Choose the required aspects or load a starter when available. Selecting a card opens its details; use the separate plus and minus buttons to change quantities. The deck panel stays alongside the pool on desktop and opens from **View deck** on mobile.
+
+**Save** creates a private deck and replaces the address with `/build?deck=<id>`. Bookmark that address to edit it again. Only the owner can open the editor. **Save & view** opens a read-only summary. Leaving with unsaved edits prompts for confirmation.
+
+Open **Your deck** (on phones, tap **View deck**) to inspect the signature kit and extra sets, including Doctor Strange’s Invocation Deck, Storm’s Weather Deck and both of Hercules’s decks. Extra sets are read-only, separate from the sideboard and excluded from deck size and statistics. The picker and identity preview start on the first hero form; alternate forms remain available under **View identity**.
+
 Sync cards before starter decks. For databases synced before the Spider-Woman fix, preview `pnpm db:sync --pack trors --only deck --dry-run`, then run it without `--dry-run` after confirming the target. This links her four aspect-colored events to her signature kit. To add a starter, map its hero code to a published MarvelCDB decklist ID in `scripts/sync-precons.ts`. The preview checks the hero, signature quantities and deck rules. Invalid lists are reported and skipped without replacing saved starters.
+
+For an existing catalog missing SP//dr, preview `pnpm db:sync --pack spdr --dry-run` and apply the approved sync. The pack feed omits Peni Parker, so the script also fetches her individual card and its permanent upgrade. Preview just that hero’s starter with `pnpm db:sync-precons --hero 31001a --dry-run` before running the same command without `--dry-run`.
 
 - `GET /api/precons/{heroId}` returns the starter's aspects, chosen cards and source decklist ID, or 404 if there is no curated list.
 - `POST /api/decks/import` accepts JSON with `input` (a MarvelCDB decklist ID, `/decklist/view/` or `/deck/view/` URL, or one card per line). For text, provide `heroCardId` and `aspects`, e.g. `{"input":"2x Clear the Area","heroCardId":"01001a","aspects":["Justice"]}`. The response contains `deckId` for a new private deck. Unknown or ambiguous names must be resolved before a deck is created.
@@ -58,6 +67,19 @@ Sync cards before starter decks. For databases synced before the Spider-Woman fi
 
 ## Development tools
 
+`src/styles/global.css` imports the versioned Obando UI archive from `vendor/` through pnpm and maps its color roles to Tailwind. Keep the archive and its bundled MIT and font notices with the app. To upgrade, replace it with the verified [starter archive](https://github.com/chrisjobando/project-starter/tree/main/vendor) and update `package.json` and `pnpm-lock.yaml` together. No Svelte runtime or registry credentials are needed.
+
+Use native controls with the shared classes, e.g. `<button type="button" class="ob-button"><span>Reset</span></button>`. Use `data-variant="secondary"` for secondary actions and `aria-pressed` for toggles. The header’s Light, System or Dark choice applies to portals and account pages. `/admin/design` is the admin-only interactive reference.
+
+| Pattern  | Usage                                                                                                                                                                                                                              |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Forms    | Use labelled `input`, `textarea` and `select` elements with `ob-control`. Wrap a checkbox or `role="switch"` input in `label.ob-choice`. Use `aria-invalid` with a linked error.                                                   |
+| Actions  | Use `ob-button` for links and native buttons, or the React `Button` for triggers. Icon buttons need an accessible name. Use `mc-segments` for related choices and `QuantityControl` for card counts.                               |
+| Overlays | Use the Radix wrappers in `src/components/ui` for dialogs, menus, tooltips and popovers, and the Vaul drawer on mobile. Label each dialog, preserve Escape and focus return, and share filter state across widths as in `/browse`. |
+| Feedback | Use `ob-notice` with `role="status"` for results and `ErrorAlert` for failures. Keep recovery actions accessible outside live regions.                                                                                             |
+
+Auth.js uses `/account/signin`, `/account/signout` and `/account/error` for presentation. Keep links, form actions, provider callbacks and CSRF handling under `/api/auth`.
+
 - [Copilot instructions](.github/copilot-instructions.md) cover project conventions and database workflows. Review and accept [the Copilot app configuration](.github/github-app.yml) to use its manual commands. Nothing runs automatically. The sync preview reads the configured database and calls MarvelCDB.
 - In VS Code, open **Extensions: Show Recommended Extensions** for [the workspace recommendations](.vscode/extensions.json). Astro and Tailwind CSS IntelliSense help with templates and design tokens, Prisma supports schema editing, and ESLint and Prettier power the existing save actions.
-- For UI work, use Playwright to check card filters and hero pages at desktop and mobile widths. Use the shadcn registry with `components.json` to look up primitives before adding components to `src/components/ui`.
+- For UI work, use Playwright to check card filters, overlays and hero pages at desktop and mobile widths, in both themes and with reduced motion.

@@ -26,13 +26,23 @@ test('Astro serves the Auth.js routes without a database connection', async (t) 
     assert.equal(providers[id].callbackUrl, `${base}/callback/${id}`);
   }
 
-  const signIn = await fetch(`${base}/signin?callbackUrl=%2Fheroes`);
+  const loginRedirect = await fetch(`${base}/signin?callbackUrl=%2Fheroes`, { redirect: 'manual' });
+  assert.equal(loginRedirect.status, 302);
+  const loginPage = new URL(loginRedirect.headers.get('location') ?? '', origin);
+  assert.equal(loginPage.pathname, '/account/signin');
+  const signIn = await fetch(loginPage);
   assert.equal(signIn.status, 200);
   const cookies = signIn.headers.getSetCookie();
   assert.ok(cookies.some((value) => value.startsWith('authjs.csrf-token=')));
   const callback = encodeURIComponent(`${origin}/heroes`);
   assert.ok(cookies.some((value) => value.startsWith(`authjs.callback-url=${callback};`)));
-  assert.match(await signIn.text(), /name="callbackUrl" value="\/heroes"/);
+  const html = await signIn.text();
+  assert.match(html, /name="callbackUrl"[^>]*value="\/heroes"/);
+  assert.match(html, /name="csrfToken"[^>]*value="[^"]+"/);
+  for (const id of ['google', 'discord'])
+    assert.ok(html.includes(`action="/api/auth/signin/${id}"`));
+  const external = await fetch(`${origin}/account/signin?callbackUrl=https://example.org/`);
+  assert.match(await external.text(), /name="callbackUrl"[^>]*value="\/"/);
 
   const session = await fetch(`${base}/session`);
   assert.equal(await session.json(), null);
@@ -44,8 +54,16 @@ test('Astro serves the Auth.js routes without a database connection', async (t) 
   assert.equal(protectedRoute.status, 302);
   assert.equal(protectedRoute.headers.get('location'), '/api/auth/signin');
 
+  for (const path of ['/build', '/build?hero=01001a', '/build?deck=example']) {
+    const builder = await fetch(`${origin}${path}`, { redirect: 'manual' });
+    assert.equal(builder.status, 302);
+    const login = new URL(builder.headers.get('location') ?? '', origin);
+    assert.equal(login.pathname, '/api/auth/signin');
+    assert.equal(login.searchParams.get('callbackUrl'), path);
+  }
+
   const signOut = await fetch(`${base}/signout`);
-  const csrfToken = (await signOut.text()).match(/name="csrfToken" value="([^"]+)"/)?.[1];
+  const csrfToken = (await signOut.text()).match(/name="csrfToken"[^>]*value="([^"]+)"/)?.[1];
   assert.ok(csrfToken);
   const cookie = signOut.headers
     .getSetCookie()

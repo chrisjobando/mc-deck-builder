@@ -1,6 +1,6 @@
 import { AlertCircle } from 'lucide-react';
 
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { cn } from '@/lib/utils';
 
 type Props = {
   className?: string;
@@ -10,12 +10,6 @@ type Props = {
   title: string;
 };
 
-/**
- * Thin wrapper around shadcn `Alert` with the destructive variant locked in,
- * a default icon, and consistent title/description slots. Use for inline
- * write-failure or load-failure messages; use `toast.error()` from sonner for
- * ephemeral failures.
- */
 export default function ErrorAlert({
   className,
   description,
@@ -23,10 +17,16 @@ export default function ErrorAlert({
   title,
 }: Props) {
   return (
-    <Alert className={className} variant="destructive">
-      <Icon />
-      <AlertTitle>{title}</AlertTitle>
-      {description ? <AlertDescription>{description}</AlertDescription> : null}
-    </Alert>
+    <div
+      className={cn('ob-notice flex items-start gap-3 bg-card', className)}
+      data-kind="error"
+      role="alert"
+    >
+      <Icon className="mt-0.5 size-5 shrink-0" />
+      <div>
+        <strong>{title}</strong>
+        {description && <div>{description}</div>}
+      </div>
+    </div>
   );
 }

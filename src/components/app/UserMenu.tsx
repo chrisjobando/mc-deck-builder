@@ -1,7 +1,6 @@
-import { Bookmark, Library, LogOut, Shield, Sparkles } from 'lucide-react';
+import { LogOut, Shield } from 'lucide-react';
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,19 +25,11 @@ type Props = {
   user: UserMenuUser | null;
 };
 
-/**
- * Desktop user-menu island. When signed out, renders a Sign-in button that
- * preserves the current path via `signInWithReturn`. When signed in, renders
- * an avatar that opens a dropdown with My decks / Collection / Start session /
- * Admin (if applicable) / Sign out.
- *
- * The mobile equivalent lives in `MobileNav.tsx`.
- */
 export default function UserMenu({ currentPath, user }: Props) {
   if (!user) {
     return (
-      <a href={signInWithReturn(currentPath)}>
-        <Button size="sm">Sign in</Button>
+      <a className="ob-button px-5" href={signInWithReturn(currentPath)}>
+        <span>Sign in</span>
       </a>
     );
   }
@@ -50,7 +41,8 @@ export default function UserMenu({ currentPath, user }: Props) {
       <DropdownMenuTrigger asChild>
         <button
           aria-label="Open user menu"
-          className="flex size-9 items-center justify-center rounded-full ring-offset-background transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="ob-button mc-icon rounded-full"
+          data-variant="secondary"
           type="button"
         >
           <Avatar className="size-8">
@@ -65,39 +57,20 @@ export default function UserMenu({ currentPath, user }: Props) {
           {user.email ? <div className="text-xs text-muted-foreground">{user.email}</div> : null}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          <a href="/my-decks">
-            <Bookmark className="mr-2 size-4" />
-            My decks
-          </a>
-        </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <a href="/collection">
-            <Library className="mr-2 size-4" />
-            Collection
-          </a>
-        </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <a href="/sessions/new">
-            <Sparkles className="mr-2 size-4" />
-            Start a session
-          </a>
-        </DropdownMenuItem>
         {user.isAdmin ? (
           <>
-            <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
-              <a href="/admin">
-                <Shield className="mr-2 size-4" />
+              <a href="/admin/design">
+                <Shield className="size-4" />
                 Admin
               </a>
             </DropdownMenuItem>
+            <DropdownMenuSeparator />
           </>
         ) : null}
-        <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
           <a href="/api/auth/signout">
-            <LogOut className="mr-2 size-4" />
+            <LogOut className="size-4" />
             Sign out
           </a>
         </DropdownMenuItem>

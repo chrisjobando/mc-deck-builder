@@ -23,6 +23,7 @@ const STARTERS = {
   '10001a': 2465,
   '27001a': 38354,
   '27030a': 38353,
+  '31001a': 38355,
   '34001a': 27024,
   '35001a': 27023,
   '40001a': 32974,
@@ -35,13 +36,20 @@ const STARTERS = {
 
 async function syncPrecons() {
   const args = process.argv.slice(2);
-  if (args.some((arg) => arg !== '--dry-run'))
-    throw new Error('Usage: pnpm db:sync-precons [--dry-run]');
+  const filters = args.filter((arg) => arg !== '--dry-run');
+  if (
+    filters.length &&
+    (filters.length !== 2 || filters[0] !== '--hero' || !Object.hasOwn(STARTERS, filters[1]))
+  ) {
+    throw new Error('Usage: pnpm db:sync-precons [--dry-run] [--hero <curated hero ID>]');
+  }
+  const selectedHero = filters[1];
   const dryRun = args.includes('--dry-run');
-  const catalog = await loadDeckCatalog();
+  const catalog = await loadDeckCatalog(selectedHero);
   const rows = [];
   let skipped = 0;
   for (const [heroId, sourceDecklistId] of Object.entries(STARTERS)) {
+    if (selectedHero && heroId !== selectedHero) continue;
     const url = `${MARVELCDB_BASE}/api/public/decklist/${sourceDecklistId}`;
     const payload = await fetchJson<unknown>(url);
     try {
@@ -77,7 +85,7 @@ async function syncPrecons() {
     );
   }
   console.log(
-    `${dryRun ? '[dry-run] Would sync' : 'Synced'} ${rows.length} starter decks; ${skipped} skipped.`
+    `${dryRun ? '[dry-run] Would sync' : 'Synced'} ${rows.length} starter ${rows.length === 1 ? 'deck' : 'decks'}; ${skipped} skipped.`
   );
   if (skipped) process.exitCode = 1;
 }

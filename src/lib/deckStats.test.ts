@@ -1,6 +1,17 @@
 import { expect, it } from 'vitest';
 
+import { costBucket } from '@/lib/cardFormatting';
 import { deckStats } from '@/lib/deckStats';
+
+it('keeps unpriced cards out of the zero-cost filter and groups high costs under 4+', () => {
+  const cards = [
+    { cost: null, type: 'resource' },
+    { cost: null, type: 'event' },
+    { cost: 0, type: 'event' },
+    { cost: 5, type: 'ally' },
+  ];
+  expect(cards.map(costBucket)).toEqual([null, null, 0, 4]);
+});
 
 it('weights costs and resource icons by copies, including zero-cost cards but not costless resources in the mean', () => {
   const card = {

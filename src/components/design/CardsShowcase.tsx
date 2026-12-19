@@ -4,9 +4,11 @@ import { useMemo, useState } from 'react';
 
 import AspectBreakdown from '@/components/cards/AspectBreakdown';
 import CardListItem from '@/components/cards/CardListItem';
-import CardTile, { type CardTileCard } from '@/components/cards/CardTile';
+import CardTile from '@/components/cards/CardTile';
 import CostCurveChart from '@/components/cards/CostCurveChart';
+import { costBucket } from '@/lib/cardFormatting';
 
+import type { CardTileCard } from '@/components/cards/CardTile';
 import type { Aspect } from '@/lib/db';
 
 // Minimal shape sample cards need to satisfy. Real DeckCards have many more
@@ -55,8 +57,8 @@ export default function CardsShowcase({ samples }: Props) {
   for (const [id, n] of Object.entries(deck)) {
     const card = byId.get(id);
     if (!card) continue;
-    const bucket = Math.min(4, card.cost ?? 0);
-    costCounts[bucket] = (costCounts[bucket] ?? 0) + n;
+    const bucket = costBucket(card);
+    if (bucket !== null) costCounts[bucket] += n;
     const aspect = (card.aspect ?? 'Basic') as Aspect;
     aspectCounts[aspect] = (aspectCounts[aspect] ?? 0) + n;
   }
@@ -69,7 +71,7 @@ export default function CardsShowcase({ samples }: Props) {
     );
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
       {/* Pool */}
       <div className="space-y-3">
         <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -93,7 +95,7 @@ export default function CardsShowcase({ samples }: Props) {
       </div>
 
       {/* Deck */}
-      <aside className="space-y-4 rounded-xl border border-border/60 bg-card/40 p-4">
+      <aside className="ob-surface min-w-0 space-y-4 p-4">
         <div>
           <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Deck preview

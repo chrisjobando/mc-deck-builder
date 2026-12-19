@@ -3,6 +3,7 @@ import { Layers } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export type HeroListItem = {
+  aliases: string[];
   id: string;
   imageUrl: string | null;
   isMultiAspect: boolean;
@@ -14,6 +15,7 @@ export type HeroListItem = {
 type Props = {
   className?: string;
   hero: HeroListItem;
+  href?: string;
 };
 
 /**
@@ -21,39 +23,33 @@ type Props = {
  * hero-form card art (or a neutral placeholder) with name + pack underneath
  * and a multi-aspect badge when applicable.
  */
-export default function HeroCardTile({ className, hero }: Props) {
+export default function HeroCardTile({ className, hero, href }: Props) {
   return (
     <a
-      className={cn(
-        'group flex flex-col gap-2 rounded-lg ring-offset-background transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-        className
-      )}
-      href={`/heroes/${hero.slug}`}
+      className={cn('group flex min-w-0 flex-col gap-2 rounded-lg', className)}
+      href={href ?? `/heroes/${hero.slug}`}
     >
-      <div className="relative aspect-[5/7] overflow-hidden rounded-lg border border-border/60 bg-card">
+      <div className="mc-art relative aspect-[5/7] overflow-hidden">
         {hero.imageUrl ? (
-          <img
-            alt={hero.name}
-            className="size-full object-cover transition group-hover:scale-[1.03]"
-            loading="lazy"
-            src={hero.imageUrl}
-          />
+          <img alt="" className="size-full object-contain" loading="lazy" src={hero.imageUrl} />
         ) : (
           <div className="grid size-full place-items-center text-sm text-muted-foreground">
             {hero.name}
           </div>
         )}
         {hero.isMultiAspect ? (
-          <span className="absolute right-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-background/90 px-2 py-0.5 text-[10px] font-semibold text-foreground shadow-sm backdrop-blur">
+          <span className="mc-count absolute right-2 bottom-2">
             <Layers className="size-3" />
             Multi
           </span>
         ) : null}
       </div>
       <div className="min-w-0">
-        <div className="truncate text-sm font-semibold text-foreground">{hero.name}</div>
+        <div className="font-heading text-lg font-semibold leading-tight group-hover:text-ring">
+          {hero.name}
+        </div>
         {hero.packName ? (
-          <div className="truncate text-xs text-muted-foreground">{hero.packName}</div>
+          <div className="text-sm text-muted-foreground">{hero.packName}</div>
         ) : null}
       </div>
     </a>

@@ -1,7 +1,9 @@
 'use client';
 
-import CardTile, { type CardTileCard } from '@/components/cards/CardTile';
+import CardTile from '@/components/cards/CardTile';
 import { cn } from '@/lib/utils';
+
+import type { CardTileCard } from '@/components/cards/CardTile';
 
 type Props = {
   cards: CardTileCard[];
@@ -25,7 +27,7 @@ export default function CardGrid({ cards, className, showSetQuantity }: Props) {
       )}
     >
       {cards.map((card) => (
-        <CardTile card={card} key={card.id} showSetQuantity={showSetQuantity} />
+        <CardTile card={card} key={card.id} showCaption showSetQuantity={showSetQuantity} />
       ))}
     </div>
   );

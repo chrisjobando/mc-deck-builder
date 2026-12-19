@@ -224,6 +224,22 @@ async function syncCards(): Promise<void> {
     const packCards = await fetchJson<MarvelCDBCard[]>(
       `${MARVELCDB_BASE}/api/public/cards/${pack.code}`
     );
+    // SP//dr's hero flips to a support. Its alter-ego is a separate hidden card, not that back.
+    if (
+      pack.code === 'spdr' &&
+      !packCards.some((card) => card.code === '31002a' || card.linked_card?.code === '31002a')
+    ) {
+      const pilot = await fetchJson<MarvelCDBCard>(`${MARVELCDB_BASE}/api/public/card/31002a`);
+      if (
+        pilot.code !== '31002a' ||
+        pilot.card_set_code !== 'spdr' ||
+        pilot.type_code !== ALTER_EGO_TYPE ||
+        pilot.linked_card?.code !== '31002b'
+      ) {
+        throw new Error('Expected Peni Parker and her SP//dr upgrade from MarvelCDB.');
+      }
+      packCards.push(pilot);
+    }
     // Extract linked_card objects (e.g., alter_ego cards nested inside hero cards)
     for (const card of packCards) {
       allCards.push(card);

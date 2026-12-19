@@ -1,83 +1,40 @@
 @import 'tailwindcss';
-@import 'tw-animate-css';
-@import 'shadcn/tailwind.css';
-@import '@fontsource-variable/geist';
+@import '@chrisjobando/obando-ui/style.css' layer(components);
 
-/* Tailwind v4 dark variant — class-based (set via class="dark" on <html>) */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ─────────────────────────────────────────────────────────────────────────
- * shadcn semantic tokens (neutral palette).
- * `:root` = light, `.dark` = dark. The app sets class="dark" on <html>,
- * so the dark values are what's normally rendered.
- * ──────────────────────────────────────────────────────────────────────── */
+/* Keep Tailwind, React portals and Astro markup on the same document-level theme. */
 :root {
-  --radius: 0.5rem;
-
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
-
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-}
-
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.985 0 0);
-
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  color-scheme: light dark;
+  --radius: 0.625rem;
+  --background: var(--ob-bg);
+  --foreground: var(--ob-text);
+  --card: var(--ob-surface);
+  --card-foreground: var(--ob-text);
+  --popover: var(--ob-surface);
+  --popover-foreground: var(--ob-text);
+  --primary: var(--ob-accent);
+  --primary-foreground: var(--ob-on-accent);
+  --secondary: color-mix(in srgb, var(--ob-accent) 18%, var(--ob-surface));
+  --secondary-foreground: var(--ob-text);
+  --muted: color-mix(in srgb, var(--ob-text) 8%, var(--ob-surface));
+  --muted-foreground: var(--ob-muted);
+  --accent: var(--secondary);
+  --accent-foreground: var(--ob-text);
+  --destructive: var(--ob-danger);
+  --destructive-foreground: var(--ob-bg);
+  --border: color-mix(in srgb, var(--ob-line) 44%, var(--ob-surface));
+  --input: var(--ob-line);
+  --ring: var(--ob-focus);
+  --mc-lift: 3px 3px var(--ob-lift);
+  --mc-edge: 2px 2px var(--ob-line);
 }
 
 @theme inline {
-  /* Brand font (Geist Variable is loaded above) */
-  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--ob-body);
+  --font-heading: var(--ob-heading);
 
-  /* shadcn semantic colors → Tailwind utilities (bg-background, text-primary, …) */
+  /* Tailwind aliases for Obando UI's semantic colors. */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -98,14 +55,15 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
 
-  /* Radius scale (radix-nova components reference --radius-md) */
+  /* 8px controls, 10px menus, 18px surfaces. */
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
 }
 
-@theme {
+@theme static {
   /* Marvel aspect colors — the only canonical color encoding in the game. */
   --color-aspect-aggression: oklch(0.55 0.22 25); /* red */
   --color-aspect-justice: oklch(0.78 0.17 90); /* yellow */
@@ -123,11 +81,292 @@
   body {
     @apply bg-background text-foreground;
   }
+  :is(h1, h2, h3, h4) {
+    font-family: var(--ob-heading);
+  }
+  :focus-visible {
+    outline: 3px solid var(--ob-focus);
+    outline-offset: 3px;
+  }
+  :is(button, summary):not(:disabled) {
+    cursor: pointer;
+  }
+  html {
+    scroll-padding-top: 5rem;
+  }
 }
 
-/* Outside @layer so it isn't overridden by anything in the cascade. */
-html {
-  scroll-behavior: smooth;
+@layer components {
+  .mc-badge,
+  .mc-count {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    max-width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--muted);
+    padding: 0.125rem 0.5rem;
+    font: 600 0.8125rem/1.35 var(--ob-body);
+    color: var(--ob-text);
+    overflow-wrap: anywhere;
+  }
+  .mc-badge[data-size='xs'] {
+    font-size: 0.75rem;
+    padding: 1px 6px;
+  }
+  .mc-badge[data-aspect] {
+    border-color: color-mix(in srgb, var(--mc-aspect) 68%, var(--ob-line));
+    background: color-mix(in srgb, var(--mc-aspect) 14%, var(--ob-surface));
+  }
+  .mc-badge[data-aspect]::before {
+    content: '';
+    width: 0.5rem;
+    height: 0.5rem;
+    flex: none;
+    border-radius: 2px;
+    background: var(--mc-aspect);
+  }
+  .mc-count {
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+    background: var(--secondary);
+    border-color: color-mix(in srgb, var(--ob-focus) 55%, var(--ob-surface));
+  }
+  .mc-stat {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ob-space-2);
+    padding: 0.375rem var(--ob-space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--ob-space-2);
+    background: var(--ob-bg);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--ob-muted);
+  }
+  .mc-stat > :last-child {
+    font: 650 1.125rem/1.15 var(--ob-heading);
+    font-variant-numeric: tabular-nums;
+    color: var(--ob-text);
+  }
+  .mc-feedback {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ob-space-2);
+    background: var(--ob-bg);
+    border-radius: 0 6px 6px 0;
+    font-size: 0.875rem;
+    padding: var(--ob-space-2) var(--ob-space-3);
+    overflow-wrap: anywhere;
+  }
+  .mc-feedback svg {
+    flex: none;
+    margin-top: 2px;
+    width: 1rem;
+    height: 1rem;
+  }
+  .mc-feedback[data-kind='warning'] {
+    border-color: var(--color-aspect-justice);
+  }
+  .mc-disclosure > summary {
+    display: flex;
+    align-items: center;
+    list-style: none;
+    min-height: 44px;
+    gap: var(--ob-space-2);
+    padding-block: var(--ob-space-2);
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+  .mc-disclosure > summary::-webkit-details-marker {
+    display: none;
+  }
+  .mc-disclosure > summary:is(:hover, :focus-visible),
+  .mc-disclosure[open] > summary {
+    color: var(--ob-focus);
+  }
+  .mc-disclosure > summary > svg:last-child {
+    flex-shrink: 0;
+    transition: rotate var(--ob-select) var(--ob-ease);
+  }
+  .mc-disclosure[open] > summary > svg:last-child {
+    rotate: 180deg;
+  }
+  .mc-art {
+    border-radius: var(--radius);
+    background: linear-gradient(120deg, var(--muted), var(--ob-surface), var(--muted));
+    outline: 1px solid var(--border);
+    outline-offset: -1px;
+    transition: box-shadow var(--ob-select) var(--ob-ease);
+  }
+  .group:hover .mc-art {
+    box-shadow: var(--mc-lift);
+  }
+  .group:active .mc-art {
+    box-shadow: none;
+  }
+  .mc-art[data-selected='true'] {
+    outline: 3px solid var(--ob-focus);
+    outline-offset: 2px;
+  }
+  .mc-art[data-loading='true'] {
+    background-size: 200% 100%;
+    animation: mc-loading 1.5s ease-in-out infinite alternate;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mc-art[data-loading='true'] {
+      animation: none;
+    }
+  }
+  .mc-panel {
+    box-shadow: var(--mc-lift);
+  }
+  .mc-nav-link {
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    gap: var(--ob-space-2);
+    border-radius: var(--ob-space-2);
+    padding-inline: var(--ob-space-3);
+    color: var(--ob-muted);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    transition: background-color var(--ob-menu) var(--ob-ease);
+  }
+  .mc-nav-link:hover {
+    color: var(--ob-text);
+    background: var(--muted);
+  }
+  .mc-nav-link[aria-current='page'] {
+    background: var(--secondary);
+    color: var(--ob-focus);
+    box-shadow: inset 0 -3px var(--ob-focus);
+  }
+  .mc-icon {
+    width: 44px;
+    padding: 0;
+    flex-shrink: 0;
+  }
+  .mc-action {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ob-space-2);
+    min-height: 44px;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--ob-focus);
+  }
+  .mc-action:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .mc-segments {
+    display: inline-flex;
+    flex-wrap: wrap;
+    padding: var(--ob-space-1);
+    gap: var(--ob-space-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--ob-surface);
+  }
+  .mc-segments > :is(button, label) {
+    display: inline-grid;
+    place-items: center;
+    min-height: 2.5rem;
+    padding-inline: var(--ob-space-3);
+    border-radius: var(--ob-space-2);
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--ob-muted);
+    transition: background-color var(--ob-select) var(--ob-ease);
+  }
+  .mc-segments > :is(button, label):hover {
+    background: var(--muted);
+  }
+  .mc-segments > :is([aria-pressed='true'], label:has(:checked)) {
+    background: var(--ob-accent);
+    color: var(--ob-on-accent);
+    box-shadow: inset 0 -2px color-mix(in srgb, var(--ob-on-accent) 32%, transparent);
+  }
+  .ob-button[data-variant='secondary'][aria-pressed='true'] {
+    background-color: var(--secondary);
+    border-color: var(--ob-focus);
+    color: var(--ob-focus);
+    box-shadow: inset 0 -2px var(--ob-focus);
+  }
+  .mc-menu {
+    z-index: 50;
+    max-width: calc(100vw - 1.5rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: var(--ob-surface);
+    color: var(--ob-text);
+    border: 1px solid var(--ob-line);
+    border-radius: var(--radius);
+    box-shadow: var(--mc-edge);
+    padding: var(--ob-space-3);
+    font: 400 0.9375rem/1.45 var(--ob-body);
+  }
+  .mc-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: rgb(12 16 35 / 48%);
+    backdrop-filter: blur(3px);
+  }
+  [data-slot='drawer-content'],
+  [data-slot='drawer-overlay'] {
+    animation-duration: var(--ob-drawer) !important;
+    transition-duration: var(--ob-drawer) !important;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :is(.mc-menu, [data-slot='dialog-content'], [data-slot='dialog-overlay']) {
+      animation: mc-appear var(--ob-menu) var(--ob-ease);
+    }
+    :is(.mc-menu, [data-slot='dialog-content'], [data-slot='dialog-overlay'])[data-state='closed'] {
+      animation: mc-dismiss var(--ob-press) var(--ob-ease);
+    }
+  }
+  @media (hover: hover) {
+    a.ob-button:hover,
+    a.ob-row:hover {
+      box-shadow: 2px 2px var(--ob-lift);
+    }
+    a.ob-button:active,
+    a.ob-row:active {
+      box-shadow: inset 3px 3px color-mix(in srgb, var(--ob-focus) 36%, transparent);
+    }
+  }
+}
+
+@keyframes mc-appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes mc-dismiss {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes mc-loading {
+  to {
+    background-position: 100% 0;
+  }
+}
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+}
+html[data-theme='light'] {
+  color-scheme: light;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 @font-face {
@@ -140,6 +379,7 @@ html {
 .marvel-glyph {
   font-family: 'MarvelGlyphs', sans-serif;
   font-style: normal;
+  text-transform: none;
   display: inline-block;
   line-height: 1;
 }

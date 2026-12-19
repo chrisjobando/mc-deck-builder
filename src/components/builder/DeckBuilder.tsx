@@ -1,0 +1,322 @@
+import { ArrowLeft, ChevronRight, Layers, Save, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+
+import CardPool from '@/components/builder/CardPool';
+import DeckPanel from '@/components/builder/DeckPanel';
+import HeroSets from '@/components/builder/HeroSets';
+import { saveDeck, useDeckBuilder } from '@/components/builder/useDeckBuilder';
+import HeroHeaderStrip from '@/components/cards/HeroHeaderStrip';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import {
+  Drawer,
+  DrawerClose,
+  DrawerContent,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerTrigger,
+} from '@/components/ui/drawer';
+import { ApiError, signInWithReturn } from '@/lib/clientFetch';
+import { createDeckCatalog } from '@/lib/deckInput';
+import { consolidateCards, getMaxCopies, MIN_DECK_SIZE, validateDeck } from '@/lib/deckRules';
+import { primaryHeroImage } from '@/lib/heroForms';
+import { groupHeroSets } from '@/lib/heroSets';
+
+import type { ComponentProps } from 'react';
+
+import type { Draft, SaveDeck, Target } from '@/components/builder/useDeckBuilder';
+import type { BuilderCard } from '@/lib/builder-data';
+import type { HeroCard } from '@/lib/db';
+
+export default function DeckBuilder({
+  collection,
+  deckId,
+  hero,
+  initial,
+  onSave = saveDeck,
+  pool,
+  precon,
+}: Props) {
+  const { cardLookup } = useMemo(() => createDeckCatalog(pool, [hero]), [pool, hero]);
+  const normalized = useMemo(
+    () => ({
+      ...initial,
+      cards: consolidateCards(initial.cards, cardLookup),
+      sideboard: consolidateCards(initial.sideboard, cardLookup),
+    }),
+    [initial, cardLookup]
+  );
+  const builder = useDeckBuilder(normalized, hero.id, deckId, onSave);
+  const { dirty, dispatch, draft, error, id, save, saving } = builder;
+  const [review, setReview] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const ownedPacks = useMemo(() => new Set(collection), [collection]);
+  const image = primaryHeroImage(hero.identities);
+  const sets = useMemo(() => groupHeroSets(pool, hero.id), [hero.id, pool]);
+  const validation = validateDeck({
+    hero,
+    aspects: draft.aspects,
+    deck: draft.cards,
+    sideboard: draft.sideboard,
+    cardLookup,
+    heroCardCount: sets.signature.count,
+    ownedPacks: collection.length ? ownedPacks : undefined,
+  });
+  const { totalCards } = validation;
+  const canSave = !!draft.name.trim() && validation.canSave && !saving;
+  const saved = !dirty && !!id;
+
+  function change(cardId: string, delta: 1 | -1, target: Target) {
+    if (saving) return;
+    const card = cardLookup.get(cardId);
+    dispatch({
+      type: 'quantity',
+      target,
+      cardId,
+      delta,
+      max: card ? getMaxCopies(card, hero.id) : 0,
+    });
+  }
+
+  async function saveAndView() {
+    if (saved || (await save())) {
+      setDrawerOpen(false);
+      setReview(true);
+    }
+  }
+
+  const panel = (
+    <DeckPanel
+      cardLookup={cardLookup}
+      draft={draft}
+      hero={hero}
+      onChange={change}
+      saving={saving}
+      sets={sets}
+      validation={validation}
+    />
+  );
+  const saveButton = (
+    <button
+      className="ob-button"
+      disabled={!canSave || saved}
+      onClick={() => void save()}
+      type="button"
+    >
+      <Save className="size-4" />
+      <span>{saving ? 'Saving…' : saved ? 'Saved' : 'Save'}</span>
+    </button>
+  );
+  const viewButton = (
+    <button
+      className="ob-button grow"
+      data-variant="secondary"
+      disabled={!canSave}
+      onClick={saveAndView}
+      type="button"
+    >
+      <span>{saved ? 'View saved deck' : 'Save & view'}</span>
+    </button>
+  );
+  const saveError = error && (
+    <p className="ob-notice" data-kind="error" role="alert">
+      {error.message}{' '}
+      {error instanceof ApiError && error.status === 401 && (
+        <a
+          className="underline"
+          href={signInWithReturn('/build')}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          Sign in
+        </a>
+      )}
+    </p>
+  );
+
+  return (
+    <div className="space-y-4 pb-24 lg:space-y-6 lg:pb-0">
+      <header className="space-y-3 lg:space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <a className="mc-action" href="/build">
+            <ArrowLeft className="size-4" />
+            Change hero
+          </a>
+          <span aria-live="polite" className="text-sm text-muted-foreground">
+            {saving ? 'Saving…' : dirty ? 'Unsaved changes' : id ? 'Saved' : 'New deck'}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Drawer>
+            <DrawerTrigger
+              aria-label={`View ${hero.name} identity`}
+              className="group flex max-w-full items-center gap-3 rounded-lg text-left"
+            >
+              {image && (
+                <img
+                  alt=""
+                  className="h-16 w-14 rounded-lg border object-cover object-[center_22%]"
+                  src={image}
+                />
+              )}
+              <span className="min-w-0">
+                <span className="block font-heading text-2xl font-bold tracking-tight">
+                  {hero.name}
+                </span>
+                <span className="flex items-center gap-1 text-sm font-medium text-ring group-hover:underline">
+                  View identity <ChevronRight className="size-4" />
+                </span>
+              </span>
+            </DrawerTrigger>
+            <DrawerContent aria-describedby={undefined} className="mx-auto max-w-xl">
+              <DrawerHeader>
+                <DrawerTitle>{hero.name}</DrawerTitle>
+                <DrawerClose
+                  aria-label="Close identity"
+                  className="ob-button mc-icon"
+                  data-variant="secondary"
+                >
+                  <X className="size-4" />
+                </DrawerClose>
+              </DrawerHeader>
+              <HeroHeaderStrip
+                className="px-5 pb-8"
+                detailsOnly
+                hero={hero}
+                identities={hero.identities}
+              />
+            </DrawerContent>
+          </Drawer>
+          <h1 className="sr-only">Build a deck with {hero.name}</h1>
+          <label className="ob-field min-w-0 flex-[1_1_18rem] sm:ml-3">
+            <span className="text-sm font-semibold max-sm:sr-only">Deck name</span>
+            <input
+              aria-invalid={!draft.name.trim()}
+              className="ob-control"
+              disabled={saving}
+              onChange={(e) => dispatch({ type: 'name', name: e.target.value })}
+              placeholder="Deck name"
+              required
+              value={draft.name}
+            />
+          </label>
+          <div className="hidden gap-2 self-end lg:flex">
+            {saveButton}
+            {viewButton}
+          </div>
+        </div>
+        {!draft.name.trim() && (
+          <p className="text-sm text-destructive">Enter a deck name to save.</p>
+        )}
+        <div className="hidden empty:hidden lg:block">{saveError}</div>
+      </header>
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <CardPool
+          builder={builder}
+          hero={hero}
+          kit={sets.signature.cards}
+          onChange={change}
+          ownedPacks={ownedPacks}
+          pool={pool}
+          precon={
+            precon && { aspects: precon.aspects, cards: consolidateCards(precon.cards, cardLookup) }
+          }
+        />
+        <aside className="ob-surface sticky top-20 hidden max-h-[calc(100dvh-6rem)] overflow-y-auto p-5 lg:block">
+          {panel}
+        </aside>
+      </div>
+      <Drawer onOpenChange={setDrawerOpen} open={drawerOpen}>
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-input bg-card px-4 pt-3 pb-[max(.75rem,env(safe-area-inset-bottom))] lg:hidden">
+          {saveError}
+          <div className="flex items-center justify-between gap-2 font-semibold">
+            <DrawerTrigger className="flex min-h-11 items-center gap-2 text-sm">
+              <Layers className="size-5" />
+              <span aria-live="polite">
+                {totalCards} / {MIN_DECK_SIZE}
+              </span>
+              <span className="text-ring">View deck</span>
+            </DrawerTrigger>
+            {saveButton}
+          </div>
+        </div>
+        <DrawerContent aria-describedby={undefined} className="h-dvh max-h-dvh rounded-none">
+          <DrawerHeader>
+            <DrawerTitle className="min-w-0 truncate">
+              {draft.name.trim() || 'Your deck'}
+            </DrawerTitle>
+            <DrawerClose className="ob-button shrink-0" data-variant="secondary">
+              Back to cards
+            </DrawerClose>
+          </DrawerHeader>
+          <div className="overflow-y-auto p-4 pb-12">{panel}</div>
+          <div className="mt-auto flex flex-col border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            {saveError}
+            {viewButton}
+          </div>
+        </DrawerContent>
+      </Drawer>
+      <Dialog onOpenChange={setReview} open={review}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogTitle>{draft.name}</DialogTitle>
+          <DialogDescription>
+            {hero.name} · {draft.aspects.join(' / ')} · {totalCards} cards
+          </DialogDescription>
+          <HeroSets {...sets} />
+          {(['cards', 'sideboard'] as const).map(
+            (target) =>
+              draft[target].length > 0 && (
+                <section className="border-t pt-2" key={target}>
+                  <h3 className="font-semibold">
+                    {target === 'cards' ? 'Chosen cards' : 'Sideboard'}
+                  </h3>
+                  {draft[target].map(({ cardId, quantity }) => (
+                    <div className="flex justify-between gap-2 py-1" key={cardId}>
+                      {cardLookup.get(cardId)?.name}
+                      <span>×{quantity}</span>
+                    </div>
+                  ))}
+                </section>
+              )
+          )}
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        onOpenChange={(open) => {
+          if (!open) builder.setLeaveUrl(null);
+        }}
+        open={!!builder.leaveUrl}
+      >
+        <DialogContent>
+          <DialogTitle>Leave this deck?</DialogTitle>
+          <DialogDescription>Your unsaved changes will be lost.</DialogDescription>
+          <div className="flex flex-wrap gap-2">
+            <button className="ob-button" onClick={() => builder.setLeaveUrl(null)} type="button">
+              Keep editing
+            </button>
+            <button
+              className="ob-button"
+              data-variant="secondary"
+              disabled={saving}
+              onClick={builder.leave}
+              type="button"
+            >
+              Discard changes
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+type Props = {
+  collection: string[];
+  deckId?: string;
+  hero: Pick<HeroCard, 'id' | 'name' | 'health' | 'packName' | 'isMultiAspect'> & {
+    identities: ComponentProps<typeof HeroHeaderStrip>['identities'];
+  };
+  initial: Draft;
+  onSave?: SaveDeck;
+  pool: BuilderCard[];
+  precon?: Pick<Draft, 'aspects' | 'cards'>;
+};
