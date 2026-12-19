@@ -3,7 +3,6 @@ import { useCallback, useMemo, useState } from 'react';
 
 import CardPool from '@/components/builder/CardPool';
 import DeckPanel, { DeckTotal } from '@/components/builder/DeckPanel';
-import HeroSets from '@/components/builder/HeroSets';
 import { useCardTransfer } from '@/components/builder/useCardTransfer';
 import { canMoveCopy, saveDeck, useDeckBuilder } from '@/components/builder/useDeckBuilder';
 import HeroHeaderStrip from '@/components/cards/HeroHeaderStrip';
@@ -56,7 +55,6 @@ export default function DeckBuilder({
   const builder = useDeckBuilder(normalized, hero.id, deckId, onSave);
   const { dirty, dispatch, draft, error, id, save, saving, setTarget } = builder;
   const startTransfer = useCardTransfer(draft);
-  const [review, setReview] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [confirmStarter, setConfirmStarter] = useState(false);
   const [starterVersion, setStarterVersion] = useState(0);
@@ -73,7 +71,6 @@ export default function DeckBuilder({
     heroCardCount: sets.signature.count,
     ownedPacks: collection.length ? ownedPacks : undefined,
   });
-  const { totalCards } = validation;
   const canSave = !!draft.name.trim() && validation.canSave && !saving;
   const saved = !dirty && !!id;
 
@@ -119,13 +116,6 @@ export default function DeckBuilder({
     }
   }
 
-  async function saveAndView() {
-    if (saved || (await save())) {
-      setDrawerOpen(false);
-      setReview(true);
-    }
-  }
-
   const identity = <HeroHeaderStrip detailsOnly hero={hero} identities={hero.identities} />;
   const identityLabel = (
     <>
@@ -168,15 +158,23 @@ export default function DeckBuilder({
       <span>{saving ? 'Saving…' : saved ? 'Saved' : 'Save'}</span>
     </button>
   );
-  const viewButton = (
+  const viewButton = saved ? (
+    <a
+      className="ob-button grow"
+      data-variant="secondary"
+      href={`/decks/${encodeURIComponent(id)}`}
+    >
+      <span>View saved deck</span>
+    </a>
+  ) : (
     <button
       className="ob-button grow"
       data-variant="secondary"
       disabled={!canSave}
-      onClick={saveAndView}
+      onClick={() => void save('view')}
       type="button"
     >
-      <span>{saved ? 'View saved deck' : 'Save & view'}</span>
+      <span>Save & view</span>
     </button>
   );
   const saveError = error && (
@@ -337,31 +335,6 @@ export default function DeckBuilder({
               Use starter deck
             </button>
           </div>
-        </DialogContent>
-      </Dialog>
-      <Dialog onOpenChange={setReview} open={review}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogTitle>{draft.name}</DialogTitle>
-          <DialogDescription>
-            {hero.name} · {draft.aspects.join(' / ')} · {totalCards} cards
-          </DialogDescription>
-          <HeroSets {...sets} />
-          {(['cards', 'sideboard'] as const).map(
-            (target) =>
-              draft[target].length > 0 && (
-                <section className="border-t pt-2" key={target}>
-                  <h3 className="font-semibold">
-                    {target === 'cards' ? 'Chosen cards' : 'Sideboard'}
-                  </h3>
-                  {draft[target].map(({ cardId, quantity }) => (
-                    <div className="flex justify-between gap-2 py-1" key={cardId}>
-                      {cardLookup.get(cardId)?.name}
-                      <span>×{quantity}</span>
-                    </div>
-                  ))}
-                </section>
-              )
-          )}
         </DialogContent>
       </Dialog>
       <Dialog

@@ -3,7 +3,7 @@ import { prisma } from '@/lib/db';
 import { createDeckCatalog } from '@/lib/deckInput';
 import { isDeckJson } from '@/lib/deckRules';
 import { displayHeroName, primaryHeroImage } from '@/lib/heroForms';
-import { heroSlug } from '@/lib/utils';
+import { heroSlug, timeAgo } from '@/lib/utils';
 
 import type { Prisma } from '@prisma/client';
 
@@ -208,6 +208,7 @@ export async function loadDeckLibrary(userId: string) {
         cards: true,
         heroCardId: true,
         id: true,
+        isPublic: true,
         name: true,
         sideboard: true,
         updatedAt: true,
@@ -228,6 +229,60 @@ export async function loadDeckLibrary(userId: string) {
     ? await loadCards({ OR: [{ heroId: { in: [...heroIds] } }, { id: { in: [...ids] } }] })
     : [];
   return { cards, decks, heroes };
+}
+
+export async function loadDeckView(id: string, viewerId?: string) {
+  const deck = await prisma.deck.findFirst({
+    where: {
+      id,
+      ...(viewerId ? { OR: [{ userId: viewerId }, { isPublic: true }] } : { isPublic: true }),
+    },
+    select: {
+      aspects: true,
+      cards: true,
+      description: true,
+      heroCard: {
+        select: {
+          health: true,
+          id: true,
+          identities: { orderBy: { identityType: 'asc' }, omit: { dataHash: true, heroId: true } },
+          isMultiAspect: true,
+          name: true,
+          packName: true,
+        },
+      },
+      id: true,
+      isPublic: true,
+      name: true,
+      sideboard: true,
+      updatedAt: true,
+      user: { select: { name: true } },
+      userId: true,
+    },
+  });
+  if (!deck) return null;
+  const { cards, heroCard, sideboard, user, userId, updatedAt, ...metadata } = deck;
+  const owner = viewerId === userId;
+  const summary = {
+    ...metadata,
+    author: user.name?.trim() || 'Anonymous',
+    owner,
+    updated: timeAgo(updatedAt),
+  };
+  if (!heroCard.identities.length || !isDeckJson(cards) || !isDeckJson(sideboard)) {
+    return { ...summary, contents: null };
+  }
+  const ids = [...cards, ...sideboard].map(({ cardId }) => cardId);
+  const pool = await loadCards({ OR: [{ heroId: heroCard.id }, { id: { in: ids } }] });
+  return {
+    ...summary,
+    contents: {
+      cards,
+      hero: { ...heroCard, name: displayHeroName(heroCard) },
+      pool,
+      sideboard,
+    },
+  };
 }
 
 export async function loadEncounterSets() {

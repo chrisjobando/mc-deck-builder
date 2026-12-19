@@ -2,6 +2,7 @@ import { ChartColumn, ChevronDown } from 'lucide-react';
 
 import AspectBreakdown from '@/components/cards/AspectBreakdown';
 import CostCurveChart from '@/components/cards/CostCurveChart';
+import ResourceChart from '@/components/cards/ResourceChart';
 import { formatType } from '@/lib/cardFormatting';
 import { deckStats } from '@/lib/deckStats';
 
@@ -9,11 +10,19 @@ import type { BuilderCard } from '@/lib/builder-data';
 import type { DeckJson } from '@/lib/types';
 
 export default function DeckBreakdown({ cards, kit, lookup }: Props) {
-  const stats = cards.every(({ cardId }) => lookup.has(cardId))
-    ? deckStats(cards, lookup, kit)
-    : null;
+  const stats = getDeckStats(cards, lookup, kit);
+  return <DeckStatistics stats={stats} />;
+}
+
+export function DeckStatistics({
+  expandOnDesktop,
+  stats,
+}: {
+  expandOnDesktop?: boolean;
+  stats: ReturnType<typeof getDeckStats>;
+}) {
   return (
-    <details className="mc-disclosure">
+    <details className="mc-disclosure" ref={expandOnDesktop ? openOnDesktop : undefined}>
       <summary>
         <ChartColumn aria-hidden className="size-4 text-muted-foreground" />
         <span className="flex-1">Deck statistics</span>
@@ -26,7 +35,7 @@ export default function DeckBreakdown({ cards, kit, lookup }: Props) {
       </summary>
       {!stats ? (
         <p className="ob-notice" data-kind="error">
-          Remove unknown cards to see deck statistics.
+          Statistics unavailable because the deck contains unknown cards.
         </p>
       ) : (
         <div className="space-y-4 pb-3 text-sm">
@@ -44,21 +53,8 @@ export default function DeckBreakdown({ cards, kit, lookup }: Props) {
           </div>
           <h4 className="font-semibold">Cost curve</h4>
           <CostCurveChart counts={stats.costs} heightClass="h-16" />
-          <h4 className="font-semibold">Printed resources</h4>
-          <dl className="grid grid-cols-2 gap-2">
-            {RESOURCES.map(([key, glyph]) => (
-              <div className="mc-stat" key={key}>
-                <dt className="flex items-center gap-1.5 capitalize">
-                  <span aria-hidden className="marvel-glyph text-base text-ring">
-                    {glyph}
-                  </span>
-                  {key}
-                </dt>
-                <dd>{stats.resources[key]}</dd>
-              </div>
-            ))}
-          </dl>
-          {cards.length > 0 && (
+          <ResourceChart counts={stats.resources} />
+          {Object.keys(stats.aspects).length > 0 && (
             <div className="space-y-2">
               <h4 className="font-semibold">Chosen cards by aspect</h4>
               <AspectBreakdown counts={stats.aspects} />
@@ -76,9 +72,10 @@ type Props = {
   lookup: ReadonlyMap<string, BuilderCard>;
 };
 
-const RESOURCES = [
-  ['energy', 'e'],
-  ['mental', 'm'],
-  ['physical', 'p'],
-  ['wild', 'w'],
-] as const;
+export function getDeckStats(cards: DeckJson, lookup: Props['lookup'], kit: BuilderCard[]) {
+  return cards.every(({ cardId }) => lookup.has(cardId)) ? deckStats(cards, lookup, kit) : null;
+}
+
+function openOnDesktop(element: HTMLDetailsElement | null) {
+  if (element) element.open = window.matchMedia('(min-width: 64rem)').matches;
+}

@@ -150,7 +150,10 @@ export function useDeckBuilder(
   const dirty = !sameDeck(draft, saved);
 
   useEffect(() => {
-    if (!dirty && !saving) return;
+    if (!dirty && !saving) {
+      leaving.current = false;
+      return;
+    }
     function beforeUnload(event: BeforeUnloadEvent) {
       if (leaving.current) return;
       event.preventDefault();
@@ -198,7 +201,7 @@ export function useDeckBuilder(
     window.location.assign(leaveUrl);
   }
 
-  async function save() {
+  async function save(afterSave?: 'view') {
     if (saving) return false;
     setSaving(true);
     setError(null);
@@ -209,6 +212,10 @@ export function useDeckBuilder(
       setSaved(snapshot);
       dispatch({ type: 'name', name: snapshot.name });
       if (!id) history.replaceState(history.state, '', `/build?deck=${encodeURIComponent(nextId)}`);
+      if (afterSave === 'view') {
+        leaving.current = true;
+        window.location.assign(`/decks/${encodeURIComponent(nextId)}`);
+      }
       return true;
     } catch (cause) {
       if (!(cause instanceof Error)) throw cause;

@@ -1,4 +1,4 @@
-import { compareCardNames, COST_BUCKETS, costBucket } from '@/lib/cardFormatting';
+import { compareCardNames, COST_BUCKETS, costBucket, formatType } from '@/lib/cardFormatting';
 import { isAspect } from '@/lib/deckRules';
 
 import type { Aspect, DeckCard } from '@/lib/db';
@@ -14,6 +14,25 @@ type StatCard = Pick<
   | 'resourceWild'
   | 'type'
 >;
+
+export function deckHighlights<
+  T extends Pick<DeckCard, 'cost' | 'imageUrl' | 'isUnique' | 'name' | 'type'>,
+>(entries: DeckJson, lookup: ReadonlyMap<string, T>) {
+  const cards = new Set<T>();
+  for (const { cardId } of entries) {
+    const card = lookup.get(cardId);
+    if (card?.imageUrl) cards.add(card);
+  }
+  const priority = (card: T) => Number(card.isUnique && card.type === 'ally');
+  return [...cards]
+    .sort(
+      (a, b) =>
+        priority(b) - priority(a) ||
+        (b.cost ?? -1) - (a.cost ?? -1) ||
+        compareCardNames(a.name, b.name)
+    )
+    .slice(0, 6);
+}
 
 export function deckStats(
   deck: DeckJson,
@@ -79,4 +98,10 @@ export function groupDeckEntries(
     );
   }
   return [...groups.values()].sort((a, b) => a.type.localeCompare(b.type, 'en'));
+}
+
+export function typeHeading(type: string, count: number) {
+  if (type === 'unknown') return 'Unknown cards';
+  if (count === 1) return formatType(type);
+  return type === 'ally' ? 'Allies' : `${formatType(type)}s`;
 }

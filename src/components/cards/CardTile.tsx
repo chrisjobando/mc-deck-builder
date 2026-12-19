@@ -153,7 +153,7 @@ type Props = {
   copies?: readonly (CardTileCard & PrintedResources)[];
   /** Current number of copies in the deck. If > 0, shown as a count badge. */
   count?: number;
-  countLabel?: 'deck' | 'sideboard';
+  countLabel?: 'deck' | 'sideboard' | 'extra set';
   /** When true, the Add button is hidden / disabled (illegal, at max, unowned…). */
   disabled?: boolean;
   /** Optional callback when the Add button is clicked. If omitted, no Add button renders. */

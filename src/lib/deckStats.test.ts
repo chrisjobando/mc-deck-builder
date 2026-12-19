@@ -1,7 +1,21 @@
 import { expect, it } from 'vitest';
 
 import { costBucket } from '@/lib/cardFormatting';
-import { deckStats, groupDeckEntries } from '@/lib/deckStats';
+import { deckHighlights, deckStats, groupDeckEntries } from '@/lib/deckStats';
+
+it('fans distinct illustrated cards with unique allies first, then highest costs', () => {
+  const cards = Array.from({ length: 9 }, (_, i) => ({
+    name: `Card ${i}`,
+    type: i === 1 ? 'ally' : 'event',
+    isUnique: i <= 1,
+    imageUrl: i === 8 ? null : 'art',
+    cost: i,
+  }));
+  const lookup = new Map(cards.map((card) => [card.name, card]));
+  lookup.set('reprint', cards[1]);
+  const entries = [...lookup.keys(), 'unknown'].map((cardId) => ({ cardId, quantity: 2 }));
+  expect(deckHighlights(entries, lookup).map((card) => card.cost)).toEqual([1, 7, 6, 5, 4, 3]);
+});
 
 it('groups chosen copies by type without reordering saved entries or losing unknown cards', () => {
   const lookup = new Map([

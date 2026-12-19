@@ -73,15 +73,21 @@ In **Your deck**, collapse a card type to shorten the list or use the shortcuts 
 
 Once you’ve chosen your aspects, the starter shortcut moves out of the card pool. You can still load an available starter from **Your deck** until you add a card to the main deck. The builder keeps your name and sideboard and asks before replacing an aspect selection.
 
-**Save** creates a private deck and replaces the address with `/build?deck=<id>`. Return to it from **Decks** (`/decks`). Only the owner can open the editor. **Save & view** opens a read-only summary. Leaving with unsaved edits prompts for confirmation.
+**Save** creates a private deck and replaces the address with `/build?deck=<id>`. Return to it from **Decks** (`/decks`). Only the owner can open the editor. **Save & view** saves first, then opens the deck at `/decks/<id>`. Leaving with unsaved edits prompts for confirmation.
 
 Open **Your deck** (on phones, tap **View deck**) to inspect the signature kit and extra sets, including Doctor Strange’s Invocation Deck, Storm’s Weather Deck and both of Hercules’s decks. Extra sets are read-only, separate from the sideboard and excluded from deck size and statistics. The picker and identity preview start on the first hero form. Under **View identity**, switch forms or flip to the alter-ego side. Landscape forms such as Archangel unfold along the center.
 
 ### My decks and import
 
-**Decks** lists your saved decks, most recently updated first. **Draft** means the deck is outside the 40–50 card range. **Needs edits** indicates another rules issue. Select a deck to edit it, or use the trash icon to permanently delete it after confirmation.
+**Decks** lists your saved decks, most recently updated first. Each deck shows **Private** or **Public** separately from its rules status. **Draft** means the deck is outside the 40–50 card range. **Needs edits** indicates another rules issue. Select a deck to view it, choose **Edit** to open the builder, or use the trash icon to permanently delete it after confirmation.
 
 Choose **Import** and paste a shared MarvelCDB deck link, a published decklist ID, or a card list with one entry per line (for example, `2x Clear the Area`). Choose a hero and aspects for text lists or when prompted. Correct unknown names in place; for ambiguous names, substitute the suggested card code with a quantity, such as `1x 04045`. **Import & edit** creates a private copy and opens it immediately, without a second save.
+
+### Viewing and sharing a deck
+
+Select the fanned cards to inspect the identity, or a card row for its full details. **Deck statistics** includes the signature cards, but not the identity, separate hero sets or sideboard. In both the builder and deck view, **Printed resources** shows the total number of icons and each resource’s share of that total. A card with two printed icons contributes both.
+
+Only the owner can see a private deck. Choose **Make public** and confirm to let anyone with the link see the deck, your display name, description, sideboard and future saved changes. Use **Copy link** to share it. **Make private** revokes access for other viewers without changing the URL.
 
 ### Card copies and packs
 

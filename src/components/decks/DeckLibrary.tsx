@@ -1,4 +1,13 @@
-import { ArrowDownToLine, CircleCheck, Layers, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  ArrowDownToLine,
+  CircleCheck,
+  Globe,
+  Layers,
+  Lock,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { useState } from 'react';
 
 import EmptyState from '@/components/app/EmptyState';
@@ -69,21 +78,32 @@ export default function DeckLibrary({ decks, onDelete = deleteDeck, ...importPro
                     />
                   )}
                 </div>
-                <div className="min-w-0 space-y-2">
+                <div className="min-w-0 flex-1 space-y-2">
                   <h2 className="text-xl font-bold leading-tight tracking-tight [overflow-wrap:anywhere]">
-                    {deck.total === undefined ? (
-                      deck.name
-                    ) : (
-                      <a
-                        aria-label={`Edit ${deck.name}`}
-                        className="after:absolute after:inset-0 after:rounded-[inherit] hover:text-ring focus-visible:text-ring"
-                        href={`/build?deck=${encodeURIComponent(deck.id)}`}
-                      >
-                        {deck.name}
-                      </a>
-                    )}
+                    <a
+                      aria-label={`View ${deck.name}`}
+                      className="after:absolute after:inset-0 after:rounded-[inherit] hover:text-ring focus-visible:text-ring"
+                      href={`/decks/${encodeURIComponent(deck.id)}`}
+                    >
+                      {deck.name}
+                    </a>
                   </h2>
-                  <p className="text-sm font-medium">{deck.hero}</p>
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm font-medium">
+                    <span>{deck.hero}</span>
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1 text-xs',
+                        deck.isPublic ? 'text-ring' : 'text-muted-foreground'
+                      )}
+                    >
+                      {deck.isPublic ? (
+                        <Globe aria-hidden className="size-3.5" />
+                      ) : (
+                        <Lock aria-hidden className="size-3.5" />
+                      )}
+                      {deck.isPublic ? 'Public' : 'Private'}
+                    </span>
+                  </div>
                   <div className="flex flex-wrap gap-1">
                     {deck.aspects.map((aspect) => (
                       <AspectChip aspect={aspect} key={aspect} size="xs" />
@@ -110,6 +130,15 @@ export default function DeckLibrary({ decks, onDelete = deleteDeck, ...importPro
               </div>
               <div className="mt-4 flex items-center justify-between border-t pt-1">
                 <span className="text-sm text-muted-foreground">Updated {deck.updated}</span>
+                {deck.total !== undefined && (
+                  <a
+                    aria-label={`Edit ${deck.name}`}
+                    className="mc-action relative ml-auto px-2"
+                    href={`/build?deck=${encodeURIComponent(deck.id)}`}
+                  >
+                    Edit
+                  </a>
+                )}
                 <DeleteDeck
                   deck={deck}
                   onDelete={async () => {

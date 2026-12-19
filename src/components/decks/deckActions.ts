@@ -38,6 +38,21 @@ export async function importDeck(input: ImportRequest) {
   throw new DeckInputError('Import was not confirmed. Check your library before importing again.');
 }
 
+export async function setDeckVisibility(id: string, isPublic: boolean) {
+  const response = await request(`/api/decks/${encodeURIComponent(id)}`, {
+    body: JSON.stringify({ isPublic }),
+    headers: { 'Content-Type': 'application/json' },
+    method: 'PUT',
+  });
+  if (response.status === 204) return;
+  if (response.status === 400 && isPublic) {
+    throw new DeckInputError('Fix the deck errors in the builder before making it public.');
+  }
+  throw new DeckInputError(
+    'Visibility change not confirmed. Refresh to check the current setting.'
+  );
+}
+
 async function request(url: string, init: RequestInit) {
   const response = await fetch(url, { ...init, redirect: 'manual' });
   if (

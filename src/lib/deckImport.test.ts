@@ -86,7 +86,7 @@ describe('deck imports', () => {
       cards: [...pool, { ...pool[1], id: 'extra', allIds: ['extra'], isPermanent: true }],
       decks: [
         deck,
-        { ...deck, id: 'old', cards: [{ cardId: 'missing', quantity: 1 }] },
+        { ...deck, id: 'old', isPublic: true, cards: [{ cardId: 'missing', quantity: 1 }] },
         { ...deck, id: 'bad', cards: null },
       ],
       heroes: [
@@ -101,8 +101,8 @@ describe('deck imports', () => {
       ],
     });
     expect(summaries).toMatchObject([
-      { id: 'saved', total: 5, status: 'Draft' },
-      { id: 'old', total: 3, status: 'Needs edits' },
+      { id: 'saved', total: 5, status: 'Draft', isPublic: false },
+      { id: 'old', total: 3, status: 'Needs edits', isPublic: true },
       { id: 'bad', total: undefined, status: 'Unavailable' },
     ]);
   });

@@ -19,7 +19,7 @@ export function summarizeDecks({
       signatures.set(card.heroId, (signatures.get(card.heroId) ?? 0) + card.quantity);
     }
   }
-  return decks.map(({ aspects, cards, heroCardId, id, name, sideboard, updatedAt }) => {
+  return decks.map(({ aspects, cards, heroCardId, id, isPublic, name, sideboard, updatedAt }) => {
     const hero = byId.get(heroCardId);
     const result =
       hero && isDeckJson(cards) && isDeckJson(sideboard)
@@ -37,6 +37,7 @@ export function summarizeDecks({
       hero: hero?.name ?? 'Unavailable hero',
       id,
       imageUrl: hero?.imageUrl,
+      isPublic,
       name,
       status: !result
         ? 'Unavailable'

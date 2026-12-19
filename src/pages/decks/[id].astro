@@ -1,0 +1,17 @@
+---
+import DeckView from '@/components/decks/DeckView';
+import PageShell from '@/layouts/PageShell.astro';
+import { getUser } from '@/lib/auth';
+import { loadDeckView } from '@/lib/builder-data';
+
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const { id } = Astro.params;
+const user = await getUser(Astro);
+const deck = id ? await loadDeckView(id, user?.id) : null;
+if (!deck) return Astro.rewrite('/404');
+if (!deck.contents) Astro.response.status = 422;
+---
+
+<PageShell title={`${deck.name} · MC Deckbuilder`}>
+  <DeckView client:load deck={deck} />
+</PageShell>

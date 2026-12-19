@@ -1,0 +1,82 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+
+import { loadDeckView } from '@/lib/builder-data';
+
+const { findDeck, loadCards } = vi.hoisted(() => ({
+  findDeck: vi.fn(),
+  loadCards: vi.fn(),
+}));
+
+vi.mock('@/lib/db', () => ({
+  prisma: { deck: { findFirst: findDeck }, deckCard: { findMany: loadCards } },
+}));
+
+beforeEach(() => {
+  findDeck.mockReset();
+  loadCards.mockReset();
+});
+
+it('requires public visibility for anonymous readers before loading any card data', async () => {
+  findDeck.mockResolvedValue(null);
+  expect(await loadDeckView('private')).toBeNull();
+  expect(findDeck).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { id: 'private', isPublic: true },
+    })
+  );
+  expect(loadCards).not.toHaveBeenCalled();
+});
+
+it('scopes reads to public or owned decks and keeps owner identifiers out of view props', async () => {
+  const deck = {
+    id: 'saved',
+    userId: 'creator',
+    user: { name: 'Player' },
+    isPublic: true,
+    updatedAt: new Date(),
+    name: 'Starter',
+    heroCard: { id: '42001a', name: 'Angel', identities: [{ identityType: 'hero_1' }] },
+    cards: [{ cardId: '42011', quantity: 1 }],
+    sideboard: [],
+    aspects: ['Protection'],
+  };
+  findDeck.mockResolvedValue(deck);
+  loadCards.mockResolvedValue([]);
+  const view = await loadDeckView('saved', 'visitor');
+  expect(findDeck).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { id: 'saved', OR: [{ userId: 'visitor' }, { isPublic: true }] },
+      select: expect.objectContaining({ user: { select: { name: true } } }),
+    })
+  );
+  expect(view).toMatchObject({ owner: false, author: 'Player', contents: { cards: deck.cards } });
+  expect(view).not.toHaveProperty('userId');
+  expect(view).not.toHaveProperty('user');
+  findDeck.mockResolvedValue({ ...deck, isPublic: false });
+  expect(await loadDeckView('saved', 'creator')).toMatchObject({ owner: true, isPublic: false });
+});
+
+it.each([
+  { identities: [], sideboard: [] },
+  { identities: [{ identityType: 'hero' }], sideboard: 'invalid' },
+])(
+  'keeps the unpublish option for an unavailable deck ($sideboard)',
+  async ({ identities, sideboard }) => {
+    findDeck.mockResolvedValue({
+      id: 'legacy',
+      userId: 'creator',
+      user: { name: null },
+      updatedAt: new Date(),
+      isPublic: true,
+      heroCard: { identities },
+      cards: [],
+      sideboard,
+    });
+    expect(await loadDeckView('legacy', 'creator')).toMatchObject({
+      owner: true,
+      isPublic: true,
+      contents: null,
+    });
+    expect(loadCards).not.toHaveBeenCalled();
+  }
+);

@@ -15,7 +15,6 @@ import HeroSets from '@/components/builder/HeroSets';
 import { canMoveCopy } from '@/components/builder/useDeckBuilder';
 import CardListItem from '@/components/cards/CardListItem';
 import { Progress } from '@/components/ui/progress';
-import { formatType } from '@/lib/cardFormatting';
 import {
   getMaxCopies,
   isCardLegalForDeck,
@@ -23,7 +22,7 @@ import {
   MAX_SIDEBOARD,
   MIN_DECK_SIZE,
 } from '@/lib/deckRules';
-import { groupDeckEntries } from '@/lib/deckStats';
+import { groupDeckEntries, typeHeading } from '@/lib/deckStats';
 
 import type { Draft, Target } from '@/components/builder/useDeckBuilder';
 import type { BuilderCard } from '@/lib/builder-data';
@@ -298,9 +297,3 @@ type Props = {
   sets: { extras: HeroSet<BuilderCard>[]; signature: HeroSet<BuilderCard> };
   validation: ValidationResult;
 };
-
-function typeHeading(type: string, count: number) {
-  if (type === 'unknown') return 'Unknown cards';
-  if (count === 1) return formatType(type);
-  return type === 'ally' ? 'Allies' : `${formatType(type)}s`;
-}
