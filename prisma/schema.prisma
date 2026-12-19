@@ -98,6 +98,9 @@ model DeckCard {
   aspect              String?
   attack              Int?
   attackConsequential Int?      @map("attack_consequential")
+  baseThreat          Int?      @map("base_threat")
+  baseThreatFixed     Boolean   @default(false) @map("base_threat_fixed")
+  baseThreatStar      Boolean   @default(false) @map("base_threat_star")
   cost                Int?
   deckLimit           Int       @default(3) @map("deck_limit")
   health              Int?

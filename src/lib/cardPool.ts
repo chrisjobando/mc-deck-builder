@@ -1,6 +1,16 @@
+import { cappedCost, COST_BUCKETS, displayAspect } from '@/lib/cardFormatting';
 import { ALWAYS_OWNED_CODES } from '@/lib/packs';
 
 import type { DeckCard } from '@/lib/db';
+
+export const POOL_COSTS = [...COST_BUCKETS, 5] as const;
+
+export type PoolFilters = {
+  costs: number[];
+  origin: string;
+  query: string;
+  types: string[];
+};
 
 type Printing = Pick<
   DeckCard,
@@ -65,4 +75,20 @@ export function groupPrintings<T extends Printing>(cards: T[]) {
       packs: [...packs].sort(),
     };
   });
+}
+
+export function matchesPoolFilters(
+  card: Pick<DeckCard, 'aspect' | 'cost' | 'name' | 'text' | 'traits' | 'type'>,
+  { costs, origin, query, types }: PoolFilters
+) {
+  if (origin && displayAspect(card) !== origin) return false;
+  if (types.length && !types.includes(card.type)) return false;
+  if (costs.length) {
+    const bucket = cappedCost(card, POOL_COSTS[POOL_COSTS.length - 1]);
+    if (bucket === null || !costs.includes(bucket)) return false;
+  }
+  const text = query.trim().toLowerCase();
+  return (
+    !text || `${card.name} ${card.traits ?? ''} ${card.text ?? ''}`.toLowerCase().includes(text)
+  );
 }

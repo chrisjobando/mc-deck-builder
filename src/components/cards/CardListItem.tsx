@@ -1,16 +1,16 @@
 'use client';
 
 import AspectChip from '@/components/cards/AspectChip';
+import CardStats from '@/components/cards/CardStats';
 import QuantityControl from '@/components/cards/QuantityControl';
-import { displayAspect } from '@/lib/cardFormatting';
+import { displayAspect, formatCost } from '@/lib/cardFormatting';
 import { cn } from '@/lib/utils';
 
+import type { PrintedStats } from '@/lib/cardFormatting';
 import type { DeckCard } from '@/lib/db';
 
-type CardListItemCard = Pick<
-  DeckCard,
-  'aspect' | 'cost' | 'heroId' | 'id' | 'imageUrl' | 'isUnique' | 'name' | 'type'
->;
+type CardListItemCard = PrintedStats &
+  Pick<DeckCard, 'aspect' | 'cost' | 'heroId' | 'id' | 'imageUrl' | 'isUnique' | 'name' | 'type'>;
 
 type Props = {
   card: CardListItemCard;
@@ -43,11 +43,16 @@ export default function CardListItem({
         className
       )}
     >
-      <span className="mc-art aspect-[5/7] h-11 shrink-0 overflow-hidden">
+      <span
+        className="mc-art relative aspect-[5/7] h-11 shrink-0 overflow-hidden"
+        data-deck-card={card.id}
+      >
         {card.imageUrl && (
           <img
             alt=""
-            className="size-full object-cover"
+            className={
+              card.type === 'player_side_scheme' ? 'mc-scheme-portrait' : 'size-full object-cover'
+            }
             loading="lazy"
             onError={(event) => {
               event.currentTarget.hidden = true;
@@ -57,15 +62,16 @@ export default function CardListItem({
         )}
       </span>
       <span className="grid size-6 shrink-0 place-items-center rounded-md border bg-background text-xs font-bold tabular-nums empty:invisible">
-        {card.cost}
+        {formatCost(card.cost)}
       </span>
       <div className="min-w-0 flex-1">
         <div className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]">
           {card.isUnique ? <span aria-label="Unique">◇ </span> : null}
           {card.name}
         </div>
-        <div className="mt-1 flex items-center gap-1.5">
+        <div className="mt-1 flex flex-wrap items-center gap-1.5">
           <AspectChip aspect={displayAspect(card)} size="xs" />
+          <CardStats card={card} compact />
         </div>
       </div>
       <QuantityControl

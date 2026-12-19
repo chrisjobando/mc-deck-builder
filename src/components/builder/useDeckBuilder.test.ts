@@ -28,6 +28,18 @@ describe('builder edits', () => {
     expect(sameDeck(editDeck(next, { ...add, delta: -1 }), draft)).toBe(true);
   });
 
+  it('moves one copy in either direction without losing cards when a transfer is blocked', () => {
+    const move = { type: 'move', cardId: 'a', from: 'cards', max: 2 } as const;
+    const source = { ...draft, cards: [{ cardId: 'a', quantity: 2 }] };
+    const split = editDeck(source, move);
+    expect(split).toEqual({ ...draft, sideboard: draft.cards });
+    expect(editDeck(split, { ...move, from: 'sideboard' })).toEqual(source);
+    expect(editDeck(split, { ...move, max: 1 })).toEqual(split);
+    expect(editDeck(draft, { ...move, from: 'sideboard' })).toEqual(draft);
+    const full = { ...draft, sideboard: [{ cardId: 'b', quantity: 15 }] };
+    expect(editDeck(full, move)).toEqual(full);
+  });
+
   it('switches a single aspect without discarding cards and limits multiple picks', () => {
     const select = { type: 'aspect', aspect: 'Leadership', limit: 1 } as const;
     expect(editDeck(draft, select)).toEqual({ ...draft, aspects: ['Leadership'] });

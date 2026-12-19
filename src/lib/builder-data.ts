@@ -4,24 +4,32 @@ import { createDeckCatalog } from '@/lib/deckInput';
 import { displayHeroName, primaryHeroImage } from '@/lib/heroForms';
 import { heroSlug } from '@/lib/utils';
 
+import type { PrintedStats } from '@/lib/cardFormatting';
+import type { DeckCard } from '@/lib/db';
+
 export { heroSlug, WARLOCK_ID } from '@/lib/utils';
 
 /** Trimmed card shape for the /browse grid — only fields the browser renders/filters. */
-export type BrowseCard = {
-  aspect: string | null;
-  cost: number | null;
-  heroId: string | null;
-  id: string;
-  imageUrl: string | null;
-  isUnique: boolean;
-  name: string;
-  packCodes: string[];
-  packs: string[];
-  quantity: number;
-  text: string | null;
-  traits: string | null;
-  type: string;
-};
+export type BrowseCard = PrintedStats &
+  Pick<
+    DeckCard,
+    'resourceEnergy' | 'resourceMental' | 'resourcePhysical' | 'resourceWild' | 'setType'
+  > & {
+    aspect: string | null;
+    cost: number | null;
+    heroId: string | null;
+    id: string;
+    imageUrl: string | null;
+    isUnique: boolean;
+    name: string;
+    packCodes: string[];
+    packs: string[];
+    quantitiesByPack?: Record<string, number>;
+    quantity: number;
+    text: string | null;
+    traits: string | null;
+    type: string;
+  };
 
 export type BuilderCard = Awaited<ReturnType<typeof loadBuilderPool>>[number];
 
@@ -34,12 +42,25 @@ export async function loadBrowseCards(): Promise<BrowseCard[]> {
         { position: 'asc' },
         { code: 'asc' },
       ],
-      select: { name: true },
+      select: { code: true, name: true },
     }),
   ]);
   const rank = new Map(releases.map(({ name }, index) => [name, index]));
+  const packNames = new Map(releases.map(({ code, name }) => [code, name]));
   return cards.map((c) => ({
     aspect: c.aspect,
+    ...(c.type === 'ally' && {
+      attack: c.attack,
+      attackConsequential: c.attackConsequential,
+      health: c.health,
+      thwart: c.thwart,
+      thwartConsequential: c.thwartConsequential,
+    }),
+    ...(c.type === 'player_side_scheme' && {
+      baseThreat: c.baseThreat,
+      baseThreatFixed: c.baseThreatFixed,
+      baseThreatStar: c.baseThreatStar,
+    }),
     cost: c.cost,
     heroId: c.heroId,
     id: c.id,
@@ -50,7 +71,20 @@ export async function loadBrowseCards(): Promise<BrowseCard[]> {
     packs: c.packs.sort(
       (a, b) => (rank.get(a) ?? releases.length) - (rank.get(b) ?? releases.length)
     ),
+    ...(c.packs.length > 1 && {
+      quantitiesByPack: Object.fromEntries(
+        Object.entries(c.packQuantities).map(([code, quantity]) => [
+          packNames.get(code) ?? code,
+          quantity,
+        ])
+      ),
+    }),
     quantity: c.quantity,
+    resourceEnergy: c.resourceEnergy,
+    resourceMental: c.resourceMental,
+    resourcePhysical: c.resourcePhysical,
+    resourceWild: c.resourceWild,
+    setType: c.setType,
     text: c.text,
     traits: c.traits,
     type: c.type,
@@ -118,11 +152,17 @@ export async function loadBuilderData() {
 export async function loadBuilderPool(heroId?: string) {
   const cards = await prisma.deckCard.findMany({
     where: heroId ? { OR: [{ heroId }, { heroId: null, setType: null }] } : undefined,
-    orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    orderBy: [{ name: 'asc' }, { setPosition: 'asc' }, { id: 'asc' }],
     select: {
       aspect: true,
+      attack: true,
+      attackConsequential: true,
+      baseThreat: true,
+      baseThreatFixed: true,
+      baseThreatStar: true,
       cost: true,
       deckLimit: true,
+      health: true,
       heroId: true,
       id: true,
       imageUrl: true,
@@ -139,6 +179,8 @@ export async function loadBuilderPool(heroId?: string) {
       setPosition: true,
       setType: true,
       text: true,
+      thwart: true,
+      thwartConsequential: true,
       traits: true,
       type: true,
     },

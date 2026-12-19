@@ -1,9 +1,40 @@
+import type { DeckCard } from '@/lib/db';
+
 export const COST_BUCKETS = [0, 1, 2, 3, 4] as const;
 const G = (char: string) => `<span class="marvel-glyph">${char}</span>`;
+const NAME_ORDER = new Intl.Collator('en', { ignorePunctuation: true, sensitivity: 'base' });
 
-export function costBucket({ cost, type }: { cost: number | null; type: string }) {
+type PricedCard = { cost: number | null; type: string };
+
+export type PrintedStats = Partial<
+  Pick<
+    DeckCard,
+    | 'attack'
+    | 'attackConsequential'
+    | 'baseThreat'
+    | 'baseThreatFixed'
+    | 'baseThreatStar'
+    | 'health'
+    | 'thwart'
+    | 'thwartConsequential'
+  >
+>;
+
+export function cappedCost({ cost, type }: PricedCard, ceiling: number) {
   if (cost === null || cost < 0 || type === 'resource') return null;
-  return Math.min(cost, COST_BUCKETS[COST_BUCKETS.length - 1]);
+  return Math.min(cost, ceiling);
+}
+
+function cardSortKey(name: string) {
+  return name.replace(/^[\p{P}\s]*(?:(?:a|an|the)\s+)?/iu, '');
+}
+
+export function compareCardNames(a: string, b: string) {
+  return NAME_ORDER.compare(cardSortKey(a), cardSortKey(b)) || NAME_ORDER.compare(a, b);
+}
+
+export function costBucket(card: PricedCard) {
+  return cappedCost(card, COST_BUCKETS[COST_BUCKETS.length - 1]);
 }
 
 /**
@@ -33,6 +64,10 @@ export function formatCardText(text: string): string {
     .replace(/\n/g, '<br>');
 }
 
+export function formatCost(cost: number | null) {
+  return cost === -1 ? 'X' : cost;
+}
+
 export function formatTraits(traits: string | null | undefined): string[] {
   if (!traits) return [];
   return traits
@@ -43,4 +78,34 @@ export function formatTraits(traits: string | null | undefined): string[] {
 
 export function formatType(t: string): string {
   return t.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export function printedStats(card: PrintedStats & { type: string }): {
+  damage?: number;
+  label: string;
+  value: number | string;
+}[] {
+  if (card.type === 'ally') {
+    return [
+      { label: 'HP', value: card.health },
+      { label: 'THW', value: card.thwart, damage: card.thwartConsequential },
+      { label: 'ATK', value: card.attack, damage: card.attackConsequential },
+    ]
+      .filter(({ value }) => value !== undefined)
+      .map(({ damage, label, value }) => ({
+        ...(value != null && damage != null && damage > 0 && { damage }),
+        label,
+        value: value === -1 ? 'X' : (value ?? '—'),
+      }));
+  }
+  if (card.type === 'player_side_scheme' && card.baseThreat != null) {
+    const value = card.baseThreat === -1 ? 'X' : card.baseThreat;
+    return [
+      {
+        label: 'Threat',
+        value: `${value}${card.baseThreatStar ? '*' : ''}${card.baseThreatFixed ? '' : ' per player'}`,
+      },
+    ];
+  }
+  return [];
 }

@@ -13,7 +13,14 @@ import {
   DrawerTrigger,
 } from '@/components/ui/drawer';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { COST_BUCKETS, costBucket, displayAspect, formatType } from '@/lib/cardFormatting';
+import {
+  compareCardNames,
+  COST_BUCKETS,
+  costBucket,
+  displayAspect,
+  formatType,
+} from '@/lib/cardFormatting';
+import { groupHeroCopies } from '@/lib/heroSets';
 import { cn } from '@/lib/utils';
 
 import type { BrowseCard } from '@/lib/builder-data';
@@ -50,10 +57,16 @@ export default function CardBrowser({ cards }: Props) {
         `${card.name} ${card.traits ?? ''} ${card.text ?? ''}`.toLowerCase().includes(query)
       );
     });
-    return matches.sort(
-      (a, b) =>
+    const stacks = groupHeroCopies(
+      matches.map((card) => {
+        const quantity = pack ? card.quantitiesByPack?.[pack] : undefined;
+        return quantity === undefined ? card : { ...card, quantity };
+      })
+    );
+    return stacks.sort(
+      ([a], [b]) =>
         (sort === 'cost' && (a.cost ?? Infinity) - (b.cost ?? Infinity)) ||
-        NAME_ORDER.compare(a.name, b.name)
+        compareCardNames(a.name, b.name)
     );
   }, [cards, search, aspects, types, costs, pack, sort]);
 
@@ -280,9 +293,16 @@ export default function CardBrowser({ cards }: Props) {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 sm:gap-x-5 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-            {filtered.slice(0, visible).map((card) => (
-              <CardTile card={card} key={card.id} packs={card.packs} showCaption showSetQuantity />
+          <div className="grid grid-cols-2 gap-5 pt-3 pr-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+            {filtered.slice(0, visible).map((copies) => (
+              <CardTile
+                card={copies[0]}
+                copies={copies}
+                key={copies[0].id}
+                packs={copies[0].packs}
+                showCaption
+                showSetQuantity
+              />
             ))}
           </div>
           {visible < filtered.length && (
@@ -330,7 +350,6 @@ function FilterPopover({
   );
 }
 
-const NAME_ORDER = new Intl.Collator('en', { ignorePunctuation: true, sensitivity: 'base' });
 const PAGE = 60;
 type Props = { cards: BrowseCard[] };
 

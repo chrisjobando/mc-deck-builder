@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { groupHeroSets } from '@/lib/heroSets';
+import { groupHeroCopies, groupHeroSets } from '@/lib/heroSets';
 
 const card = {
   heroId: '59001a',
@@ -10,6 +10,59 @@ const card = {
   setPosition: 1,
   setType: 'hero',
 };
+
+it('stacks actual printings in set order without changing signature quantities or resources', () => {
+  const first = {
+    ...card,
+    id: '01043a',
+    name: 'Wakanda Forever!',
+    type: 'event',
+    text: 'Resolve abilities.',
+    quantity: 1,
+    imageUrl: 'first.png',
+    resourceEnergy: 1,
+    resourceWild: 0,
+  };
+  const last = {
+    ...first,
+    id: '01043d',
+    setPosition: 6,
+    quantity: 2,
+    imageUrl: 'last.png',
+    resourceEnergy: 0,
+    resourceWild: 1,
+  };
+  const { signature } = groupHeroSets([last, first], card.heroId);
+  const stacks = groupHeroCopies(signature.cards);
+  expect(stacks).toEqual([[first, last, last]]);
+  expect(signature).toMatchObject({ count: 3, cards: [first, last] });
+});
+
+it('uses each player printing’s quantity without merging same-title variants in Browse', () => {
+  const first = { ...card, heroId: null, setType: null, name: 'Event', type: 'event', text: null };
+  const other = { ...first, id: 'second', quantity: 1 };
+  expect(groupHeroCopies([first, other])).toEqual([[first, first], [other]]);
+});
+
+it('keeps different hero sets, titles, types and rules apart even when art is missing', () => {
+  const face = {
+    ...card,
+    quantity: 1,
+    name: 'Phoenix Force',
+    type: 'upgrade',
+    text: 'A',
+    imageUrl: null,
+  };
+  const separate = [
+    face,
+    { ...face, text: 'B' },
+    { ...face, type: 'event' },
+    { ...face, setType: 'Gift Deck' },
+    { ...face, heroId: 'another' },
+    { ...face, name: 'Other' },
+  ];
+  expect(groupHeroCopies(separate)).toEqual(separate.map((item) => [item]));
+});
 
 it('keeps both Hercules decks separate from signature cards and orders each set by position', () => {
   const { signature, extras } = groupHeroSets(
