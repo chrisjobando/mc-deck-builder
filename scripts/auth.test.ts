@@ -54,10 +54,10 @@ test('Astro serves the Auth.js routes without a database connection', async (t) 
   assert.equal(protectedRoute.status, 302);
   assert.equal(protectedRoute.headers.get('location'), '/api/auth/signin');
 
-  for (const path of ['/build', '/build?hero=01001a', '/build?deck=example']) {
-    const builder = await fetch(`${origin}${path}`, { redirect: 'manual' });
-    assert.equal(builder.status, 302);
-    const login = new URL(builder.headers.get('location') ?? '', origin);
+  for (const path of ['/build', '/build?hero=01001a', '/build?deck=example', '/decks']) {
+    const page = await fetch(`${origin}${path}`, { redirect: 'manual' });
+    assert.equal(page.status, 302);
+    const login = new URL(page.headers.get('location') ?? '', origin);
     assert.equal(login.pathname, '/api/auth/signin');
     assert.equal(login.searchParams.get('callbackUrl'), path);
   }

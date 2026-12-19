@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { matchesPoolFilters } from '@/lib/cardPool';
+import { browseQuantities, filterBrowsePacks, matchesPoolFilters } from '@/lib/cardPool';
 
 const card = {
   aspect: 'Justice',
@@ -11,6 +11,44 @@ const card = {
   type: 'event',
 };
 const filters = { costs: [], origin: '', query: '', types: [] };
+
+it('counts each printing within its product without duplicating the representative stack', () => {
+  const names = new Map([
+    ['core', 'Core Set'],
+    ['qsv', 'Quicksilver'],
+    ['mts', 'The Mad Titan’s Shadow'],
+  ]);
+  expect(
+    browseQuantities({ quantity: 3, packQuantities: { core: 3, qsv: 2, mts: 1 } }, names)
+  ).toEqual({
+    quantity: 3,
+    quantitiesByPack: { 'Core Set': 3, Quicksilver: 2, 'The Mad Titan’s Shadow': 1 },
+  });
+  expect(browseQuantities({ quantity: 1, packQuantities: { core: 2 } }, names)).toEqual({
+    quantity: 2,
+  });
+  expect(browseQuantities({ quantity: 4, packQuantities: {} }, names)).toEqual({ quantity: 4 });
+});
+
+it('matches any selected pack once and uses the matching printing for a single product', () => {
+  const reprint = {
+    name: 'Armored Vest',
+    packs: ['Core Set', 'Quicksilver', 'The Mad Titan’s Shadow'],
+    quantitiesByPack: { 'Core Set': 3, Quicksilver: 2, 'The Mad Titan’s Shadow': 1 },
+    quantity: 3,
+  };
+  const cards = [
+    reprint,
+    { name: 'Warlock', packs: ['Quicksilver'], quantity: 1 },
+    { name: 'Mockingbird', packs: ['Core Set'], quantity: 1 },
+  ];
+  const both = filterBrowsePacks(cards, new Set(['Core Set', 'Quicksilver']));
+  expect(both.map((card) => card.name)).toEqual(['Armored Vest', 'Warlock', 'Mockingbird']);
+  const one = filterBrowsePacks(cards, new Set(['Quicksilver', 'Drax']));
+  expect(one.map((card) => card.quantity)).toEqual([2, 1]);
+  expect(filterBrowsePacks(cards, new Set())).toEqual(cards);
+  expect(reprint.quantity).toBe(3);
+});
 
 it('combines origin, type and cost while matching any selected value within a row', () => {
   const choices = { ...filters, origin: 'Justice', types: ['ally', 'event'], costs: [0, 4] };

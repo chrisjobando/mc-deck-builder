@@ -36,6 +36,7 @@ const featured = core.filter(hero => hero.imageUrl).slice(0, 3);
         <a class="ob-button" data-variant="secondary" href="/browse">
           <Library className="size-4" /><span>Browse cards</span>
         </a>
+        {user && <a class="mc-action" href="/decks">My decks <ArrowRight className="size-4" /></a>}
       </div>
       <p class="text-sm text-muted-foreground tabular-nums">
         {heroes.length} heroes · {cardCount.toLocaleString('en-US')} player cards · {publicDeckCount.toLocaleString('en-US')} public decks

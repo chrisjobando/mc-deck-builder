@@ -1,0 +1,27 @@
+---
+import DeckLibrary from '@/components/decks/DeckLibrary';
+import PageShell from '@/layouts/PageShell.astro';
+import { getUser, getUserOwnedPacks } from '@/lib/auth';
+import { loadDeckLibrary } from '@/lib/builder-data';
+import { signInWithReturn } from '@/lib/clientFetch';
+import { summarizeDecks } from '@/lib/deckLibrary';
+import { getAvailableAspects } from '@/lib/deckRules';
+
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const user = await getUser(Astro);
+if (!user?.id) return Astro.redirect(signInWithReturn(Astro.url.pathname + Astro.url.search));
+
+const [library, packs] = await Promise.all([loadDeckLibrary(user.id), getUserOwnedPacks(user.id)]);
+const heroes = library.heroes.map(({ id, name, isMultiAspect, packName }) => ({
+  id, name, isMultiAspect, packName,
+}));
+---
+
+<PageShell title="My decks · MC Deckbuilder">
+  <DeckLibrary
+    available={getAvailableAspects(new Set(packs))}
+    client:load
+    decks={summarizeDecks(library)}
+    heroes={heroes}
+  />
+</PageShell>

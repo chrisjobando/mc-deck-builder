@@ -1,5 +1,5 @@
 ---
-import { BookOpen, Layers, Monitor, Moon, Sun, Users } from 'lucide-react';
+import { BookOpen, Layers, Library, Monitor, Moon, Sun, Users } from 'lucide-react';
 
 import MobileNav from '@/components/app/MobileNav';
 import UserMenu from '@/components/app/UserMenu';
@@ -12,6 +12,7 @@ const navItems = [
   { href: '/heroes', label: 'Heroes', Icon: Users },
   { href: '/browse', label: 'Browse', Icon: BookOpen },
   { href: '/build', label: 'Build', Icon: Layers },
+  { href: '/decks', label: 'Decks', Icon: Library },
 ];
 const themes = [
   { Icon: Monitor, label: 'System', value: 'system' },
@@ -25,13 +26,13 @@ function isActive(href: string) {
 ---
 
 <header class="@container sticky top-0 z-40 border-b border-border bg-card">
-  <div class="mx-auto flex min-h-16 max-w-7xl items-center gap-2 px-4 @3xl:gap-8">
+  <div class="mx-auto flex min-h-16 max-w-7xl items-center gap-2 px-4 @4xl:gap-8">
     <a aria-label="MC Deckbuilder home" class="flex items-center gap-2 font-heading text-lg font-bold tracking-tight @2xl:text-xl" href="/">
       <img alt="" class="size-9 shrink-0" height="36" src="/favicon.svg" width="36" />
       <span>MC<span class="hidden @sm:inline"> Deckbuilder</span></span>
     </a>
 
-    <nav aria-label="Main" class="hidden items-center gap-1 @3xl:flex">
+    <nav aria-label="Main" class="hidden items-center gap-1 @4xl:flex">
       {
         navItems.map(({ Icon, href, label }) => (
           <a
@@ -45,7 +46,7 @@ function isActive(href: string) {
       }
     </nav>
 
-    <div class="ml-auto flex items-center gap-1 @3xl:gap-5">
+    <div class="ml-auto flex items-center gap-1 @4xl:gap-5">
       <fieldset class="mc-segments flex-nowrap gap-0 bg-background p-0.5">
         <legend class="sr-only">Color theme</legend>
         {themes.map(({ Icon, label, value }) => (
@@ -63,10 +64,10 @@ function isActive(href: string) {
           radio.checked = radio.value === (document.documentElement.dataset.theme ?? 'system');
         });
       </script>
-      <div class="hidden @3xl:block">
+      <div class="hidden @4xl:block">
         <UserMenu client:load currentPath={currentPath} user={user} />
       </div>
-      <div class="@3xl:hidden">
+      <div class="@4xl:hidden">
         <MobileNav client:load currentPath={currentPath} navItems={navItems.map(({href,label})=>({href,label}))} user={user} />
       </div>
     </div>

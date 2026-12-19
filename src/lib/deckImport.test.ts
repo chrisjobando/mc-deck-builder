@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { countOwned, groupPrintings } from '@/lib/cardPool';
 import { parseImportSource, parseMarvelDeck, resolveImport } from '@/lib/deckImport';
 import { createDeckCatalog, DeckInputError, prepareDeck, prepareDeckUpdate } from '@/lib/deckInput';
+import { summarizeDecks } from '@/lib/deckLibrary';
 
 const card = {
   aspect: 'Justice',
@@ -59,6 +60,53 @@ it('allows unpublishing a legacy deck but validates its cards before publishing 
 });
 
 describe('deck imports', () => {
+  it('distinguishes an unavailable source hero from a missing choice', () => {
+    const list = parseMarvelDeck({ id: 1, hero_code: 'unknown', slots: { a: 1 } }, 1);
+    expect(() => resolveImport(list, options, catalog)).toThrow(/not available/);
+    const missing = parseMarvelDeck(
+      { id: 1, hero_code: '', meta: { aspect: 'leadership' }, slots: { a: 1 } },
+      1
+    );
+    expect(resolveImport(missing, options, catalog).data).toMatchObject(options);
+  });
+
+  it('summarizes a private import with its kit once, excluding sideboard and set-aside cards', () => {
+    const { data } = resolveImport(
+      parseMarvelDeck({ id: 1, slots: { a: 1, b: 2, c: 2 } }, 1),
+      options,
+      catalog
+    );
+    const deck = {
+      ...data,
+      id: 'saved',
+      updatedAt: new Date(),
+      sideboard: [{ cardId: 'd', quantity: 1 }],
+    };
+    const summaries = summarizeDecks({
+      cards: [...pool, { ...pool[1], id: 'extra', allIds: ['extra'], isPermanent: true }],
+      decks: [
+        deck,
+        { ...deck, id: 'old', cards: [{ cardId: 'missing', quantity: 1 }] },
+        { ...deck, id: 'bad', cards: null },
+      ],
+      heroes: [
+        {
+          ...hero,
+          aliases: [],
+          slug: 'spider-man',
+          imageUrl: null,
+          packCode: 'core',
+          packName: 'Core',
+        },
+      ],
+    });
+    expect(summaries).toMatchObject([
+      { id: 'saved', total: 5, status: 'Draft' },
+      { id: 'old', total: 3, status: 'Needs edits' },
+      { id: 'bad', total: undefined, status: 'Unavailable' },
+    ]);
+  });
+
   it.each([
     ['42', 'decklist'],
     ['https://marvelcdb.com/decklist/view/42/example-1.0', 'decklist'],

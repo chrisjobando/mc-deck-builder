@@ -158,7 +158,8 @@ type Props = {
   disabled?: boolean;
   /** Optional callback when the Add button is clicked. If omitted, no Add button renders. */
   onAdd?: (card: CardTileCard) => void;
-  packs?: readonly string[];
+  packs?: readonly { name: string; quantity: number }[];
+  selectedPacks?: ReadonlySet<string>;
   showCaption?: boolean;
   /** Show printed copies when there is no deck count. */
   showSetQuantity?: boolean;
@@ -183,6 +184,7 @@ export default function CardTile({
   disabled,
   onAdd,
   packs,
+  selectedPacks,
   showCaption,
   showSetQuantity,
 }: Props) {
@@ -200,14 +202,21 @@ export default function CardTile({
   const traits = formatTraits(card.traits);
   const canAdd = !!onAdd && !disabled;
   const inDeck = count && count > 0 ? count : 0;
-  const quantity = copies?.length ?? card.quantity;
+  const stackSize = copies?.length ?? card.quantity;
+  const included = selectedPacks?.size
+    ? packs?.filter(({ name }) => selectedPacks.has(name))
+    : packs;
+  const acrossPacks = included && included.length > 1;
+  const quantity = acrossPacks ? included.reduce((sum, pack) => sum + pack.quantity, 0) : stackSize;
   const active = copies?.[index];
-  const stacked = copies && quantity > 1;
+  const stacked = copies && stackSize > 1 && !acrossPacks;
   const countDescription = inDeck
     ? `, ${inDeck} in ${countLabel}`
-    : stacked
-      ? `, ${quantity} copies`
-      : '';
+    : acrossPacks
+      ? `, ${quantity} copies across ${included.length} packs`
+      : stacked
+        ? `, ${quantity} copies`
+        : '';
 
   const detailsButton = (
     <button
@@ -233,7 +242,7 @@ export default function CardTile({
               const depth = open && position > index ? position - 1 : position;
               const style: CSSProperties & { '--depth': number; '--offset': string } = {
                 '--depth': depth,
-                '--offset': `${depth * Math.min(4, 12 / Math.max(1, quantity - 1))}px`,
+                '--offset': `${depth * Math.min(4, 12 / Math.max(1, stackSize - 1))}px`,
               };
               return (
                 <div
@@ -342,19 +351,41 @@ export default function CardTile({
           </DialogHeader>
           <CardDetails card={active ?? card} count={inDeck} countLabel={countLabel}>
             {stacked && <CopySelector copies={copies} index={index} onSelect={setIndex} />}
+            {acrossPacks && active && (
+              <div className="flex flex-wrap justify-center gap-2 text-sm">
+                <ResourcePips card={active} showLabels />
+              </div>
+            )}
           </CardDetails>
           {packs && packs.length > 0 && (
             <section aria-label="Available in" className="min-w-0 space-y-3 border-t pt-4">
-              <h3 className="flex items-center gap-2 text-base font-semibold">
+              <h3 className="flex flex-wrap items-center gap-2 text-base font-semibold">
                 Available in
                 <span className="mc-count">
-                  {packs.length} {packs.length === 1 ? 'pack' : 'packs'}
+                  {selectedPacks?.size ? (
+                    `${quantity} ${quantity === 1 ? 'copy' : 'copies'} in selection`
+                  ) : (
+                    <>
+                      {acrossPacks && `${quantity} copies · `}
+                      {packs.length} {packs.length === 1 ? 'pack' : 'packs'}
+                    </>
+                  )}
                 </span>
               </h3>
-              <ol className="flex flex-wrap gap-2">
-                {packs.map((pack) => (
-                  <li className="mc-badge" key={pack}>
-                    {pack}
+              <ol className="grid gap-x-5 divide-y divide-border/60 text-sm sm:grid-cols-2">
+                {packs.map(({ name, quantity }) => (
+                  <li
+                    className={cn(
+                      'flex items-baseline justify-between gap-2 py-2',
+                      selectedPacks?.has(name) && 'font-semibold text-ring'
+                    )}
+                    key={name}
+                  >
+                    <span>
+                      {selectedPacks?.has(name) && <span className="sr-only">Selected: </span>}
+                      {name}
+                    </span>
+                    <span className="shrink-0 font-semibold tabular-nums">×{quantity}</span>
                   </li>
                 ))}
               </ol>

@@ -29,6 +29,20 @@ type Printing = Pick<
   | 'text'
 >;
 
+export function browseQuantities(
+  card: { packQuantities: Record<string, number>; quantity: number },
+  packNames: ReadonlyMap<string, string>
+) {
+  const byName = new Map<string, number>();
+  for (const [code, quantity] of Object.entries(card.packQuantities)) {
+    const name = packNames.get(code) ?? code;
+    byName.set(name, (byName.get(name) ?? 0) + quantity);
+  }
+  if (byName.size <= 1) return { quantity: byName.values().next().value ?? card.quantity };
+  // Keep the representative stack small. The badge sums the pack counts, not the artwork.
+  return { quantity: card.quantity, quantitiesByPack: Object.fromEntries(byName) };
+}
+
 export function countOwned(
   card: { packQuantities: Record<string, number> },
   ownedPacks: ReadonlySet<string>
@@ -38,6 +52,19 @@ export function countOwned(
       sum + (ALWAYS_OWNED_CODES.has(code) || ownedPacks.has(code) ? quantity : 0),
     0
   );
+}
+
+export function filterBrowsePacks<
+  T extends { packs: string[]; quantitiesByPack?: Record<string, number>; quantity: number },
+>(cards: T[], selected: ReadonlySet<string>): T[] {
+  if (!selected.size) return cards;
+  return cards.flatMap((card) => {
+    const matches = card.packs.filter((name) => selected.has(name));
+    if (!matches.length) return [];
+    // Only one matching product needs a navigable stack of its actual copies.
+    const quantity = matches.length === 1 ? card.quantitiesByPack?.[matches[0]] : undefined;
+    return [quantity === undefined ? card : { ...card, quantity }];
+  });
 }
 
 export function groupPrintings<T extends Printing>(cards: T[]) {

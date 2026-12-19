@@ -1,11 +1,13 @@
-import { Check, Layers, Search, SlidersHorizontal } from 'lucide-react';
+import { Layers, Search, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 
 import CardPeek from '@/components/builder/CardPeek';
 import PoolDetails from '@/components/builder/PoolDetails';
 import { PoolRow } from '@/components/builder/PoolRow';
+import AspectMark from '@/components/cards/AspectMark';
 import CardGrid from '@/components/cards/CardGrid';
 import { useCardPickup } from '@/components/cards/useCardPickup';
+import FilterResults from '@/components/ui/FilterResults';
 import { compareCardNames, formatType } from '@/lib/cardFormatting';
 import { countOwned, matchesPoolFilters, POOL_COSTS } from '@/lib/cardPool';
 import {
@@ -130,13 +132,8 @@ export default function CardPool({
                   }}
                   type="button"
                 >
-                  <span
-                    aria-hidden
-                    className="size-3 rounded-full"
-                    style={{ backgroundColor: `var(--color-aspect-${aspect.toLowerCase()})` }}
-                  />
+                  <AspectMark aspect={aspect} />
                   {aspect}
-                  {active && <Check className="size-4" />}
                 </button>
               );
             })}
@@ -274,29 +271,29 @@ export default function CardPool({
               No cards match. Try another search{ownedOnly ? ' or turn off Owned only' : ''}.
             </p>
           )}
-          {results.length > 0 && (
-            <ul
-              aria-label="Matching cards"
-              className="ob-surface divide-y overflow-clip p-0 [&_button]:scroll-mt-28 [&_button]:scroll-mb-24"
-            >
-              {results.slice(0, visible).map(({ card, owned }) => (
-                <PoolRow
-                  card={card}
-                  count={counts[target].get(card.id) ?? 0}
-                  disabled={saving}
-                  full={target === 'sideboard' && sideCount >= MAX_SIDEBOARD}
-                  inDeck={counts.cards.has(card.id)}
-                  key={card.id}
-                  max={getMaxCopies(card, hero.id)}
-                  onChange={onChange}
-                  onOpen={openCard}
-                  onPeek={preview}
-                  owned={ownedPacks.size || ownedOnly ? owned : null}
-                  target={target}
-                />
-              ))}
-            </ul>
-          )}
+          <FilterResults
+            as="ul"
+            className="ob-surface divide-y overflow-clip p-0 [&_button]:scroll-mt-28 [&_button]:scroll-mb-24"
+            label="Matching cards"
+            results={results}
+          >
+            {results.slice(0, visible).map(({ card, owned }) => (
+              <PoolRow
+                card={card}
+                count={counts[target].get(card.id) ?? 0}
+                disabled={saving}
+                full={target === 'sideboard' && sideCount >= MAX_SIDEBOARD}
+                inDeck={counts.cards.has(card.id)}
+                key={card.id}
+                max={getMaxCopies(card, hero.id)}
+                onChange={onChange}
+                onOpen={openCard}
+                onPeek={preview}
+                owned={ownedPacks.size || ownedOnly ? owned : null}
+                target={target}
+              />
+            ))}
+          </FilterResults>
           {visible < results.length && (
             <button
               className="ob-button"
@@ -360,13 +357,7 @@ function FilterRow<T extends string | number>({
             onClick={() => onSelect(option)}
             type="button"
           >
-            {label === 'Origin' && option !== '' && (
-              <span
-                aria-hidden
-                className="size-2 rounded-sm"
-                style={{ backgroundColor: `var(--color-aspect-${String(option).toLowerCase()})` }}
-              />
-            )}
+            {label === 'Origin' && option !== '' && <AspectMark aspect={String(option)} compact />}
             {typeof option === 'number'
               ? option === 5
                 ? '5+'

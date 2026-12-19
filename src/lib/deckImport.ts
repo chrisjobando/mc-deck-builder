@@ -81,7 +81,8 @@ export function parseMarvelDeck(value: unknown, expectedId: number): ImportList 
   return {
     aspects: aspects.length ? aspects : undefined,
     entries,
-    heroCardId: typeof value.hero_code === 'string' ? value.hero_code : undefined,
+    heroCardId:
+      typeof value.hero_code === 'string' ? value.hero_code.trim() || undefined : undefined,
     kind: 'codes',
     name: typeof value.name === 'string' ? value.name : undefined,
   };
@@ -94,8 +95,13 @@ export function resolveImport(
 ) {
   const heroCardId = list.heroCardId ?? options.heroCardId;
   const hero = typeof heroCardId === 'string' && catalog.heroes.get(heroCardId);
+  if (list.heroCardId && !hero) {
+    throw new DeckInputError(`MarvelCDB hero ${list.heroCardId} is not available in this catalog.`);
+  }
   const required = hero ? getMaxAspects(hero) : 0;
-  const aspects = list.aspects?.length === required ? list.aspects : options.aspects;
+  // When a source has no hero, the import form asks for both choices together.
+  const useSource = list.heroCardId || options.aspects === undefined;
+  const aspects = useSource && list.aspects?.length === required ? list.aspects : options.aspects;
   if (!hero || !Array.isArray(aspects) || aspects.length !== required || !aspects.every(isAspect)) {
     throw new DeckInputError('Choose a hero and aspects to import this deck.', {
       heroCardId: hero ? hero.id : null,

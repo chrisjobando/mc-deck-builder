@@ -57,6 +57,10 @@ Search the card pool by name, trait or rules text. Choose an origin, then combin
 
 Hover or focus a row on desktop to preview the card beside it. Press Escape to dismiss the preview, or open the row to see full details. Closing a dialog returns the artwork to its original tile or row when the same face is still visible. On phones, tap the row to open the details drawer. Card motion follows your device’s reduced-motion setting.
 
+**Browse** starts with player cards. Turn on **Include hero cards** to add hero-specific cards alongside the selected aspects. Search, type, cost and pack filters apply to both. **Reset** returns to player cards only.
+
+Search and filter results in Browse, Heroes, the hero picker and the builder briefly fade and slide into place. Turn on reduced motion in your device settings to skip these transitions.
+
 Browse and the builder’s card pool ignore punctuation and a leading **A**, **An** or **The** when sorting by name. For example, **The Bifrost** sorts under B. Printed titles, search text and hero set order are unchanged.
 
 Player side schemes fit portrait slots in grids, then turn to landscape in the dialog. Floating previews stay landscape. **Threat** shows the printed starting value; “per player” scales with player count and `*` refers to the card’s rules. Allies show HP, THW and ATK. Each star beneath an ally’s THW or ATK represents one consequential damage for using that action. As on the printed cards, THW is blue, ATK red, DEF green and alter-ego REC yellow. `X` is variable and `—` means no printed value.
@@ -69,11 +73,21 @@ In **Your deck**, collapse a card type to shorten the list or use the shortcuts 
 
 Once you’ve chosen your aspects, the starter shortcut moves out of the card pool. You can still load an available starter from **Your deck** until you add a card to the main deck. The builder keeps your name and sideboard and asks before replacing an aspect selection.
 
-**Save** creates a private deck and replaces the address with `/build?deck=<id>`. Bookmark that address to edit it again. Only the owner can open the editor. **Save & view** opens a read-only summary. Leaving with unsaved edits prompts for confirmation.
+**Save** creates a private deck and replaces the address with `/build?deck=<id>`. Return to it from **Decks** (`/decks`). Only the owner can open the editor. **Save & view** opens a read-only summary. Leaving with unsaved edits prompts for confirmation.
 
 Open **Your deck** (on phones, tap **View deck**) to inspect the signature kit and extra sets, including Doctor Strange’s Invocation Deck, Storm’s Weather Deck and both of Hercules’s decks. Extra sets are read-only, separate from the sideboard and excluded from deck size and statistics. The picker and identity preview start on the first hero form. Under **View identity**, switch forms or flip to the alter-ego side. Landscape forms such as Archangel unfold along the center.
 
-Hero set grids and Browse stack matching hero cards in printed order. Select a numbered copy under the artwork, or use the arrow keys while the selector has focus. Each copy shows its printed resources, even when multiple copies share an illustration or scan. The badge shows the full quantity even while one copy is lifted. Browse uses the representative printing’s quantity unless you filter by pack, in which case it shows the quantity from that pack. It does not add up reprints across products.
+### My decks and import
+
+**Decks** lists your saved decks, most recently updated first. **Draft** means the deck is outside the 40–50 card range. **Needs edits** indicates another rules issue. Select a deck to edit it, or use the trash icon to permanently delete it after confirmation.
+
+Choose **Import** and paste a shared MarvelCDB deck link, a published decklist ID, or a card list with one entry per line (for example, `2x Clear the Area`). Choose a hero and aspects for text lists or when prompted. Correct unknown names in place; for ambiguous names, substitute the suggested card code with a quantity, such as `1x 04045`. **Import & edit** creates a private copy and opens it immediately, without a second save.
+
+### Card copies and packs
+
+Hero set grids and Browse stack matching hero cards in printed order. Select a numbered copy under the artwork, or use the arrow keys while the selector has focus. Each copy shows its printed resources, even when multiple copies share an illustration or scan. The badge shows the full quantity even while one copy is lifted.
+
+In Browse, **All packs** shows the total printed copies of a card across products, not a deck limit or your owned quantity. Open **All packs** (on phones, **Filters → Packs**) to search and select multiple packs. Cards from any selected pack appear once, with the badge showing the combined quantity from those packs. **Available in** highlights the selected packs in the full breakdown. **Clear packs** restores all products without clearing your other filters. Identical reprints share one representative stack; hero-set copies keep their individual artwork and resources.
 
 Sync cards before starter decks. For databases synced before the Spider-Woman fix, preview `pnpm db:sync --pack trors --only deck --dry-run`, then run it without `--dry-run` after confirming the target. This links her four aspect-colored events to her signature kit. To add a starter, map its hero code to a published MarvelCDB decklist ID in `scripts/sync-precons.ts`. The preview checks the hero, signature quantities and deck rules. Invalid lists are reported and skipped without replacing saved starters.
 

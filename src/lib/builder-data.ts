@@ -1,8 +1,11 @@
-import { groupPrintings } from '@/lib/cardPool';
+import { browseQuantities, groupPrintings } from '@/lib/cardPool';
 import { prisma } from '@/lib/db';
 import { createDeckCatalog } from '@/lib/deckInput';
+import { isDeckJson } from '@/lib/deckRules';
 import { displayHeroName, primaryHeroImage } from '@/lib/heroForms';
 import { heroSlug } from '@/lib/utils';
+
+import type { Prisma } from '@prisma/client';
 
 import type { PrintedStats } from '@/lib/cardFormatting';
 import type { DeckCard } from '@/lib/db';
@@ -71,15 +74,7 @@ export async function loadBrowseCards(): Promise<BrowseCard[]> {
     packs: c.packs.sort(
       (a, b) => (rank.get(a) ?? releases.length) - (rank.get(b) ?? releases.length)
     ),
-    ...(c.packs.length > 1 && {
-      quantitiesByPack: Object.fromEntries(
-        Object.entries(c.packQuantities).map(([code, quantity]) => [
-          packNames.get(code) ?? code,
-          quantity,
-        ])
-      ),
-    }),
-    quantity: c.quantity,
+    ...browseQuantities(c, packNames),
     resourceEnergy: c.resourceEnergy,
     resourceMental: c.resourceMental,
     resourcePhysical: c.resourcePhysical,
@@ -150,8 +145,12 @@ export async function loadBuilderData() {
 }
 
 export async function loadBuilderPool(heroId?: string) {
+  return loadCards(heroId ? { OR: [{ heroId }, { heroId: null, setType: null }] } : undefined);
+}
+
+async function loadCards(where?: Prisma.DeckCardWhereInput) {
   const cards = await prisma.deckCard.findMany({
-    where: heroId ? { OR: [{ heroId }, { heroId: null, setType: null }] } : undefined,
+    where,
     orderBy: [{ name: 'asc' }, { setPosition: 'asc' }, { id: 'asc' }],
     select: {
       aspect: true,
@@ -197,6 +196,38 @@ export async function loadDeckCatalog(heroId?: string) {
     }),
   ]);
   return createDeckCatalog(cards, heroes);
+}
+
+export async function loadDeckLibrary(userId: string) {
+  const [decks, heroes] = await Promise.all([
+    prisma.deck.findMany({
+      where: { userId },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+      select: {
+        aspects: true,
+        cards: true,
+        heroCardId: true,
+        id: true,
+        name: true,
+        sideboard: true,
+        updatedAt: true,
+      },
+    }),
+    loadHeroList(),
+  ]);
+  const ids = new Set<string>();
+  const heroIds = new Set<string>();
+  for (const deck of decks) {
+    heroIds.add(deck.heroCardId);
+    for (const pile of [deck.cards, deck.sideboard]) {
+      if (!isDeckJson(pile)) continue;
+      for (const { cardId } of pile) ids.add(cardId);
+    }
+  }
+  const cards = decks.length
+    ? await loadCards({ OR: [{ heroId: { in: [...heroIds] } }, { id: { in: [...ids] } }] })
+    : [];
+  return { cards, decks, heroes };
 }
 
 export async function loadEncounterSets() {

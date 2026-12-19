@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 
 import EmptyState from '@/components/app/EmptyState';
 import HeroCardTile from '@/components/heroes/HeroCardTile';
+import FilterResults from '@/components/ui/FilterResults';
 
 import type { HeroListItem } from '@/components/heroes/HeroCardTile';
 
@@ -65,7 +66,7 @@ export default function HeroGrid({ heroes, pickForDeck = false }: Props) {
         {filtered.length} {filtered.length === 1 ? 'hero' : 'heroes'}
       </div>
 
-      {filtered.length === 0 ? (
+      {filtered.length === 0 && (
         <div className="space-y-3">
           <EmptyState body="Try a different name or pack." icon={Search} title="No heroes found" />
           <button
@@ -80,17 +81,19 @@ export default function HeroGrid({ heroes, pickForDeck = false }: Props) {
             <span>Reset filters</span>
           </button>
         </div>
-      ) : (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-          {filtered.map((hero) => (
-            <HeroCardTile
-              hero={hero}
-              href={pickForDeck ? `/build?hero=${encodeURIComponent(hero.id)}` : undefined}
-              key={hero.id}
-            />
-          ))}
-        </div>
       )}
+      <FilterResults
+        className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
+        results={filtered}
+      >
+        {filtered.map((hero) => (
+          <HeroCardTile
+            hero={hero}
+            href={pickForDeck ? `/build?hero=${encodeURIComponent(hero.id)}` : undefined}
+            key={hero.id}
+          />
+        ))}
+      </FilterResults>
     </div>
   );
 }

@@ -1,8 +1,9 @@
 'use client';
 
-import { Check, ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
+import AspectMark from '@/components/cards/AspectMark';
 import CardTile from '@/components/cards/CardTile';
 import {
   Drawer,
@@ -12,6 +13,7 @@ import {
   DrawerTitle,
   DrawerTrigger,
 } from '@/components/ui/drawer';
+import FilterResults from '@/components/ui/FilterResults';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   compareCardNames,
@@ -20,65 +22,70 @@ import {
   displayAspect,
   formatType,
 } from '@/lib/cardFormatting';
+import { filterBrowsePacks } from '@/lib/cardPool';
 import { groupHeroCopies } from '@/lib/heroSets';
 import { cn } from '@/lib/utils';
 
 import type { BrowseCard } from '@/lib/builder-data';
 
-const ASPECT_ORDER = ['Aggression', 'Justice', 'Leadership', 'Protection', 'Pool', 'Basic', 'Hero'];
+const ASPECT_ORDER = ['Aggression', 'Justice', 'Leadership', 'Protection', 'Pool', 'Basic'];
 
 export default function CardBrowser({ cards }: Props) {
   const [search, setSearch] = useState('');
+  const [includeHeroes, setIncludeHeroes] = useState(false);
   const [aspects, setAspects] = useState<Set<string>>(new Set());
   const [types, setTypes] = useState<Set<string>>(new Set());
   const [costs, setCosts] = useState<Set<number>>(new Set());
-  const [pack, setPack] = useState('');
+  const [packs, setPacks] = useState<Set<string>>(new Set());
+  const [packReset, setPackReset] = useState(0);
   const [sort, setSort] = useState('name');
   const [visible, setVisible] = useState(PAGE);
 
+  const playerCards = useMemo(() => cards.filter((card) => !card.heroId), [cards]);
+  const pool = includeHeroes ? cards : playerCards;
   const aspectOptions = useMemo(() => {
-    const present = new Set(cards.map(displayAspect));
+    const present = new Set(playerCards.map(displayAspect));
     return ASPECT_ORDER.filter((a) => present.has(a));
-  }, [cards]);
-  const typeOptions = useMemo(() => [...new Set(cards.map((c) => c.type))].sort(), [cards]);
+  }, [playerCards]);
+  const typeOptions = useMemo(
+    () => [...new Set([...pool.map((card) => card.type), ...types])].sort(),
+    [pool, types]
+  );
   const packOptions = useMemo(() => [...new Set(cards.flatMap((c) => c.packs))].sort(), [cards]);
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
-    const matches = cards.filter((card) => {
-      if (aspects.size && !aspects.has(displayAspect(card))) return false;
+    const matches = pool.filter((card) => {
+      if (!card.heroId && aspects.size && !aspects.has(displayAspect(card))) return false;
       if (types.size && !types.has(card.type)) return false;
       if (costs.size) {
         const bucket = costBucket(card);
         if (bucket === null || !costs.has(bucket)) return false;
       }
-      if (pack && !card.packs.includes(pack)) return false;
       return (
         !query ||
         `${card.name} ${card.traits ?? ''} ${card.text ?? ''}`.toLowerCase().includes(query)
       );
     });
-    const stacks = groupHeroCopies(
-      matches.map((card) => {
-        const quantity = pack ? card.quantitiesByPack?.[pack] : undefined;
-        return quantity === undefined ? card : { ...card, quantity };
-      })
-    );
+    const stacks = groupHeroCopies(filterBrowsePacks(matches, packs));
     return stacks.sort(
       ([a], [b]) =>
         (sort === 'cost' && (a.cost ?? Infinity) - (b.cost ?? Infinity)) ||
         compareCardNames(a.name, b.name)
     );
-  }, [cards, search, aspects, types, costs, pack, sort]);
+  }, [pool, search, aspects, types, costs, packs, sort]);
 
   const count = filtered.length.toLocaleString('en-US');
-  const active = aspects.size + types.size + costs.size + Number(!!pack);
+  const active = aspects.size + types.size + costs.size + packs.size;
+  const showReset = filtered.length > 0 && (active > 0 || !!search || includeHeroes);
 
   function reset() {
     setSearch('');
+    setIncludeHeroes(false);
     setAspects(new Set());
     setTypes(new Set());
     setCosts(new Set());
-    setPack('');
+    setPacks(new Set());
+    setPackReset((version) => version + 1);
     setVisible(PAGE);
   }
 
@@ -89,7 +96,7 @@ export default function CardBrowser({ cards }: Props) {
         return (
           <button
             aria-pressed={selected}
-            className="ob-button gap-2"
+            className="ob-button gap-2 px-3 @5xl:px-4"
             data-variant="secondary"
             key={aspect}
             onClick={() => {
@@ -98,13 +105,8 @@ export default function CardBrowser({ cards }: Props) {
             }}
             type="button"
           >
-            <span
-              aria-hidden
-              className="size-3 rounded-full ring-1 ring-black/15"
-              style={{ backgroundColor: `var(--color-aspect-${aspect.toLowerCase()})` }}
-            />
+            <AspectMark aspect={aspect} />
             {aspect}
-            {selected && <Check aria-hidden className="size-4" />}
           </button>
         );
       })}
@@ -149,21 +151,16 @@ export default function CardBrowser({ cards }: Props) {
     </div>
   );
 
-  const packSelect = (
-    <select
-      aria-label="Pack"
-      className="ob-control truncate text-sm font-medium"
-      onChange={(event) => {
-        setPack(event.target.value);
+  const packChoices = (
+    <PackChoices
+      key={packReset}
+      onChange={(next) => {
+        setPacks(next);
         setVisible(PAGE);
       }}
-      value={pack}
-    >
-      <option value="">All packs</option>
-      {packOptions.map((name) => (
-        <option key={name}>{name}</option>
-      ))}
-    </select>
+      options={packOptions}
+      selected={packs}
+    />
   );
 
   const resetButton = (
@@ -217,7 +214,7 @@ export default function CardBrowser({ cards }: Props) {
                 setSearch(event.target.value);
                 setVisible(PAGE);
               }}
-              placeholder="Search cards"
+              placeholder="Search"
               type="search"
               value={search}
             />
@@ -229,12 +226,15 @@ export default function CardBrowser({ cards }: Props) {
             <FilterPopover count={costs.size} label="Cost">
               {costChoices}
             </FilterPopover>
-            <div className={cn('w-44 lg:w-56', pack && 'rounded-lg ring-2 ring-ring')}>
-              {packSelect}
-            </div>
+            <FilterPopover count={packs.size} label="Packs">
+              {packChoices}
+            </FilterPopover>
           </div>
           <Drawer>
-            <DrawerTrigger className="ob-button gap-2 @2xl:hidden" data-variant="secondary">
+            <DrawerTrigger
+              className="ob-button w-26 shrink-0 gap-1 px-1.5 text-sm tabular-nums @2xl:hidden"
+              data-variant="secondary"
+            >
               <SlidersHorizontal aria-hidden className="size-4" />
               Filters{active > 0 && ` (${active})`}
             </DrawerTrigger>
@@ -259,12 +259,12 @@ export default function CardBrowser({ cards }: Props) {
                   {costChoices}
                 </fieldset>
                 <fieldset>
-                  <legend className="mb-2 font-semibold">Pack</legend>
-                  {packSelect}
-                </fieldset>
-                <fieldset>
                   <legend className="mb-1 font-semibold">Type</legend>
                   {typeChoices}
+                </fieldset>
+                <fieldset className="min-w-0">
+                  <legend className="mb-2 font-semibold">Packs</legend>
+                  {packChoices}
                 </fieldset>
               </div>
               <div className="flex items-center justify-between gap-3 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
@@ -278,45 +278,59 @@ export default function CardBrowser({ cards }: Props) {
             </DrawerContent>
           </Drawer>
         </div>
-        <div className="hidden flex-wrap items-center justify-between gap-2 @2xl:flex">
-          {aspectChoices}
-          {filtered.length > 0 && (active > 0 || search) && resetButton}
+        <div className="flex items-center justify-between gap-4">
+          <div className="hidden min-w-0 @2xl:block">{aspectChoices}</div>
+          <div className={cn('shrink-0 @2xl:ml-auto', !showReset && 'invisible')}>
+            {resetButton}
+          </div>
+          <label className="ob-choice shrink-0">
+            <input
+              checked={includeHeroes}
+              onChange={(event) => {
+                setIncludeHeroes(event.target.checked);
+                setVisible(PAGE);
+              }}
+              role="switch"
+              type="checkbox"
+            />
+            Include hero cards
+          </label>
         </div>
       </section>
 
-      {filtered.length === 0 ? (
+      {filtered.length === 0 && (
         <div className="ob-notice bg-card" data-kind="empty">
           <p className="font-semibold" role="status">
             No cards match your search and filters.
           </p>
           {resetButton}
         </div>
-      ) : (
-        <>
-          <div className="grid grid-cols-2 gap-5 pt-3 pr-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-            {filtered.slice(0, visible).map((copies) => (
-              <CardTile
-                card={copies[0]}
-                copies={copies}
-                key={copies[0].id}
-                packs={copies[0].packs}
-                showCaption
-                showSetQuantity
-              />
-            ))}
-          </div>
-          {visible < filtered.length && (
-            <div className="flex justify-center pb-12">
-              <button
-                className="ob-button"
-                onClick={() => setVisible(visible + PAGE)}
-                type="button"
-              >
-                <span>Load more ({filtered.length - visible} remaining)</span>
-              </button>
-            </div>
-          )}
-        </>
+      )}
+      <FilterResults
+        className="grid grid-cols-2 gap-5 pt-3 pr-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+        results={filtered}
+      >
+        {filtered.slice(0, visible).map((copies) => (
+          <CardTile
+            card={copies[0]}
+            copies={copies}
+            key={copies[0].id}
+            packs={copies[0].packs.map((name) => ({
+              name,
+              quantity: copies[0].quantitiesByPack?.[name] ?? copies.length,
+            }))}
+            selectedPacks={packs}
+            showCaption
+            showSetQuantity
+          />
+        ))}
+      </FilterResults>
+      {visible < filtered.length && (
+        <div className="flex justify-center pb-12">
+          <button className="ob-button" onClick={() => setVisible(visible + PAGE)} type="button">
+            <span>Load more ({filtered.length - visible} remaining)</span>
+          </button>
+        </div>
       )}
     </div>
   );
@@ -329,21 +343,29 @@ function FilterPopover({
 }: {
   children: React.ReactNode;
   count: number;
-  label: string;
+  label: 'Type' | 'Cost' | 'Packs';
 }) {
   return (
     <Popover>
       <PopoverTrigger
-        className={cn('ob-button gap-2', count > 0 && 'border-ring bg-secondary text-ring')}
+        className={cn(
+          'ob-button w-28 shrink-0 justify-between gap-1 px-3 tabular-nums',
+          label === 'Packs' && 'w-32',
+          count > 0 && 'border-ring bg-secondary text-ring'
+        )}
         data-variant="secondary"
       >
         <span>
-          {label}
+          {label === 'Packs' && !count ? 'All packs' : label}
           {count > 0 && ` (${count})`}
         </span>
         <ChevronDown aria-hidden className="size-4" />
       </PopoverTrigger>
-      <PopoverContent align="start" aria-label={label} className="w-max min-w-52 px-4">
+      <PopoverContent
+        align={label === 'Packs' ? 'end' : 'start'}
+        aria-label={label}
+        className={label === 'Packs' ? 'w-80' : 'w-max min-w-52 px-4'}
+      >
         {children}
       </PopoverContent>
     </Popover>
@@ -351,6 +373,66 @@ function FilterPopover({
 }
 
 const PAGE = 60;
+
+function PackChoices({
+  onChange,
+  options,
+  selected,
+}: {
+  onChange: (next: Set<string>) => void;
+  options: string[];
+  selected: Set<string>;
+}) {
+  const [query, setQuery] = useState('');
+  const term = query.trim().toLowerCase();
+  const matches = options.filter((name) => name.toLowerCase().includes(term));
+  return (
+    <div className="flex min-h-0 flex-col gap-1">
+      <input
+        aria-label="Search packs"
+        className="ob-control shrink-0"
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder="Search packs"
+        type="search"
+        value={query}
+      />
+      <div className="flex shrink-0 items-center justify-between gap-2">
+        <span aria-live="polite" className="text-sm text-muted-foreground tabular-nums">
+          {selected.size ? `${selected.size} selected` : 'All packs'}
+        </span>
+        <button
+          className="mc-action disabled:opacity-50"
+          disabled={!selected.size && !query}
+          onClick={() => {
+            onChange(new Set());
+            setQuery('');
+          }}
+          type="button"
+        >
+          Clear packs
+        </button>
+      </div>
+      <div className="grid max-h-64 overflow-y-auto overscroll-contain px-1" data-vaul-no-drag>
+        {matches.map((name) => (
+          <label className="ob-choice gap-2 px-1" key={name}>
+            <input
+              checked={selected.has(name)}
+              onChange={() => onChange(toggle(selected, name))}
+              type="checkbox"
+            />
+            {name}
+          </label>
+        ))}
+        {!matches.length && (
+          <p className="py-2 text-sm" role="status">
+            No matching packs.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 type Props = { cards: BrowseCard[] };
 
 function toggle<T>(values: Set<T>, value: T) {
