@@ -1,11 +1,23 @@
 ---
 import CardBrowser from '@/components/browse/CardBrowser';
 import PageShell from '@/layouts/PageShell.astro';
+import { getUser, getUserOwnedPacks } from '@/lib/auth';
 import { loadBrowseCards } from '@/lib/builder-data';
+import { ALWAYS_OWNED_CODES } from '@/lib/packs';
 
-const cards = await loadBrowseCards();
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const user = await getUser(Astro);
+const [{ cards, releases }, collection] = await Promise.all([
+  loadBrowseCards(),
+  user?.id ? getUserOwnedPacks(user.id) : [],
+]);
+const ownedPackNames = collection.length
+  ? releases
+      .filter(({ code }) => ALWAYS_OWNED_CODES.has(code) || collection.includes(code))
+      .map(({ name }) => name)
+  : [];
 ---
 
 <PageShell title="Browse cards · MC Deckbuilder">
-  <CardBrowser cards={cards} client:load />
+  <CardBrowser cards={cards} client:load ownedPackNames={ownedPackNames} />
 </PageShell>

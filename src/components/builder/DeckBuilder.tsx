@@ -33,6 +33,7 @@ import type { ComponentProps } from 'react';
 import type { Draft, SaveDeck, Target } from '@/components/builder/useDeckBuilder';
 import type { BuilderCard } from '@/lib/builder-data';
 import type { HeroCard } from '@/lib/db';
+import type { CollectionSettings } from '@/lib/packs';
 
 export default function DeckBuilder({
   collection,
@@ -59,7 +60,8 @@ export default function DeckBuilder({
   const [confirmStarter, setConfirmStarter] = useState(false);
   const [starterVersion, setStarterVersion] = useState(0);
   const identityPickup = useCardPickup();
-  const ownedPacks = useMemo(() => new Set(collection), [collection]);
+  const ownedPacks = useMemo(() => new Set(collection?.ownedPacks), [collection]);
+  const tracking = !!collection?.collectionTracking && ownedPacks.size > 0;
   const image = primaryHeroImage(hero.identities);
   const sets = useMemo(() => groupHeroSets(pool, hero.id), [hero.id, pool]);
   const validation = validateDeck({
@@ -69,7 +71,7 @@ export default function DeckBuilder({
     sideboard: draft.sideboard,
     cardLookup,
     heroCardCount: sets.signature.count,
-    ownedPacks: collection.length ? ownedPacks : undefined,
+    ownedPacks: tracking ? ownedPacks : undefined,
   });
   const canSave = !!draft.name.trim() && validation.canSave && !saving;
   const saved = !dirty && !!id;
@@ -277,6 +279,7 @@ export default function DeckBuilder({
           onStarter={precon && !draft.cards.length ? requestStarter : undefined}
           ownedPacks={ownedPacks}
           pool={pool}
+          tracking={tracking}
         />
         <aside
           className="ob-surface sticky top-20 hidden max-h-[calc(100dvh-6rem)] overflow-y-auto p-5 lg:block"
@@ -367,7 +370,7 @@ export default function DeckBuilder({
 }
 
 type Props = {
-  collection: string[];
+  collection: CollectionSettings | null;
   deckId?: string;
   hero: Pick<HeroCard, 'id' | 'name' | 'health' | 'packName' | 'isMultiAspect'> & {
     identities: ComponentProps<typeof HeroHeaderStrip>['identities'];

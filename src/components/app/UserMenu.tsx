@@ -1,4 +1,5 @@
-import { Library, LogOut, Shield } from 'lucide-react';
+import { Boxes, Library, LogOut, Settings, Shield } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
@@ -10,6 +11,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { signInWithReturn } from '@/lib/clientFetch';
+import { initials } from '@/lib/profile';
+
+import type { Profile } from '@/lib/profile';
 
 export type UserMenuUser = {
   email?: string | null;
@@ -26,6 +30,15 @@ type Props = {
 };
 
 export default function UserMenu({ currentPath, user }: Props) {
+  const [profile, setProfile] = useState<Profile | null>(null);
+  useEffect(() => {
+    if (!user) return;
+    function refresh(event: CustomEvent<Profile>) {
+      setProfile(event.detail);
+    }
+    window.addEventListener('mc-profile-saved', refresh);
+    return () => window.removeEventListener('mc-profile-saved', refresh);
+  }, [user]);
   if (!user) {
     return (
       <a className="ob-button px-5" href={signInWithReturn(currentPath)}>
@@ -33,8 +46,7 @@ export default function UserMenu({ currentPath, user }: Props) {
       </a>
     );
   }
-
-  const fallbackChar = (user.name ?? user.email ?? '?').slice(0, 1).toUpperCase();
+  const { image, name } = profile ?? user;
 
   return (
     <DropdownMenu>
@@ -46,14 +58,14 @@ export default function UserMenu({ currentPath, user }: Props) {
           type="button"
         >
           <Avatar className="size-8">
-            {user.image ? <AvatarImage alt={user.name ?? ''} src={user.image} /> : null}
-            <AvatarFallback>{fallbackChar}</AvatarFallback>
+            {image && <AvatarImage alt="" src={image} />}
+            <AvatarFallback>{initials(name ?? null)}</AvatarFallback>
           </Avatar>
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuLabel className="font-normal">
-          <div className="text-sm font-medium">{user.name ?? 'Anonymous'}</div>
+          <div className="text-sm font-medium">{name ?? 'Anonymous'}</div>
           {user.email ? <div className="text-xs text-muted-foreground">{user.email}</div> : null}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
@@ -61,6 +73,18 @@ export default function UserMenu({ currentPath, user }: Props) {
           <a href="/decks">
             <Library className="size-4" />
             My decks
+          </a>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <a href="/collection">
+            <Boxes className="size-4" />
+            My collection
+          </a>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <a href="/profile">
+            <Settings className="size-4" />
+            Profile & settings
           </a>
         </DropdownMenuItem>
         {user.isAdmin ? (

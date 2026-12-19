@@ -30,9 +30,11 @@ import type { BrowseCard } from '@/lib/builder-data';
 
 const ASPECT_ORDER = ['Aggression', 'Justice', 'Leadership', 'Protection', 'Pool', 'Basic'];
 
-export default function CardBrowser({ cards }: Props) {
+export default function CardBrowser({ cards, ownedPackNames }: Props) {
   const [search, setSearch] = useState('');
   const [includeHeroes, setIncludeHeroes] = useState(false);
+  const [ownedOnly, setOwnedOnly] = useState(false);
+  const owned = useMemo(() => new Set(ownedPackNames), [ownedPackNames]);
   const [aspects, setAspects] = useState<Set<string>>(new Set());
   const [types, setTypes] = useState<Set<string>>(new Set());
   const [costs, setCosts] = useState<Set<number>>(new Set());
@@ -55,6 +57,7 @@ export default function CardBrowser({ cards }: Props) {
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     const matches = pool.filter((card) => {
+      if (ownedOnly && !card.packs.some((name) => owned.has(name))) return false;
       if (!card.heroId && aspects.size && !aspects.has(displayAspect(card))) return false;
       if (types.size && !types.has(card.type)) return false;
       if (costs.size) {
@@ -72,15 +75,16 @@ export default function CardBrowser({ cards }: Props) {
         (sort === 'cost' && (a.cost ?? Infinity) - (b.cost ?? Infinity)) ||
         compareCardNames(a.name, b.name)
     );
-  }, [pool, search, aspects, types, costs, packs, sort]);
+  }, [pool, search, aspects, types, costs, packs, sort, owned, ownedOnly]);
 
   const count = filtered.length.toLocaleString('en-US');
   const active = aspects.size + types.size + costs.size + packs.size;
-  const showReset = filtered.length > 0 && (active > 0 || !!search || includeHeroes);
+  const showReset = filtered.length > 0 && (active > 0 || !!search || includeHeroes || ownedOnly);
 
   function reset() {
     setSearch('');
     setIncludeHeroes(false);
+    setOwnedOnly(false);
     setAspects(new Set());
     setTypes(new Set());
     setCosts(new Set());
@@ -278,11 +282,31 @@ export default function CardBrowser({ cards }: Props) {
             </DrawerContent>
           </Drawer>
         </div>
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <div className="hidden min-w-0 @2xl:block">{aspectChoices}</div>
-          <div className={cn('shrink-0 @2xl:ml-auto', !showReset && 'invisible')}>
+          <div
+            className={cn(
+              'shrink-0 @2xl:ml-auto',
+              !showReset && 'invisible',
+              owned.size > 0 && 'hidden @2xl:block'
+            )}
+          >
             {resetButton}
           </div>
+          {owned.size > 0 && (
+            <label className="ob-choice shrink-0">
+              <input
+                checked={ownedOnly}
+                onChange={(event) => {
+                  setOwnedOnly(event.target.checked);
+                  setVisible(PAGE);
+                }}
+                role="switch"
+                type="checkbox"
+              />
+              Owned only
+            </label>
+          )}
           <label className="ob-choice shrink-0">
             <input
               checked={includeHeroes}
@@ -315,6 +339,7 @@ export default function CardBrowser({ cards }: Props) {
             card={copies[0]}
             copies={copies}
             key={copies[0].id}
+            ownedPackNames={owned}
             packs={copies[0].packs.map((name) => ({
               name,
               quantity: copies[0].quantitiesByPack?.[name] ?? copies.length,
@@ -433,7 +458,7 @@ function PackChoices({
   );
 }
 
-type Props = { cards: BrowseCard[] };
+type Props = { cards: BrowseCard[]; ownedPackNames: string[] };
 
 function toggle<T>(values: Set<T>, value: T) {
   const next = new Set(values);

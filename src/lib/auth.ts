@@ -2,6 +2,7 @@ import { Auth } from '@auth/core';
 
 import { authConfig } from '@/lib/authConfig';
 import { prisma } from '@/lib/db';
+import { activePacks } from '@/lib/packs';
 
 import type { Session } from '@auth/core/types';
 import type { APIContext } from 'astro';
@@ -16,16 +17,19 @@ export async function getUser({ request }: APIContext) {
   return session?.user ?? null;
 }
 
-export async function getUserOwnedPacks(userId: string): Promise<string[]> {
-  const dbUser = await prisma.user.findUnique({
+export async function getUserCollection(userId: string) {
+  return prisma.user.findUnique({
     where: { id: userId },
-    select: { ownedPacks: true },
+    select: { collectionTracking: true, ownedPacks: true },
   });
-  return dbUser?.ownedPacks ?? [];
+}
+
+export async function getUserOwnedPacks(userId: string): Promise<string[]> {
+  return activePacks(await getUserCollection(userId));
 }
 
 /**
- * Session user enriched with `isAdmin` from the DB. Returns null for anonymous.
+ * Use saved profile fields rather than the provider defaults in the session.
  * Used by `<AppHeader />` to decide whether to render the Admin link.
  */
 export async function getUserWithAdmin(context: APIContext) {
@@ -33,9 +37,9 @@ export async function getUserWithAdmin(context: APIContext) {
   if (!sessionUser?.id) return null;
   const dbUser = await prisma.user.findUnique({
     where: { id: sessionUser.id },
-    select: { isAdmin: true },
+    select: { id: true, email: true, name: true, image: true, isAdmin: true },
   });
-  return { ...sessionUser, isAdmin: dbUser?.isAdmin ?? false };
+  return dbUser;
 }
 
 export async function requireAdmin(context: APIContext) {

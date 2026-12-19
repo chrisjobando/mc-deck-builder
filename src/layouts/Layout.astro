@@ -25,6 +25,9 @@ const {
           if (mode === 'light' || mode === 'dark') root.dataset.theme = mode;
           else delete root.dataset.theme;
           root.classList.toggle('dark', root.dataset.theme ? mode === 'dark' : system.matches);
+          document.querySelectorAll('input[data-theme-choice]').forEach((radio) => {
+            radio.checked = radio.value === (root.dataset.theme ?? 'system');
+          });
         }
         try {
           apply(localStorage.getItem(key));
@@ -33,7 +36,7 @@ const {
         }
         system.addEventListener('change', () => apply(root.dataset.theme));
         document.addEventListener('change', ({ target }) => {
-          if (!(target instanceof HTMLInputElement) || target.name !== key) return;
+          if (!(target instanceof HTMLInputElement) || !target.hasAttribute('data-theme-choice')) return;
           apply(target.value);
           try {
             localStorage.setItem(key, target.value);

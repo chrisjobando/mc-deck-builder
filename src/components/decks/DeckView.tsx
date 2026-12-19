@@ -7,10 +7,12 @@ import CardRowName from '@/components/cards/CardRowName';
 import CardTile from '@/components/cards/CardTile';
 import HeroHeaderStrip from '@/components/cards/HeroHeaderStrip';
 import ResourcePips from '@/components/cards/ResourcePips';
+import DeckCollection from '@/components/decks/DeckCollection';
 import DeckToolbar from '@/components/decks/DeckToolbar';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { formatCost } from '@/lib/cardFormatting';
 import { createDeckCatalog } from '@/lib/deckInput';
+import { deckOwnership } from '@/lib/deckLibrary';
 import { consolidateCards, validateDeck } from '@/lib/deckRules';
 import { deckHighlights, groupDeckEntries, typeHeading } from '@/lib/deckStats';
 import { primaryHeroImage } from '@/lib/heroForms';
@@ -64,11 +66,20 @@ function CardArtRow({
 
 type Deck = NonNullable<Awaited<ReturnType<typeof loadDeckView>>>;
 
-function DeckContents({ contents, deck }: { contents: NonNullable<Deck['contents']>; deck: Deck }) {
+function DeckContents({
+  collection,
+  contents,
+  deck,
+}: {
+  collection: string[];
+  contents: NonNullable<Deck['contents']>;
+  deck: Deck;
+}) {
   const { hero, pool } = contents;
   const { cardLookup } = createDeckCatalog(pool, [hero]);
   const cards = consolidateCards(contents.cards, cardLookup);
   const sideboard = consolidateCards(contents.sideboard, cardLookup);
+  const ownership = deckOwnership(hero, [...cards, ...sideboard], cardLookup, new Set(collection));
   const { signature, extras } = groupHeroSets(pool, hero.id);
   const stats = getDeckStats(cards, cardLookup, signature.cards);
   const validation = validateDeck({
@@ -120,6 +131,7 @@ function DeckContents({ contents, deck }: { contents: NonNullable<Deck['contents
               {validation.valid ? 'Legal deck' : validation.canSave ? 'Draft' : 'Needs edits'}
             </span>
           </p>
+          <DeckCollection name={deck.name} ownership={ownership} />
           {deck.description && (
             <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{deck.description}</p>
           )}
@@ -254,9 +266,11 @@ function DeckContents({ contents, deck }: { contents: NonNullable<Deck['contents
 }
 
 export default function DeckView({
+  collection,
   deck,
   onVisibility,
 }: {
+  collection: string[];
   deck: Deck;
   onVisibility?: ComponentProps<typeof DeckToolbar>['onVisibility'];
 }) {
@@ -270,7 +284,7 @@ export default function DeckView({
         owner={deck.owner}
       />
       {deck.contents ? (
-        <DeckContents contents={deck.contents} deck={deck} />
+        <DeckContents collection={collection} contents={deck.contents} deck={deck} />
       ) : (
         <ErrorAlert title="This deck’s identity or card list is unavailable." />
       )}

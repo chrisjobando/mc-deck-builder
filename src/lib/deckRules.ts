@@ -86,6 +86,19 @@ export type ValidationResult = {
 
 const WONDER_MAN_ID = '58001a';
 
+export function collectionShortfalls(
+  entries: DeckJson,
+  lookup: ValidationInput['cardLookup'],
+  packs: ReadonlySet<string>
+) {
+  return consolidateCards(entries, lookup).flatMap(({ cardId, quantity }) => {
+    const card = lookup.get(cardId);
+    if (!card) return [];
+    const owned = countOwned(card, packs);
+    return owned < quantity ? [{ card, owned, quantity }] : [];
+  });
+}
+
 export function consolidateCards(deck: DeckJson, lookup: ValidationInput['cardLookup']): DeckJson {
   const counts = new Map<string, number>();
   for (const { cardId, quantity } of deck) {
@@ -299,17 +312,16 @@ export function validateDeck(input: ValidationInput): ValidationResult {
     }
   }
   if (ownedPacks) {
-    for (const { cardId, quantity } of consolidateCards([...deck, ...sideboard], cardLookup)) {
-      const card = cardLookup.get(cardId);
-      if (!card) continue;
-      const owned = countOwned(card, ownedPacks);
-      if (quantity > owned) {
-        warnings.push({
-          cardId,
-          code: 'OVER_OWNED',
-          message: `You own ${owned} of ${quantity} copies of ${card.name}.`,
-        });
-      }
+    for (const { card, owned, quantity } of collectionShortfalls(
+      [...deck, ...sideboard],
+      cardLookup,
+      ownedPacks
+    )) {
+      warnings.push({
+        cardId: card.id,
+        code: 'OVER_OWNED',
+        message: `You own ${owned} of ${quantity} copies of ${card.name}.`,
+      });
     }
   }
 

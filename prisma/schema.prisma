@@ -13,6 +13,7 @@ model User {
   email               String               @unique
   image               String?
   updatedAt           DateTime             @updatedAt @map("updated_at")
+  collectionTracking  Boolean              @default(true) @map("collection_tracking")
   ownedPacks          String[]             @default([])
   isAdmin             Boolean              @default(false) @map("is_admin")
   decks               Deck[]

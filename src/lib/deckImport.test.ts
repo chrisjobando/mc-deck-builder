@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { countOwned, groupPrintings } from '@/lib/cardPool';
 import { parseImportSource, parseMarvelDeck, resolveImport } from '@/lib/deckImport';
 import { createDeckCatalog, DeckInputError, prepareDeck, prepareDeckUpdate } from '@/lib/deckInput';
-import { summarizeDecks } from '@/lib/deckLibrary';
+import { deckOwnership, summarizeDecks } from '@/lib/deckLibrary';
+
+import type { Aspect } from '@/lib/db';
 
 const card = {
   aspect: 'Justice',
@@ -37,7 +39,7 @@ const card = {
   type: 'event',
 };
 const hero = { id: '01001a', name: 'Spider-Man', isMultiAspect: false };
-const options = { heroCardId: hero.id, aspects: ['Justice'], name: 'Test' };
+const options = { heroCardId: hero.id, aspects: ['Justice'] satisfies Aspect[], name: 'Test' };
 const pool = groupPrintings([
   card,
   { ...card, id: 'b', packCode: 'other', quantity: 2 },
@@ -46,6 +48,55 @@ const pool = groupPrintings([
   { ...card, id: 'e', name: 'Ally', resourceEnergy: 0, resourceWild: 1 },
 ]);
 const catalog = createDeckCatalog(pool, [hero]);
+
+it('checks the hero kit and combined deck and sideboard copies without changing legality', () => {
+  const library = {
+    cards: pool,
+    decks: [
+      {
+        ...options,
+        id: 'saved',
+        isPublic: false,
+        updatedAt: new Date(),
+        cards: [{ cardId: 'a', quantity: 1 }],
+        sideboard: [{ cardId: 'b', quantity: 2 }],
+      },
+    ],
+    heroes: [
+      { ...hero, aliases: [], imageUrl: null, packCode: 'other', packName: 'Other', slug: 'test' },
+    ],
+  };
+  expect(summarizeDecks(library)[0].ownership).toBeNull();
+  expect(summarizeDecks(library, new Set(['core']))[0]).toMatchObject({
+    status: 'Draft',
+    ownership: {
+      missingHero: { name: hero.name, pack: 'Other' },
+      missing: [
+        {
+          name: card.name,
+          owned: 1,
+          quantity: 3,
+          products: [
+            { name: 'Core Set', copies: 1, owned: true },
+            { name: 'other', copies: 2, owned: false },
+          ],
+        },
+      ],
+    },
+  });
+  expect(summarizeDecks(library, new Set(['other']))[0]).toMatchObject({
+    status: 'Draft',
+    ownership: { missing: [], missingHero: null },
+  });
+  expect(
+    deckOwnership(
+      library.heroes[0],
+      [{ cardId: 'unknown', quantity: 1 }],
+      catalog.cardLookup,
+      new Set(['other'])
+    )
+  ).toEqual({ unavailable: true });
+});
 
 it('allows unpublishing a legacy deck but validates its cards before publishing again', async () => {
   const deck = { ...options, cards: [{ cardId: 'unknown', quantity: 1 }] };

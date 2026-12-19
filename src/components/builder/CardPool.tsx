@@ -34,11 +34,12 @@ export default function CardPool({
   onStarter,
   ownedPacks,
   pool,
+  tracking,
 }: Props) {
   const { dispatch, draft, saving, setTarget, target } = builder;
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [expanded, setExpanded] = useState(false);
-  const [ownedOnly, setOwnedOnly] = useState(ownedPacks.size > 0);
+  const [ownedOnly, setOwnedOnly] = useState(tracking);
   const [peek, setPeek] = useState<Peek | null>(null);
   const [selection, setSelection] = useState<PoolSelection | null>(null);
   const pickup = useCardPickup<HTMLDivElement>(selection?.trigger);
@@ -63,12 +64,12 @@ export default function CardPool({
           isCardLegalForDeck(card, { heroId: hero.id, aspects: selected })
       )
       .sort((a, b) => compareCardNames(a.name, b.name))
-      .map((card) => ({ card, owned: countOwned(card, ownedPacks) }));
-  }, [pool, hero.id, selected, ownedPacks, ready]);
+      .map((card) => ({ card, owned: tracking ? countOwned(card, ownedPacks) : null }));
+  }, [pool, hero.id, selected, ownedPacks, ready, tracking]);
   const results = useMemo(
     () =>
       eligible.filter(
-        ({ card, owned }) => (!ownedOnly || owned > 0) && matchesPoolFilters(card, filters)
+        ({ card, owned }) => (!ownedOnly || owned !== 0) && matchesPoolFilters(card, filters)
       ),
     [eligible, filters, ownedOnly]
   );
@@ -219,19 +220,21 @@ export default function CardPool({
                 <SlidersHorizontal aria-hidden className="size-4" /> Filters
                 {active > 0 && ` (${active})`}
               </button>
-              <label className="ob-choice">
-                <input
-                  checked={ownedOnly}
-                  onChange={(e) => {
-                    setOwnedOnly(e.target.checked);
-                    setPeek(null);
-                    setVisible(PAGE);
-                  }}
-                  role="switch"
-                  type="checkbox"
-                />
-                Owned only
-              </label>
+              {tracking && (
+                <label className="ob-choice">
+                  <input
+                    checked={ownedOnly}
+                    onChange={(e) => {
+                      setOwnedOnly(e.target.checked);
+                      setPeek(null);
+                      setVisible(PAGE);
+                    }}
+                    role="switch"
+                    type="checkbox"
+                  />
+                  Owned only
+                </label>
+              )}
               {(active > 0 || filters.query || ownedOnly) && (
                 <button
                   className="mc-action"
@@ -289,7 +292,7 @@ export default function CardPool({
                 onChange={onChange}
                 onOpen={openCard}
                 onPeek={preview}
-                owned={ownedPacks.size || ownedOnly ? owned : null}
+                owned={owned}
                 target={target}
               />
             ))}
@@ -385,6 +388,7 @@ type Props = {
   onStarter?: () => void;
   ownedPacks: ReadonlySet<string>;
   pool: BuilderCard[];
+  tracking: boolean;
 };
 
 const TYPES = ['ally', 'event', 'player_side_scheme', 'support', 'upgrade', 'resource'];

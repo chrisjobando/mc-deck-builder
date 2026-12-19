@@ -87,6 +87,35 @@ it('scopes reads to public or owned decks and keeps owner identifiers out of vie
   expect(await loadDeckView('saved', 'creator')).toMatchObject({ owner: true, isPublic: false });
 });
 
+it('loads equivalent printings for an owned reprint but excludes same-name variants', async () => {
+  findDeck.mockResolvedValue({
+    id: 'saved',
+    userId: 'creator',
+    user: { name: 'Player' },
+    updatedAt: new Date(),
+    heroCard: { id: 'hero', name: 'Test', identities: [{ identityType: 'hero' }] },
+    cards: [{ cardId: 'printed', quantity: 2 }],
+    sideboard: [],
+  });
+  const card = { id: 'printed', name: 'Reprinted', quantity: 1, packCode: 'core' };
+  loadCards
+    .mockResolvedValueOnce([{ name: card.name }])
+    .mockResolvedValueOnce([
+      card,
+      { ...card, id: 'other', packCode: 'jj', quantity: 2 },
+      { ...card, id: 'different', resourceWild: 1 },
+    ]);
+  const view = await loadDeckView('saved', 'creator');
+  expect(loadCards).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      where: { OR: expect.arrayContaining([{ name: { in: [card.name] } }]) },
+    })
+  );
+  expect(view?.contents?.pool).toMatchObject([
+    { allIds: ['printed', 'other'], packQuantities: { core: 1, jj: 2 } },
+  ]);
+});
+
 it.each([
   { identities: [], sideboard: [] },
   { identities: [{ identityType: 'hero' }], sideboard: 'invalid' },

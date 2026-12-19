@@ -26,7 +26,10 @@ export async function computeSessionCollection(
   if (session.collectionMode === 'single') {
     const ownerId = session.collectionOwnerId ?? session.hostId;
     const ownerPacks = await getUserOwnedPacks(ownerId);
-    return { collectionCodes: [...ALWAYS_OWNED_CODES, ...ownerPacks], cardQuantities };
+    return {
+      collectionCodes: [...new Set([...ALWAYS_OWNED_CODES, ...ownerPacks])],
+      cardQuantities,
+    };
   }
 
   // Combined or duplicates: gather all participants' packs

@@ -36,7 +36,7 @@ export type BrowseCard = PrintedStats &
 
 export type BuilderCard = Awaited<ReturnType<typeof loadBuilderPool>>[number];
 
-export async function loadBrowseCards(): Promise<BrowseCard[]> {
+export async function loadBrowseCards() {
   const [cards, releases] = await Promise.all([
     loadBuilderPool(),
     prisma.syncedPack.findMany({
@@ -50,7 +50,7 @@ export async function loadBrowseCards(): Promise<BrowseCard[]> {
   ]);
   const rank = new Map(releases.map(({ name }, index) => [name, index]));
   const packNames = new Map(releases.map(({ code, name }) => [code, name]));
-  return cards.map((c) => ({
+  const browseCards: BrowseCard[] = cards.map((c) => ({
     aspect: c.aspect,
     ...(c.type === 'ally' && {
       attack: c.attack,
@@ -84,6 +84,7 @@ export async function loadBrowseCards(): Promise<BrowseCard[]> {
     traits: c.traits,
     type: c.type,
   }));
+  return { cards: browseCards, releases };
 }
 
 export async function loadBuilderData() {
@@ -187,6 +188,27 @@ async function loadCards(where?: Prisma.DeckCardWhereInput) {
   return groupPrintings(cards);
 }
 
+export async function loadCollectionCards() {
+  const cards = await loadCards({ heroId: null, setType: null });
+  return cards.map(({ id, name, packCodes }) => ({ id, name, packCodes }));
+}
+
+async function loadDeckCards(heroIds: string[], ids: string[]) {
+  // A saved ID represents all equivalent printings. Fetch candidates by name, then
+  // let groupPrintings distinguish different rules text and printed resources.
+  const chosen = ids.length
+    ? await prisma.deckCard.findMany({ where: { id: { in: ids } }, select: { name: true } })
+    : [];
+  const pool = await loadCards({
+    OR: [{ heroId: { in: heroIds } }, { name: { in: chosen.map(({ name }) => name) } }],
+  });
+  const requested = new Set(ids);
+  return pool.filter(
+    (card) =>
+      (card.heroId && heroIds.includes(card.heroId)) || card.allIds.some((id) => requested.has(id))
+  );
+}
+
 export async function loadDeckCatalog(heroId?: string) {
   const [cards, heroes] = await Promise.all([
     loadBuilderPool(heroId),
@@ -225,9 +247,7 @@ export async function loadDeckLibrary(userId: string) {
       for (const { cardId } of pile) ids.add(cardId);
     }
   }
-  const cards = decks.length
-    ? await loadCards({ OR: [{ heroId: { in: [...heroIds] } }, { id: { in: [...ids] } }] })
-    : [];
+  const cards = decks.length ? await loadDeckCards([...heroIds], [...ids]) : [];
   return { cards, decks, heroes };
 }
 
@@ -248,6 +268,7 @@ export async function loadDeckView(id: string, viewerId?: string) {
           identities: { orderBy: { identityType: 'asc' }, omit: { dataHash: true, heroId: true } },
           isMultiAspect: true,
           name: true,
+          packCode: true,
           packName: true,
         },
       },
@@ -273,7 +294,7 @@ export async function loadDeckView(id: string, viewerId?: string) {
     return { ...summary, contents: null };
   }
   const ids = [...cards, ...sideboard].map(({ cardId }) => cardId);
-  const pool = await loadCards({ OR: [{ heroId: heroCard.id }, { id: { in: ids } }] });
+  const pool = await loadDeckCards([heroCard.id], ids);
   return {
     ...summary,
     contents: {

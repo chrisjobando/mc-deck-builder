@@ -14,6 +14,7 @@ import EmptyState from '@/components/app/EmptyState';
 import ErrorAlert from '@/components/app/ErrorAlert';
 import AspectChip from '@/components/cards/AspectChip';
 import { deleteDeck } from '@/components/decks/deckActions';
+import DeckCollection from '@/components/decks/DeckCollection';
 import ImportDeck from '@/components/decks/ImportDeck';
 import { Button } from '@/components/ui/button';
 import {
@@ -126,6 +127,7 @@ export default function DeckLibrary({ decks, onDelete = deleteDeck, ...importPro
                       {deck.status}
                     </span>
                   </div>
+                  <DeckCollection name={deck.name} ownership={deck.ownership} />
                 </div>
               </div>
               <div className="mt-4 flex items-center justify-between border-t pt-1">

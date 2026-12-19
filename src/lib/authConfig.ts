@@ -38,15 +38,14 @@ export const authConfig = {
         if (email) {
           const dbUser = await prisma.user.upsert({
             where: { email },
-            update: {
-              name: user.name ?? undefined,
-              image: user.image ?? undefined,
-            },
+            // Provider details seed new accounts; returning players own their profile.
+            update: {},
             create: {
               email,
               name: user.name ?? null,
               image: user.image ?? null,
             },
+            select: { id: true },
           });
           token.dbUserId = dbUser.id;
         }

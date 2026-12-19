@@ -61,6 +61,16 @@ Check the following at desktop and phone widths. A local demo with browser stora
 
 The sync retries failed connections, timeouts, and HTTP 408, 429, and 5xx responses up to three times per request. If MarvelCDB asks for a wait longer than a minute, the sync stops rather than retrying early.
 
+## Profile and collection
+
+Open the account menu (on phones, **Menu**) and choose **Profile & settings** (`/profile`). Set the display name shown on shared decks and choose your sign-in photo or initials. **Save profile** keeps your choices across sign-ins. The appearance setting applies immediately in the current browser.
+
+In **My collection** (`/collection`), search by product, cycle, hero or alter-ego. Select individual products or a whole cycle. **Select shown** and **Clear shown** affect only visible results. Open the missing player card list to see which products contain a card.
+
+The Core Set is always included. With **Track my collection** on, saving even just the Core Set turns on **Owned only** by default in the builder. Turn tracking off and save to hide ownership filters, counts and deck checks without losing your product selections. The Deadpool pack still unlocks the Pool aspect when tracking is off. Player card totals count distinct cards, not copies.
+
+**My decks** and individual deck pages compare the hero kit, main deck and sideboard with your own collection, even when viewing someone else's public deck. Select **Missing** to see the shortfall and which products supply each card. Matching reprints count together. Missing copies do not affect deck legality.
+
 ## Deck data
 
 Sign in at `/build` to choose a hero, or use `/build?hero=01001a` to start with Spider-Man. Choose the required aspects or load a starter when available. Selecting a card opens its details; use the separate plus and minus buttons to change quantities. The deck panel stays alongside the pool on desktop and opens from **View deck** on mobile.
@@ -69,7 +79,7 @@ Search the card pool by name, trait or rules text. Choose an origin, then combin
 
 Hover or focus a row on desktop to preview the card beside it. Press Escape to dismiss the preview, or open the row to see full details. Closing a dialog returns the artwork to its original tile or row when the same face is still visible. On phones, tap the row to open the details drawer. Card motion follows your device’s reduced-motion setting.
 
-**Browse** starts with player cards. Turn on **Include hero cards** to add hero-specific cards alongside the selected aspects. Search, type, cost and pack filters apply to both. **Reset** returns to player cards only.
+**Browse** starts with player cards. Turn on **Include hero cards** to add hero-specific cards alongside the selected aspects. Search, type, cost and pack filters apply to both. **Owned only** shows cards you own in any product. The ownership count covers all products, while the × badge counts copies in the selected packs. **Reset** returns to all player cards.
 
 Search and filter results in Browse, Heroes, the hero picker and the builder briefly fade and slide into place. Turn on reduced motion in your device settings to skip these transitions.
 

@@ -2,7 +2,7 @@
 import DeckBuilder from '@/components/builder/DeckBuilder';
 import HeroGrid from '@/components/heroes/HeroGrid';
 import PageShell from '@/layouts/PageShell.astro';
-import { getUser, getUserOwnedPacks } from '@/lib/auth';
+import { getUser, getUserCollection } from '@/lib/auth';
 import { loadBuilderPool, loadHeroList } from '@/lib/builder-data';
 import { signInWithReturn } from '@/lib/clientFetch';
 import { prisma } from '@/lib/db';
@@ -42,10 +42,10 @@ if (malformed) Astro.response.status = 422;
 const [pool, collection, starter] = hero && !malformed
   ? await Promise.all([
       loadBuilderPool(hero.id),
-      getUserOwnedPacks(user.id),
+      getUserCollection(user.id),
       prisma.precon.findUnique({ where: { heroId: hero.id }, select: { aspects: true, cards: true } }),
     ])
-  : [[], [], null];
+  : [[], null, null];
 const heroes = hero ? [] : await loadHeroList();
 const precon = starter && isDeckJson(starter.cards)
   ? { aspects: starter.aspects, cards: starter.cards }

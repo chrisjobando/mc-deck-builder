@@ -1,0 +1,36 @@
+---
+import { Monitor, Moon, Sun } from 'lucide-react';
+
+interface Props {
+  showLabels?: boolean;
+}
+
+const { showLabels } = Astro.props;
+const themes = [
+  { Icon: Monitor, label: 'System', value: 'system' },
+  { Icon: Sun, label: 'Light', value: 'light' },
+  { Icon: Moon, label: 'Dark', value: 'dark' },
+];
+---
+
+<fieldset class:list={['mc-segments flex-nowrap bg-background', !showLabels && 'gap-0 p-0.5']}>
+  <legend class="sr-only">Color theme</legend>
+  {themes.map(({ Icon, label, value }) => (
+    <label
+      class:list={[
+        'cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring',
+        showLabels ? 'min-h-11 flex-1 gap-1 px-2 text-sm' : 'size-9 min-h-9 px-0',
+      ]}
+      title={`${label} theme`}
+    >
+      <input aria-label={label} class="sr-only" data-theme-choice name={showLabels ? 'profile-theme' : 'mc-theme'} type="radio" value={value} />
+      <Icon aria-hidden="true" className="size-4" />
+      {showLabels && <span>{label}</span>}
+    </label>
+  ))}
+</fieldset>
+<script is:inline>
+  document.currentScript.previousElementSibling.querySelectorAll('input[data-theme-choice]').forEach((radio) => {
+    radio.checked = radio.value === (document.documentElement.dataset.theme ?? 'system');
+  });
+</script>

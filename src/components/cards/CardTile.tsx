@@ -158,6 +158,7 @@ type Props = {
   disabled?: boolean;
   /** Optional callback when the Add button is clicked. If omitted, no Add button renders. */
   onAdd?: (card: CardTileCard) => void;
+  ownedPackNames?: ReadonlySet<string>;
   packs?: readonly { name: string; quantity: number }[];
   selectedPacks?: ReadonlySet<string>;
   showCaption?: boolean;
@@ -183,6 +184,7 @@ export default function CardTile({
   countLabel = 'deck',
   disabled,
   onAdd,
+  ownedPackNames,
   packs,
   selectedPacks,
   showCaption,
@@ -208,6 +210,15 @@ export default function CardTile({
     : packs;
   const acrossPacks = included && included.length > 1;
   const quantity = acrossPacks ? included.reduce((sum, pack) => sum + pack.quantity, 0) : stackSize;
+  let ownership: string | null = null;
+  if (ownedPackNames?.size && packs?.length) {
+    const total = packs.reduce((sum, pack) => sum + pack.quantity, 0);
+    const owned = packs.reduce(
+      (sum, pack) => sum + (ownedPackNames.has(pack.name) ? pack.quantity : 0),
+      0
+    );
+    ownership = `${owned} of ${total} owned`;
+  }
   const active = copies?.[index];
   const stacked = copies && stackSize > 1 && !acrossPacks;
   const countDescription = inDeck
@@ -221,7 +232,11 @@ export default function CardTile({
   const detailsButton = (
     <button
       aria-haspopup="dialog"
-      aria-label={children ? undefined : `${card.name} — open details${countDescription}`}
+      aria-label={
+        children
+          ? undefined
+          : `${card.name} — open details${countDescription}${ownership ? `, ${ownership}` : ''}`
+      }
       className={cn(
         'group relative block w-full rounded-lg text-left focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-ring',
         disabled && 'opacity-60',
@@ -278,6 +293,11 @@ export default function CardTile({
               ×{inDeck || quantity}
             </span>
           )}
+        </span>
+      )}
+      {ownership && (
+        <span className="block text-xs font-medium text-muted-foreground tabular-nums">
+          {ownership}
         </span>
       )}
     </button>
@@ -371,6 +391,7 @@ export default function CardTile({
                     </>
                   )}
                 </span>
+                {ownership && <span className="text-sm text-muted-foreground">{ownership}</span>}
               </h3>
               <ol className="grid gap-x-5 divide-y divide-border/60 text-sm sm:grid-cols-2">
                 {packs.map(({ name, quantity }) => (
@@ -384,6 +405,9 @@ export default function CardTile({
                     <span>
                       {selectedPacks?.has(name) && <span className="sr-only">Selected: </span>}
                       {name}
+                      {ownedPackNames?.has(name) && (
+                        <span className="text-xs text-(--ob-success)"> · Owned</span>
+                      )}
                     </span>
                     <span className="shrink-0 font-semibold tabular-nums">×{quantity}</span>
                   </li>

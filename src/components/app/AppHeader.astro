@@ -1,7 +1,8 @@
 ---
-import { BookOpen, Layers, Library, Monitor, Moon, Sun, Users } from 'lucide-react';
+import { BookOpen, Layers, Library, Users } from 'lucide-react';
 
 import MobileNav from '@/components/app/MobileNav';
+import ThemePicker from '@/components/app/ThemePicker.astro';
 import UserMenu from '@/components/app/UserMenu';
 import { getUserWithAdmin } from '@/lib/auth';
 
@@ -13,11 +14,6 @@ const navItems = [
   { href: '/browse', label: 'Browse', Icon: BookOpen },
   { href: '/build', label: 'Build', Icon: Layers },
   { href: '/decks', label: 'Decks', Icon: Library },
-];
-const themes = [
-  { Icon: Monitor, label: 'System', value: 'system' },
-  { Icon: Sun, label: 'Light', value: 'light' },
-  { Icon: Moon, label: 'Dark', value: 'dark' },
 ];
 
 function isActive(href: string) {
@@ -47,23 +43,7 @@ function isActive(href: string) {
     </nav>
 
     <div class="ml-auto flex items-center gap-1 @4xl:gap-5">
-      <fieldset class="mc-segments flex-nowrap gap-0 bg-background p-0.5">
-        <legend class="sr-only">Color theme</legend>
-        {themes.map(({ Icon, label, value }) => (
-          <label
-            class="size-9 min-h-9 cursor-pointer px-0 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring"
-            title={`${label} theme`}
-          >
-            <input aria-label={label} class="sr-only" name="mc-theme" type="radio" value={value} />
-            <Icon aria-hidden="true" className="size-4" />
-          </label>
-        ))}
-      </fieldset>
-      <script is:inline>
-        document.querySelectorAll('input[name="mc-theme"]').forEach((radio) => {
-          radio.checked = radio.value === (document.documentElement.dataset.theme ?? 'system');
-        });
-      </script>
+      <ThemePicker />
       <div class="hidden @4xl:block">
         <UserMenu client:load currentPath={currentPath} user={user} />
       </div>

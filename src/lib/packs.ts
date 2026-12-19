@@ -136,6 +136,17 @@ export const CYCLES: Cycle[] = [
   },
   {
     number: 11,
+    name: 'Cycle 11 — Fear No Evil',
+    packs: [
+      { code: 'fne', name: 'Fear No Evil', type: 'expansion' },
+      { code: 'jj', name: 'Jessica Jones', type: 'hero_pack' },
+      { code: 'luke_cage', name: 'Luke Cage', type: 'hero_pack' },
+      { code: 'elektra', name: 'Elektra', type: 'hero_pack' },
+      { code: 'iron_fist', name: 'Iron Fist', type: 'hero_pack' },
+    ],
+  },
+  {
+    number: 12,
     name: 'Print and Play',
     packs: [{ code: 'ron', name: 'Ronan Modular Set', type: 'scenario' }],
   },
@@ -148,3 +159,22 @@ export const ALL_PACKS: Pack[] = CYCLES.flatMap((c) => c.packs);
 export const ALWAYS_OWNED_CODES = new Set(
   ALL_PACKS.filter((p) => p.alwaysOwned).map((p) => p.code)
 );
+
+export type CollectionSettings = {
+  collectionTracking: boolean;
+  ownedPacks: string[];
+};
+
+export function activePacks(settings: CollectionSettings | null) {
+  return settings?.collectionTracking ? settings.ownedPacks : [];
+}
+
+export function collectionCodes(input: unknown) {
+  if (!Array.isArray(input) || !input.every((code) => typeof code === 'string')) return null;
+  const selected = new Set(input);
+  const codes = ALL_PACKS.filter(({ code }) => selected.has(code)).map(({ code }) => code);
+  if (codes.length !== selected.size) return null;
+  const optional = codes.filter((code) => !ALWAYS_OWNED_CODES.has(code));
+  // [] means not configured. Keep the explicit Core Set when it is the only product.
+  return optional.length ? optional : codes;
+}

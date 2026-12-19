@@ -23,7 +23,13 @@ type Props = {
 export default function MobileNav({ currentPath, navItems, user }: Props) {
   const pathOnly = currentPath.split('?')[0];
 
-  const linkItems = navItems.map((item) => ({
+  const accountItems = user
+    ? [
+        { href: '/collection', label: 'My collection' },
+        { href: '/profile', label: 'Profile & settings' },
+      ]
+    : [];
+  const linkItems = [...navItems, ...accountItems].map((item) => ({
     active: pathOnly === item.href || pathOnly.startsWith(item.href + '/'),
     href: item.href,
     label: item.label,
