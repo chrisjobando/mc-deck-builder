@@ -150,8 +150,8 @@ export async function loadBuilderPool(heroId?: string) {
   return loadCards(heroId ? { OR: [{ heroId }, { heroId: null, setType: null }] } : undefined);
 }
 
-async function loadCards(where?: Prisma.DeckCardWhereInput) {
-  const cards = await prisma.deckCard.findMany({
+async function loadCards(where?: Prisma.DeckCardWhereInput, db: Prisma.TransactionClient = prisma) {
+  const cards = await db.deckCard.findMany({
     where,
     orderBy: [{ name: 'asc' }, { setPosition: 'asc' }, { id: 'asc' }],
     select: {
@@ -194,15 +194,22 @@ export async function loadCollectionCards() {
   return cards.map(({ id, name, packCodes }) => ({ id, name, packCodes }));
 }
 
-async function loadDeckCards(heroIds: string[], ids: string[]) {
+export async function loadDeckCards(
+  heroIds: string[],
+  ids: string[],
+  db: Prisma.TransactionClient = prisma
+) {
   // A saved ID represents all equivalent printings. Fetch candidates by name, then
   // let groupPrintings distinguish different rules text and printed resources.
   const chosen = ids.length
-    ? await prisma.deckCard.findMany({ where: { id: { in: ids } }, select: { name: true } })
+    ? await db.deckCard.findMany({ where: { id: { in: ids } }, select: { name: true } })
     : [];
-  const pool = await loadCards({
-    OR: [{ heroId: { in: heroIds } }, { name: { in: chosen.map(({ name }) => name) } }],
-  });
+  const pool = await loadCards(
+    {
+      OR: [{ heroId: { in: heroIds } }, { name: { in: chosen.map(({ name }) => name) } }],
+    },
+    db
+  );
   const requested = new Set(ids);
   return pool.filter(
     (card) =>

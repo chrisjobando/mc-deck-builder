@@ -1,6 +1,7 @@
 ---
 import DeckBuilder from '@/components/builder/DeckBuilder';
 import HeroGrid from '@/components/heroes/HeroGrid';
+import SessionBuilder from '@/components/sessions/SessionBuilder';
 import PageShell from '@/layouts/PageShell.astro';
 import { getUser, getUserCollection } from '@/lib/auth';
 import { loadBuilderPool, loadHeroList } from '@/lib/builder-data';
@@ -9,24 +10,35 @@ import { prisma } from '@/lib/db';
 import { parseStrategy } from '@/lib/deckInput';
 import { isDeckJson } from '@/lib/deckRules';
 import { displayHeroName } from '@/lib/heroForms';
+import { inviteCode } from '@/lib/sessionConstants';
+import { getSessionByCode, lobbySnapshot } from '@/lib/sessions';
 
 Astro.response.headers.set('Cache-Control', 'private, no-store');
 const user = await getUser(Astro);
 if (!user?.id) return Astro.redirect(signInWithReturn(Astro.url.pathname + Astro.url.search));
 
-const deckId = Astro.url.searchParams.get('deck');
+const params = Astro.url.searchParams;
+const code = inviteCode(params.get('session') ?? '');
+const room = code ? await getSessionByCode(code) : null;
+const seat = room?.participants.find((p) => p.userId === user.id);
+if (params.has('session')) {
+  if (!room || !seat || params.has('hero') || params.has('deck')) return Astro.rewrite('/404');
+  if (room.status !== 'building' || !seat.isLocked || !seat.heroCardId)
+    return Astro.redirect(`/sessions/${code}`);
+}
+const deckId = seat?.deckId ?? params.get('deck');
 const deck = deckId
   ? await prisma.deck.findFirst({
-      where: { id: deckId, userId: user.id },
+      where: { id: deckId, userId: user.id, ...(seat?.heroCardId && { heroCardId: seat.heroCardId }) },
       select: {
         id: true, name: true, heroCardId: true, aspects: true, cards: true,
-        sideboard: true, description: true, strategy: true,
+        sideboard: true, description: true, strategy: true, updatedAt: true,
       },
     })
   : null;
 if (deckId !== null && !deck) return Astro.rewrite('/404');
 
-const heroId = deck?.heroCardId ?? Astro.url.searchParams.get('hero');
+const heroId = seat?.heroCardId ?? deck?.heroCardId ?? params.get('hero');
 const record = heroId
   ? await prisma.heroCard.findUnique({
       where: { id: heroId },
@@ -43,17 +55,25 @@ const cards = deck ? deck.cards : [];
 const sideboard = deck ? deck.sideboard : [];
 const malformed = !isDeckJson(cards) || !isDeckJson(sideboard);
 if (malformed) Astro.response.status = 422;
-const [pool, collection, starter] = hero && !malformed
+const [pool, collection, starter, session] = hero && !malformed
   ? await Promise.all([
       loadBuilderPool(hero.id),
-      getUserCollection(user.id),
+      room ? null : getUserCollection(user.id),
       prisma.precon.findUnique({ where: { heroId: hero.id }, select: { aspects: true, cards: true } }),
+      room ? lobbySnapshot(room) : null,
     ])
-  : [[], null, null];
+  : [[], null, null, null];
 const heroes = hero ? [] : await loadHeroList();
 const precon = starter && isDeckJson(starter.cards)
   ? { aspects: starter.aspects, cards: starter.cards }
   : undefined;
+const builder = hero && !malformed ? {
+  hero, pool, precon, deckId: deck?.id, openStrategy: params.get('strategy') === '1',
+  initial: {
+    name: deck?.name ?? `${hero.name} deck`, aspects: seat?.aspects ?? deck?.aspects ?? [], cards, sideboard,
+    description: deck?.description ?? null, strategy: parseStrategy(deck?.strategy),
+  },
+} : null;
 ---
 
 <PageShell title={`${hero ? `${hero.name} · ` : ''}Build a deck · MC Deckbuilder`}>
@@ -65,20 +85,10 @@ const precon = starter && isDeckJson(starter.cards)
       </header>
       <HeroGrid client:load heroes={heroes} pickForDeck />
     </div>
-  ) : !malformed ? (
-    <DeckBuilder
-      client:load
-      collection={collection}
-      deckId={deck?.id}
-      hero={hero}
-      initial={{
-        name: deck?.name ?? `${hero.name} deck`, aspects: deck?.aspects ?? [], cards, sideboard,
-        description: deck?.description ?? null, strategy: parseStrategy(deck?.strategy),
-      }}
-      openStrategy={Astro.url.searchParams.get('strategy') === '1'}
-      pool={pool}
-      precon={precon}
-    />
+  ) : builder && session ? (
+    <SessionBuilder client:load {...builder} room={session} userId={user.id} version={deck?.updatedAt.toISOString()} />
+  ) : builder ? (
+    <DeckBuilder client:load {...builder} collection={collection} />
   ) : (
     <p class="ob-notice" data-kind="error" role="alert">
       This deck has unreadable card data. It hasn’t been changed.

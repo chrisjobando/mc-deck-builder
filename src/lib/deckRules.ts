@@ -25,6 +25,7 @@ export type DeckValidationCode =
   | 'TOO_FEW_CARDS'
   | 'TOO_MANY_ASPECTS'
   | 'TOO_MANY_CARDS'
+  | 'TEAM_UNIQUE'
   | 'UNBALANCED_MULTI_ASPECT'
   | 'UNKNOWN_CARD';
 

@@ -42,6 +42,8 @@ export const PATCH: APIRoute = async (context) => {
   const response = await withLockedRoster(code, async (session, tx) => {
     const player = session.participants.find((p) => p.userId === userId);
     if (!player) return invalid('Not a participant.', 403);
+    if (deckId !== undefined && (session.status === 'building' || session.status === 'completed'))
+      return invalid('Session decks cannot be reassigned after building starts.', 409);
     if (picking && (session.status !== 'drafting' || player.isLocked))
       return invalid('Picks can only change during the draft before lock-in.', 409);
 

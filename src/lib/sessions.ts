@@ -1,6 +1,9 @@
+import { loadDeckCards } from '@/lib/builder-data';
 import { prisma } from '@/lib/db';
+import { isDeckJson } from '@/lib/deckRules';
 import { displayHeroName, primaryHeroImage } from '@/lib/heroForms';
 import { activePacks, ALWAYS_OWNED_CODES } from '@/lib/packs';
+import { buildProgress, sharedCopies } from '@/lib/sessionBuild';
 import { MAX_PLAYERS } from '@/lib/sessionConstants';
 
 import type { Prisma } from '@prisma/client';
@@ -43,15 +46,12 @@ export async function computeSessionCollection(
       productCounts[code] = duplicates ? (productCounts[code] ?? 0) + 1 : 1;
     }
   }
-  if (duplicates) {
-    for (const card of cardPool) {
-      const total = card.packCodes.reduce(
-        (sum, code) =>
-          sum + (productCounts[code] ?? 0) * (card.packQuantities?.[code] ?? card.quantity),
-        0
-      );
-      if (total > 0) cardQuantities[card.id] = total;
-    }
+  for (const card of cardPool) {
+    const packQuantities =
+      card.packQuantities ??
+      Object.fromEntries(card.packCodes.map((code) => [code, card.quantity]));
+    const total = sharedCopies({ packQuantities }, productCounts);
+    if (total > 0) cardQuantities[card.id] = total;
   }
   return { collectionCodes: Object.keys(productCounts), cardQuantities, productCounts };
 }
@@ -126,37 +126,23 @@ export async function getSessionByCode(code: string, db: Prisma.TransactionClien
               identities: { select: { identityType: true, imageUrl: true } },
             },
           },
-          deck: { select: { id: true, name: true, cards: true } },
+          deck: {
+            select: {
+              id: true,
+              name: true,
+              cards: true,
+              sideboard: true,
+              aspects: true,
+              heroCardId: true,
+              userId: true,
+              updatedAt: true,
+            },
+          },
         },
         orderBy: { joinedAt: 'asc' },
       },
     },
   });
-}
-
-/**
- * Get map of unique cards used by teammates (for conflict detection)
- */
-export function getTeammateUniqueCards(
-  session: SessionWithParticipants,
-  userId: string,
-  cardPool: CardPoolItem[]
-): Record<string, string[]> {
-  const result: Record<string, string[]> = {};
-  const cardById = new Map(cardPool.map((c) => [c.id, c]));
-
-  for (const p of session.participants) {
-    if (p.userId === userId || !p.deck) continue;
-    const cards = p.deck.cards as { cardId: string; quantity: number }[];
-    for (const { cardId } of cards) {
-      const card = cardById.get(cardId);
-      if (card?.isUnique) {
-        result[cardId] ??= [];
-        result[cardId].push(p.user.name ?? 'Unknown');
-      }
-    }
-  }
-  return result;
 }
 
 export async function joinSession(code: string, userId: string) {
@@ -177,7 +163,18 @@ export async function joinSession(code: string, userId: string) {
 
 export async function lobbySnapshot(session: SessionWithParticipants) {
   const { productCounts } = await computeSessionCollection(session, []);
-  return { ...formatSessionForClient(session), productCounts };
+  const progress =
+    session.status === 'building' || session.status === 'completed'
+      ? await sessionProgress(session)
+      : [];
+  return {
+    ...formatSessionForClient(session),
+    productCounts,
+    progress:
+      session.status === 'completed'
+        ? progress.map((p) => ({ ...p, cards: [], uniqueNames: [] }))
+        : progress,
+  };
 }
 
 // Joins, claims and phase changes must read the roster under the same row lock.
@@ -186,6 +183,23 @@ async function lockSession(tx: Prisma.TransactionClient, code: string) {
     { id: string }[]
   >`SELECT id FROM sessions WHERE invite_code = ${code} FOR UPDATE`;
   return room;
+}
+
+export async function sessionProgress(
+  session: SessionWithParticipants,
+  db: Prisma.TransactionClient = prisma
+) {
+  const heroes: string[] = [];
+  const ids = new Set<string>();
+  for (const { deck, userId, heroCardId } of session.participants) {
+    if (!deck || !heroCardId || deck.userId !== userId || deck.heroCardId !== heroCardId) continue;
+    heroes.push(heroCardId);
+    for (const pile of [deck.cards, deck.sideboard]) {
+      if (isDeckJson(pile)) for (const { cardId } of pile) ids.add(cardId);
+    }
+  }
+  if (!heroes.length) return [];
+  return buildProgress(session.participants, await loadDeckCards(heroes, [...ids], db));
 }
 
 export function withLockedRoster(

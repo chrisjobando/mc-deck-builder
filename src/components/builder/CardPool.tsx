@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from 'react';
 import CardPeek from '@/components/builder/CardPeek';
 import PoolDetails from '@/components/builder/PoolDetails';
 import { PoolRow } from '@/components/builder/PoolRow';
+import AspectChip from '@/components/cards/AspectChip';
 import AspectMark from '@/components/cards/AspectMark';
 import CardGrid from '@/components/cards/CardGrid';
 import { useCardPickup } from '@/components/cards/useCardPickup';
@@ -25,6 +26,7 @@ import type { Target, useDeckBuilder } from '@/components/builder/useDeckBuilder
 import type { BuilderCard } from '@/lib/builder-data';
 import type { PoolFilters } from '@/lib/cardPool';
 import type { HeroCard } from '@/lib/db';
+import type { TeamCard } from '@/lib/sessionBuild';
 
 export default function CardPool({
   builder,
@@ -34,6 +36,7 @@ export default function CardPool({
   onStarter,
   ownedPacks,
   pool,
+  shared,
   tracking,
 }: Props) {
   const { dispatch, draft, saving, setTarget, target } = builder;
@@ -64,8 +67,15 @@ export default function CardPool({
           isCardLegalForDeck(card, { heroId: hero.id, aspects: selected })
       )
       .sort((a, b) => compareCardNames(a.name, b.name))
-      .map((card) => ({ card, owned: tracking ? countOwned(card, ownedPacks) : null }));
-  }, [pool, hero.id, selected, ownedPacks, ready, tracking]);
+      .map((card) => ({
+        card,
+        owned: shared
+          ? (shared.get(card.id)?.copies ?? 0)
+          : tracking
+            ? countOwned(card, ownedPacks)
+            : null,
+      }));
+  }, [pool, hero.id, selected, ownedPacks, ready, shared, tracking]);
   const results = useMemo(
     () =>
       eligible.filter(
@@ -112,40 +122,50 @@ export default function CardPool({
     <section aria-label="Card pool" className="@container min-w-0 space-y-3">
       <fieldset className="ob-surface mc-panel min-w-0 p-3" data-pool-aspects disabled={saving}>
         <legend className="sr-only">Aspects</legend>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className={cn('font-semibold', ready && 'sr-only')}>
-            {limit === 1 ? 'Choose an aspect' : `Choose ${limit} aspects`}{' '}
-            <span className="text-sm font-normal text-muted-foreground">· Basic is included</span>
-          </p>
-          <div className={cn('flex flex-wrap gap-2', !ready && 'order-last w-full')}>
-            {[...available].map((aspect) => {
-              const active = selected.includes(aspect);
-              return (
-                <button
-                  aria-pressed={active}
-                  className="ob-button gap-1.5 px-2 @xl:px-4"
-                  data-variant="secondary"
-                  disabled={!active && limit > 1 && selected.length >= limit}
-                  key={aspect}
-                  onClick={() => {
-                    dispatch({ type: 'aspect', aspect, limit });
-                    updateFilters({ origin: '' });
-                  }}
-                  type="button"
-                >
-                  <AspectMark aspect={aspect} />
-                  {aspect}
-                </button>
-              );
-            })}
+        {shared ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+            Locked aspects
+            {selected.map((aspect) => (
+              <AspectChip aspect={aspect} key={aspect} />
+            ))}
+            <span className="font-normal text-muted-foreground">Basic included</span>
           </div>
-          {!ready && onStarter && (
-            <button className="mc-action" onClick={onStarter} type="button">
-              <Layers className="size-4" />
-              Use starter deck
-            </button>
-          )}
-        </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className={cn('font-semibold', ready && 'sr-only')}>
+              {limit === 1 ? 'Choose an aspect' : `Choose ${limit} aspects`}{' '}
+              <span className="text-sm font-normal text-muted-foreground">· Basic is included</span>
+            </p>
+            <div className={cn('flex flex-wrap gap-2', !ready && 'order-last w-full')}>
+              {[...available].map((aspect) => {
+                const active = selected.includes(aspect);
+                return (
+                  <button
+                    aria-pressed={active}
+                    className="ob-button gap-1.5 px-2 @xl:px-4"
+                    data-variant="secondary"
+                    disabled={!active && limit > 1 && selected.length >= limit}
+                    key={aspect}
+                    onClick={() => {
+                      dispatch({ type: 'aspect', aspect, limit });
+                      updateFilters({ origin: '' });
+                    }}
+                    type="button"
+                  >
+                    <AspectMark aspect={aspect} />
+                    {aspect}
+                  </button>
+                );
+              })}
+            </div>
+            {!ready && onStarter && (
+              <button className="mc-action" onClick={onStarter} type="button">
+                <Layers className="size-4" />
+                Use starter deck
+              </button>
+            )}
+          </div>
+        )}
         {hero.id === WARLOCK_ID && (
           <p className="mt-3 text-sm text-muted-foreground">
             <strong className="text-foreground">Avatar of Life:</strong> Use equal numbers of cards
@@ -232,7 +252,7 @@ export default function CardPool({
                     role="switch"
                     type="checkbox"
                   />
-                  Owned only
+                  {shared ? 'Shared collection only' : 'Owned only'}
                 </label>
               )}
               {(active > 0 || filters.query || ownedOnly) && (
@@ -271,7 +291,8 @@ export default function CardPool({
           </div>
           {!results.length && (
             <p className="ob-notice bg-card" role="status">
-              No cards match. Try another search{ownedOnly ? ' or turn off Owned only' : ''}.
+              No cards match. Try another search
+              {ownedOnly ? ` or turn off ${shared ? 'Shared collection only' : 'Owned only'}` : ''}.
             </p>
           )}
           <FilterResults
@@ -287,12 +308,14 @@ export default function CardPool({
                 disabled={saving}
                 full={target === 'sideboard' && sideCount >= MAX_SIDEBOARD}
                 inDeck={counts.cards.has(card.id)}
+                inMain={counts.cards.get(card.id) ?? 0}
                 key={card.id}
                 max={getMaxCopies(card, hero.id)}
                 onChange={onChange}
                 onOpen={openCard}
                 onPeek={preview}
                 owned={owned}
+                shared={shared?.get(card.id)}
                 target={target}
               />
             ))}
@@ -388,6 +411,7 @@ type Props = {
   onStarter?: () => void;
   ownedPacks: ReadonlySet<string>;
   pool: BuilderCard[];
+  shared?: ReadonlyMap<string, TeamCard>;
   tracking: boolean;
 };
 

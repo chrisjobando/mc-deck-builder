@@ -197,7 +197,49 @@ export default function HeroDraft({
         : [...aspects, aspect];
     void change({ heroCardId: hero.id, aspects: next });
   }
-  if (session.status === 'completed') return null;
+  if (session.status === 'building' || session.status === 'completed') {
+    const complete = session.status === 'completed';
+    const legal = session.progress.filter((p) => p.legal).length;
+    return (
+      <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-xl font-semibold" role="status">
+            {complete
+              ? 'Session complete'
+              : `${legal} of ${session.participants.length} decks ready`}
+          </h2>
+          <div className="flex flex-wrap items-center gap-3">
+            {host && (
+              <Button
+                disabled={busy || (!complete && legal !== session.participants.length)}
+                onClick={() => void change({ status: complete ? 'building' : 'completed' })}
+                variant="secondary"
+              >
+                {complete ? 'Reopen building' : 'Complete session'}
+              </Button>
+            )}
+            {!complete && player?.isLocked && (
+              <a className="ob-button" href={`/build?session=${session.inviteCode}`}>
+                {player.deckId ? 'Continue building' : 'Build my deck'}
+              </a>
+            )}
+            {complete && player?.deckId && (
+              <a className="ob-button" href={`/decks/${encodeURIComponent(player.deckId)}`}>
+                View my deck
+              </a>
+            )}
+          </div>
+        </div>
+        {!complete && (
+          <p className="text-sm text-muted-foreground">
+            Your deck autosaves. Teammates see your main deck choices, not your sideboard or notes.
+            Everyone needs a legal saved deck to finish.
+          </p>
+        )}
+        {error && <LobbyError error={error} />}
+      </section>
+    );
+  }
   if (session.status === 'draft')
     return (
       <div className="space-y-3">
@@ -213,12 +255,6 @@ export default function HeroDraft({
           </p>
         )}
       </div>
-    );
-  if (session.status === 'building')
-    return (
-      <p className="ob-notice bg-card" role="status">
-        Draft complete. Everyone’s hero and aspects are locked in.
-      </p>
     );
   if (!player) return null;
   return (

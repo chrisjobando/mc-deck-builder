@@ -1,5 +1,5 @@
-import { ArrowLeft, ChevronRight, Layers, Save, X } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
+import { ArrowLeft, ChevronRight, Layers, Save, TriangleAlert, X } from 'lucide-react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react';
 
 import CardPool from '@/components/builder/CardPool';
 import DeckPanel, { DeckTotal } from '@/components/builder/DeckPanel';
@@ -29,6 +29,7 @@ import { consolidateCards, getMaxCopies, validateDeck } from '@/lib/deckRules';
 import { primaryHeroImage } from '@/lib/heroForms';
 import { groupHeroSets } from '@/lib/heroSets';
 import { drawPile, openingHandSize } from '@/lib/openingHand';
+import { teamWarnings } from '@/lib/sessionBuild';
 
 import type { ComponentProps } from 'react';
 
@@ -36,6 +37,8 @@ import type { Draft, SaveDeck, Target } from '@/components/builder/useDeckBuilde
 import type { BuilderCard } from '@/lib/builder-data';
 import type { HeroCard } from '@/lib/db';
 import type { CollectionSettings } from '@/lib/packs';
+import type { TeamCard } from '@/lib/sessionBuild';
+import type { LobbySnapshot } from '@/lib/sessions';
 
 export default function DeckBuilder({
   collection,
@@ -46,6 +49,7 @@ export default function DeckBuilder({
   openStrategy,
   pool,
   precon,
+  team,
 }: Props) {
   const { cardLookup } = useMemo(() => createDeckCatalog(pool, [hero]), [pool, hero]);
   const normalized = useMemo(
@@ -56,8 +60,9 @@ export default function DeckBuilder({
     }),
     [initial, cardLookup]
   );
-  const builder = useDeckBuilder(normalized, hero.id, deckId, onSave);
-  const { dirty, dispatch, draft, error, id, save, saving, setTarget } = builder;
+  const builder = useDeckBuilder(normalized, hero.id, deckId, onSave, !!team);
+  const { dirty, dispatch, draft, error, id, pending, save, setTarget } = builder;
+  const saving = builder.saving || (!!team && team.session.status !== 'building');
   const startTransfer = useCardTransfer(draft);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [confirmStarter, setConfirmStarter] = useState(false);
@@ -74,11 +79,27 @@ export default function DeckBuilder({
     sideboard: draft.sideboard,
     cardLookup,
     heroCardCount: sets.signature.count,
-    ownedPacks: tracking ? ownedPacks : undefined,
+    ownedPacks: tracking && !team ? ownedPacks : undefined,
   };
   const validation = validateDeck(deck);
-  const canSave = !!draft.name.trim() && validation.canSave && !saving;
-  const saved = !dirty && !!id;
+  if (team)
+    validation.warnings = teamWarnings(
+      draft.cards,
+      cardLookup,
+      team.availability,
+      sets.signature.cards
+    );
+  const canSave = !!draft.name.trim() && validation.canSave && !saving && !pending;
+  const saved = !dirty && !!id && !pending;
+  const autosave = !!team && dirty && canSave && !builder.failedCurrent && !builder.leaveUrl;
+  const sync = useEffectEvent(() => {
+    if (autosave) void save('auto');
+  });
+  useEffect(() => {
+    if (!autosave) return;
+    const timer = window.setTimeout(sync, 900);
+    return () => window.clearTimeout(timer);
+  }, [autosave, draft]);
 
   const change = useCallback(
     (cardId: string, delta: 1 | -1, target: Target) => {
@@ -161,7 +182,7 @@ export default function DeckBuilder({
       type="button"
     >
       <Save className="size-4" />
-      <span>{saving ? 'Saving…' : saved ? 'Saved' : 'Save'}</span>
+      <span>{pending ? 'Saving…' : saved ? 'Saved' : 'Save'}</span>
     </button>
   );
   const viewButton = saved ? (
@@ -203,9 +224,12 @@ export default function DeckBuilder({
     <div className="space-y-4 pb-24 lg:space-y-6 lg:pb-0">
       <header className="space-y-3 lg:space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <a className="mc-action" href="/build">
+          <a
+            className="mc-action min-w-0 [overflow-wrap:anywhere]"
+            href={team ? `/sessions/${team.session.inviteCode}` : '/build'}
+          >
             <ArrowLeft className="size-4" />
-            Change hero
+            {team ? team.session.name : 'Change hero'}
           </a>
           <StrategyEditor
             deck={{
@@ -219,9 +243,44 @@ export default function DeckBuilder({
             onChange={(guide) => dispatch({ type: 'strategy', guide })}
           />
           <span aria-live="polite" className="text-sm text-muted-foreground">
-            {saving ? 'Saving…' : dirty ? 'Unsaved changes' : id ? 'Saved' : 'New deck'}
+            {pending
+              ? 'Saving…'
+              : autosave
+                ? 'Autosaving soon…'
+                : team && dirty && !validation.canSave
+                  ? 'Autosave paused · Fix deck errors'
+                  : dirty
+                    ? 'Unsaved changes'
+                    : id
+                      ? 'Saved'
+                      : 'New deck'}
           </span>
         </div>
+        {team && (
+          <section
+            aria-label="Team progress"
+            className="flex flex-wrap items-center gap-x-5 gap-y-2 border-y py-3 text-sm"
+          >
+            <strong>Team progress</strong>
+            {team.session.participants.map((player) => {
+              const mine = player.userId === team.userId;
+              const savedDeck = team.session.progress.find((p) => p.userId === player.userId);
+              return (
+                <span className="min-w-0 tabular-nums [overflow-wrap:anywhere]" key={player.id}>
+                  {mine ? 'You' : player.userName || 'Teammate'} · {player.heroName} ·{' '}
+                  {mine
+                    ? `${validation.totalCards} cards`
+                    : savedDeck
+                      ? `${savedDeck.totalCards} cards${savedDeck.legal ? ' · Legal' : ''}`
+                      : 'Not saved'}
+                </span>
+              );
+            })}
+            <p className="w-full text-muted-foreground">
+              Changes autosave. Only main deck cards use shared copies. Warnings don’t block saving.
+            </p>
+          </section>
+        )}
         <div className="flex flex-wrap items-center gap-3">
           <Dialog>
             <DialogTrigger
@@ -286,7 +345,7 @@ export default function DeckBuilder({
       </header>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         <CardPool
-          builder={builder}
+          builder={saving ? { ...builder, saving } : builder}
           hero={hero}
           key={starterVersion}
           kit={sets.signature.cards}
@@ -294,6 +353,7 @@ export default function DeckBuilder({
           onStarter={precon && !draft.cards.length ? requestStarter : undefined}
           ownedPacks={ownedPacks}
           pool={pool}
+          shared={team?.availability}
           tracking={tracking}
         />
         <aside
@@ -308,7 +368,15 @@ export default function DeckBuilder({
           {saveError}
           <div className="flex items-center justify-between gap-2 font-semibold">
             <DrawerTrigger className="flex min-h-11 items-center gap-2 text-sm" data-deck-toggle>
-              <Layers className="size-5" />
+              {team && validation.warnings.length ? (
+                <span className="flex items-center gap-1">
+                  <TriangleAlert aria-hidden className="size-4" />
+                  {validation.warnings.length}
+                  <span className="sr-only"> collection warnings</span>
+                </span>
+              ) : (
+                <Layers className="size-5" />
+              )}
               <DeckTotal validation={validation} />
               <span className="text-ring">View deck</span>
             </DrawerTrigger>
@@ -363,7 +431,13 @@ export default function DeckBuilder({
       >
         <DialogContent>
           <DialogTitle>Leave this deck?</DialogTitle>
-          <DialogDescription>Your unsaved changes will be lost.</DialogDescription>
+          <DialogDescription>
+            {pending
+              ? 'Waiting for the save to finish…'
+              : dirty
+                ? 'Your unsaved changes will be lost.'
+                : 'Your changes have been saved.'}
+          </DialogDescription>
           <div className="flex flex-wrap gap-2">
             <button className="ob-button" onClick={() => builder.setLeaveUrl(null)} type="button">
               Keep editing
@@ -371,11 +445,11 @@ export default function DeckBuilder({
             <button
               className="ob-button"
               data-variant="secondary"
-              disabled={saving}
+              disabled={!!pending}
               onClick={builder.leave}
               type="button"
             >
-              Discard changes
+              {dirty ? 'Discard changes' : 'Leave deck'}
             </button>
           </div>
         </DialogContent>
@@ -395,4 +469,5 @@ type Props = {
   openStrategy?: boolean;
   pool: BuilderCard[];
   precon?: Pick<Draft, 'aspects' | 'cards'>;
+  team?: { availability: Map<string, TeamCard>; session: LobbySnapshot; userId: string };
 };

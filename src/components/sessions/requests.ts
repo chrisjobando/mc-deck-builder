@@ -1,8 +1,10 @@
 import { ApiError } from '@/lib/clientFetch';
 import { isRecord } from '@/lib/deckInput';
+import { isDeckJson } from '@/lib/deckRules';
 import { isMode } from '@/lib/lobby';
 import { inviteCode, STATUS_LABEL } from '@/lib/sessionConstants';
 
+import type { SaveDeck } from '@/components/builder/useDeckBuilder';
 import type { SessionStatus } from '@/lib/db';
 import type { DraftPick } from '@/lib/heroDraft';
 import type { LobbySettings } from '@/lib/lobby';
@@ -61,6 +63,28 @@ export async function saveLobby(settings: LobbySettings, code?: string) {
   return saved;
 }
 
+export async function saveSessionDeck(
+  code: string,
+  draft: Parameters<SaveDeck>[0],
+  deckId?: string,
+  version?: string
+) {
+  const result = await request(`/api/sessions/${code}/save-deck`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...draft, deckId, version }),
+  });
+  if (
+    typeof result.deckId !== 'string' ||
+    !result.deckId ||
+    (deckId && result.deckId !== deckId) ||
+    typeof result.version !== 'string' ||
+    !result.version
+  )
+    throw new Error('Session save not confirmed. Your edits are still here.');
+  return { deckId: result.deckId, version: result.version };
+}
+
 function snapshot(data: Record<string, unknown>, code: string): data is LobbySnapshot {
   return (
     data.inviteCode === code &&
@@ -71,6 +95,17 @@ function snapshot(data: Record<string, unknown>, code: string): data is LobbySna
     isMode(data.collectionMode) &&
     Array.isArray(data.modularSetCodes) &&
     isRecord(data.productCounts) &&
+    Array.isArray(data.progress) &&
+    data.progress.every(
+      (p) =>
+        isRecord(p) &&
+        typeof p.userId === 'string' &&
+        typeof p.legal === 'boolean' &&
+        typeof p.totalCards === 'number' &&
+        isDeckJson(p.cards) &&
+        Array.isArray(p.uniqueNames) &&
+        p.uniqueNames.every((name) => typeof name === 'string')
+    ) &&
     Array.isArray(data.participants) &&
     data.participants.every(
       (p) =>

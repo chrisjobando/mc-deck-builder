@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import type { Peek } from '@/components/builder/CardPeek';
 import type { Target } from '@/components/builder/useDeckBuilder';
 import type { BuilderCard } from '@/lib/builder-data';
+import type { TeamCard } from '@/lib/sessionBuild';
 
 export const PoolRow = memo(function PoolRow({
   card,
@@ -17,11 +18,13 @@ export const PoolRow = memo(function PoolRow({
   disabled,
   full,
   inDeck,
+  inMain,
   max,
   onChange,
   onOpen,
   onPeek,
   owned,
+  shared,
   target,
 }: Props) {
   const aspect = displayAspect(card);
@@ -78,10 +81,21 @@ export const PoolRow = memo(function PoolRow({
             <span className="text-[0.6875rem] font-medium uppercase tabular-nums @xl:w-9">
               Max {max}
             </span>
-            {owned !== null && (
-              <span className="mc-badge justify-center tabular-nums @xl:w-16" data-size="xs">
-                {owned} owned
+            {shared ? (
+              <span className="max-w-32 text-xs font-medium tabular-nums [overflow-wrap:anywhere]">
+                {Math.max(0, shared.remaining - inMain)} of {shared.copies} left
+                {shared.uniqueWith.length > 0 && (
+                  <span className="block text-foreground">
+                    Unique · {shared.uniqueWith.join(', ')}
+                  </span>
+                )}
               </span>
+            ) : (
+              owned !== null && (
+                <span className="mc-badge justify-center tabular-nums @xl:w-16" data-size="xs">
+                  {owned} owned
+                </span>
+              )
             )}
           </span>
         </span>
@@ -105,10 +119,12 @@ type Props = {
   disabled: boolean;
   full: boolean;
   inDeck: boolean;
+  inMain: number;
   max: number;
   onChange: (id: string, delta: 1 | -1, target: Target) => void;
   onOpen: (card: BuilderCard, trigger: HTMLButtonElement) => void;
   onPeek: (peek: Peek | null) => void;
   owned: number | null;
+  shared?: TeamCard;
   target: Target;
 };

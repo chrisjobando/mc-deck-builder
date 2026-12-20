@@ -3,7 +3,7 @@ import { isRecord } from '@/lib/deckInput';
 import { getMaxAspects, isAspect } from '@/lib/deckRules';
 import { EVENTS, notifySession } from '@/lib/pusher';
 import { inviteCode } from '@/lib/sessionConstants';
-import { withLockedRoster } from '@/lib/sessions';
+import { sessionProgress, withLockedRoster } from '@/lib/sessions';
 
 import type { APIRoute } from 'astro';
 
@@ -50,6 +50,34 @@ export const PATCH: APIRoute = async (context) => {
           { error: 'All players must lock in different heroes before building.' },
           { status: 400 }
         );
+    }
+    if (status === 'completed') {
+      const progress = await sessionProgress(session, tx);
+      if (
+        !progress.length ||
+        progress.length !== session.participants.length ||
+        !progress.every((p) => p.legal)
+      )
+        return Response.json(
+          { error: 'Everyone needs a legal saved deck before finishing.' },
+          { status: 409 }
+        );
+      // My Decks writes don't take the session lock. Hold the validated revisions through commit.
+      const revisions = await tx.$queryRaw<{ id: string; updatedAt: Date }[]>`
+        SELECT d.id, d.updated_at AS "updatedAt"
+        FROM decks d JOIN session_participants p ON p.deck_id = d.id
+        WHERE p.session_id = ${session.id}
+        ORDER BY d.id FOR SHARE OF d`;
+      if (
+        session.participants.some(
+          ({ deck }) =>
+            !deck ||
+            !revisions.some(
+              (r) => r.id === deck.id && r.updatedAt.getTime() === deck.updatedAt.getTime()
+            )
+        )
+      )
+        return Response.json({ error: 'A deck changed. Refresh and try again.' }, { status: 409 });
     }
     await tx.session.update({ where: { id: session.id }, data: { status } });
     return Response.json({ ok: true });

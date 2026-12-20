@@ -143,20 +143,22 @@ export function useDeckBuilder(
   initial: Draft,
   heroId: string,
   deckId: string | undefined,
-  onSave: SaveDeck
+  onSave: SaveDeck,
+  sessionMode = false
 ) {
   const [draft, dispatch] = useReducer(editDeck, initial);
   const [saved, setSaved] = useState(initial);
   const [id, setId] = useState(deckId);
   const [target, setTarget] = useState<Target>('cards');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<Error | null>(null);
+  const [pending, setPending] = useState<'manual' | 'auto' | null>(null);
+  const [failure, setFailure] = useState<{ draft: Draft; error: Error } | null>(null);
+  const inFlight = useRef(false);
   const [leaveUrl, setLeaveUrl] = useState<string | null>(null);
   const leaving = useRef(false);
   const dirty = !sameDeck(draft, saved);
 
   useEffect(() => {
-    if (!dirty && !saving) {
+    if (!dirty && !pending) {
       leaving.current = false;
       return;
     }
@@ -185,7 +187,7 @@ export function useDeckBuilder(
       )
         return;
       event.preventDefault();
-      if (!saving) setLeaveUrl(link.href);
+      if (pending !== 'manual') setLeaveUrl(link.href);
     }
     function restore() {
       leaving.current = false;
@@ -199,7 +201,7 @@ export function useDeckBuilder(
       window.removeEventListener('beforeunload', beforeUnload);
       document.removeEventListener('click', followLink);
     };
-  }, [dirty, saving]);
+  }, [dirty, pending]);
 
   function leave() {
     if (!leaveUrl) return;
@@ -207,17 +209,19 @@ export function useDeckBuilder(
     window.location.assign(leaveUrl);
   }
 
-  async function save(afterSave?: 'view') {
-    if (saving) return false;
-    setSaving(true);
-    setError(null);
+  async function save(afterSave?: 'view' | 'auto') {
+    if (inFlight.current) return false;
+    inFlight.current = true;
+    setPending(afterSave === 'auto' ? 'auto' : 'manual');
+    setFailure(null);
     const snapshot = { ...draft, name: draft.name.trim() };
     try {
       const nextId = await onSave({ ...snapshot, heroCardId: heroId }, id);
       setId(nextId);
-      setSaved(snapshot);
-      dispatch({ type: 'name', name: snapshot.name });
-      if (!id) history.replaceState(history.state, '', `/build?deck=${encodeURIComponent(nextId)}`);
+      setSaved(afterSave === 'auto' ? draft : snapshot);
+      if (afterSave !== 'auto') dispatch({ type: 'name', name: snapshot.name });
+      if (!id && !sessionMode)
+        history.replaceState(history.state, '', `/build?deck=${encodeURIComponent(nextId)}`);
       if (afterSave === 'view') {
         leaving.current = true;
         window.location.assign(`/decks/${encodeURIComponent(nextId)}`);
@@ -225,10 +229,11 @@ export function useDeckBuilder(
       return true;
     } catch (cause) {
       if (!(cause instanceof Error)) throw cause;
-      setError(cause);
+      setFailure({ draft, error: cause });
       return false;
     } finally {
-      setSaving(false);
+      inFlight.current = false;
+      setPending(null);
     }
   }
 
@@ -236,12 +241,14 @@ export function useDeckBuilder(
     dirty,
     dispatch,
     draft,
-    error,
+    error: failure?.error ?? null,
+    failedCurrent: failure?.draft === draft,
     id,
     leave,
     leaveUrl,
     save,
-    saving,
+    pending,
+    saving: pending === 'manual',
     setLeaveUrl,
     setTarget,
     target,

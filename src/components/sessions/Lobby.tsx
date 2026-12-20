@@ -8,12 +8,13 @@ import {
   RefreshCw,
   UserRoundPlus,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 
 import AspectChip from '@/components/cards/AspectChip';
 import HeroDraft from '@/components/sessions/HeroDraft';
 import LobbyForm, { LobbyError } from '@/components/sessions/LobbyForm';
 import { readLobby } from '@/components/sessions/requests';
+import { useLobby } from '@/components/sessions/useLobby';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
@@ -21,7 +22,6 @@ import { ApiError } from '@/lib/clientFetch';
 import { claimedBy, draftHeroName } from '@/lib/heroDraft';
 import { ALL_PACKS } from '@/lib/packs';
 import { initials } from '@/lib/profile';
-import { EVENTS, getPusherClient, sessionChannel } from '@/lib/pusherClient';
 import { difficultyOptions, encounterSelection, EXPERT_SETS, STANDARD_SETS } from '@/lib/scenario';
 import { COLLECTION_MODES, MAX_PLAYERS, STATUS_LABEL } from '@/lib/sessionConstants';
 import { cn } from '@/lib/utils';
@@ -90,56 +90,8 @@ export default function Lobby({
   sets,
   userId,
 }: Props) {
-  const [session, setSession] = useState(initial);
-  const [error, setError] = useState<Error | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const current = useRef<AbortController | null>(null);
+  const { error, refresh, refreshing, session } = useLobby(initial, onRead);
   const code = initial.inviteCode;
-  const refresh = useCallback(
-    async (manual = false) => {
-      current.current?.abort();
-      const controller = new AbortController();
-      current.current = controller;
-      if (manual) setRefreshing(true);
-      try {
-        const next = await onRead(code, controller.signal);
-        if (!controller.signal.aborted) {
-          setSession(next);
-          setError(null);
-        }
-      } catch (cause) {
-        if (controller.signal.aborted) return;
-        if (!(cause instanceof Error)) throw cause;
-        setError(cause);
-      } finally {
-        if (!controller.signal.aborted) setRefreshing(false);
-      }
-    },
-    [code, onRead]
-  );
-  useEffect(() => {
-    const client = getPusherClient();
-    const channel = client?.subscribe(sessionChannel(code));
-    const update = () => {
-      if (!document.hidden) void refresh();
-    };
-    for (const event of Object.values(EVENTS)) channel?.bind(event, update);
-    channel?.bind('pusher:subscription_succeeded', update);
-    const timer = window.setInterval(
-      update,
-      client ? 30000 : session.status === 'drafting' ? 4000 : 10000
-    );
-    window.addEventListener('pageshow', update);
-    document.addEventListener('visibilitychange', update);
-    return () => {
-      current.current?.abort();
-      window.clearInterval(timer);
-      window.removeEventListener('pageshow', update);
-      document.removeEventListener('visibilitychange', update);
-      channel?.unbind_all();
-      client?.unsubscribe(sessionChannel(code));
-    };
-  }, [code, refresh, session.status]);
   const owner = session.participants.find((p) => p.userId === session.collectionOwnerId);
   const count = session.participants.length;
   const full = count >= MAX_PLAYERS;
@@ -220,51 +172,61 @@ export default function Lobby({
                   {count} / {MAX_PLAYERS}
                 </span>
               </h2>
-              {session.participants.map((player) => (
-                <div className="flex min-h-16 items-center gap-3 py-2" key={player.id}>
-                  <Avatar className="size-10">
-                    {(player.heroImageUrl || player.userImage) && (
-                      <AvatarImage
-                        alt=""
-                        src={player.heroImageUrl ?? player.userImage ?? undefined}
-                      />
-                    )}
-                    <AvatarFallback>{initials(player.userName)}</AvatarFallback>
-                  </Avatar>
-                  <span className="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">
-                    {player.userName || 'Player'}
-                    {player.userId === userId && (
-                      <span className="font-normal text-muted-foreground"> (you)</span>
-                    )}
-                    {session.status !== 'draft' && (
-                      <span className="mt-1 block space-y-1">
-                        <span className="block text-sm font-medium">
-                          {draftHeroName(heroes, player.heroCardId) ??
-                            player.heroName ??
-                            'Choosing a hero'}
-                          {player.heroCardId &&
-                            (player.isLocked
-                              ? ' · Locked in'
-                              : claimedBy(session.participants, player.userId, player.heroCardId)
-                                ? ' · Pick taken'
-                                : ' · Tentative')}
+              {session.participants.map((player) => {
+                const progress = session.progress.find((p) => p.userId === player.userId);
+                return (
+                  <div className="flex min-h-16 items-center gap-3 py-2" key={player.id}>
+                    <Avatar className="size-10">
+                      {(player.heroImageUrl || player.userImage) && (
+                        <AvatarImage
+                          alt=""
+                          src={player.heroImageUrl ?? player.userImage ?? undefined}
+                        />
+                      )}
+                      <AvatarFallback>{initials(player.userName)}</AvatarFallback>
+                    </Avatar>
+                    <span className="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">
+                      {player.userName || 'Player'}
+                      {player.userId === userId && (
+                        <span className="font-normal text-muted-foreground"> (you)</span>
+                      )}
+                      {session.status !== 'draft' && (
+                        <span className="mt-1 block space-y-1">
+                          <span className="block text-sm font-medium">
+                            {draftHeroName(heroes, player.heroCardId) ??
+                              player.heroName ??
+                              'Choosing a hero'}
+                            {player.heroCardId &&
+                              (player.isLocked
+                                ? ' · Locked in'
+                                : claimedBy(session.participants, player.userId, player.heroCardId)
+                                  ? ' · Pick taken'
+                                  : ' · Tentative')}
+                          </span>
+                          <span className="flex flex-wrap gap-1">
+                            {player.aspects.map((aspect) => (
+                              <AspectChip aspect={aspect} key={aspect} size="xs" />
+                            ))}
+                          </span>
+                          {!accepting && (
+                            <span className="block text-sm font-normal text-muted-foreground">
+                              {progress
+                                ? `${player.deckName} · ${progress.totalCards} cards · ${progress.legal ? 'Legal' : 'Needs edits'}`
+                                : 'No saved deck'}
+                            </span>
+                          )}
                         </span>
-                        <span className="flex flex-wrap gap-1">
-                          {player.aspects.map((aspect) => (
-                            <AspectChip aspect={aspect} key={aspect} size="xs" />
-                          ))}
-                        </span>
+                      )}
+                    </span>
+                    {player.userId === session.hostId && (
+                      <span className="flex items-center gap-1 text-sm font-semibold text-ring">
+                        <Crown aria-hidden className="size-4" />
+                        Host
                       </span>
                     )}
-                  </span>
-                  {player.userId === session.hostId && (
-                    <span className="flex items-center gap-1 text-sm font-semibold text-ring">
-                      <Crown aria-hidden className="size-4" />
-                      Host
-                    </span>
-                  )}
-                </div>
-              ))}
+                  </div>
+                );
+              })}
               {accepting && !full && (
                 <p className="flex items-center gap-3 py-4 text-sm text-muted-foreground">
                   <UserRoundPlus aria-hidden className="size-5" />

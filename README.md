@@ -89,7 +89,17 @@ Players, picks and setup refresh automatically via Pusher when configured, with 
 
 The host chooses **Start draft**. Everyone can choose at once. Search by hero or alter-ego, or switch on **Shared collection only** to narrow the list. Heroes outside the collection carry a warning but can still be picked. The team lineup shows tentative choices and locked picks. Players can share aspects, but the first person to confirm **Lock in** reserves that hero. If another player gets there first, choose a different hero.
 
-Choose one aspect, two for Spider-Woman or four for Adam Warlock. Basic is implicit. Pool requires Deadpool in the shared collection. Locks are permanent for the session, even if the host returns to the lobby. When everyone has locked in, the host can select **Start building** to finish the draft. Cooperative deck editing is a separate phase.
+Choose one aspect, two for Spider-Woman or four for Adam Warlock. Basic is implicit. Pool requires Deadpool in the shared collection. Locks are permanent for the session, even if the host returns to the lobby. When everyone has locked in, the host can select **Start building** to finish the draft.
+
+### Cooperative deck building
+
+Choose **Build my deck** in the lobby to open the builder with your locked hero and aspects. A starter deck is available only if its aspects match. Your first save creates a private deck in **My decks**. Use **Continue building** in the lobby to resume it with team updates.
+
+Session edits autosave after a short pause. You can save a draft outside the 40–50 card range, but other deck errors pause saving until fixed. Wait for **Saved** before leaving. If another tab has saved a newer version, reload before continuing.
+
+**Team progress** shows each player’s card count. The pool’s remaining copies reflect the shared collection, your current deck and teammates’ saved decks. Sideboards don’t reserve copies. Teammates receive main deck card choices while building, not strategy notes or sideboards. **Collection warnings** flag unique cards shared between decks and shortages without blocking saves.
+
+Use the session name to return to the lobby. The host can **Complete session** only when every player has a legal saved deck. Collection warnings do not prevent completion. **Reopen building** lets everyone resume with the same picks.
 
 ## Deck data
 

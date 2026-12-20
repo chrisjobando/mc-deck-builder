@@ -161,7 +161,9 @@ export default function DeckPanel({
           </summary>
           <ul className="mt-2 space-y-1 font-normal">
             {validation.warnings.map((issue) => (
-              <li key={issue.cardId}>{issue.message}</li>
+              <li className="[overflow-wrap:anywhere]" key={issue.cardId}>
+                {issue.message}
+              </li>
             ))}
           </ul>
         </details>

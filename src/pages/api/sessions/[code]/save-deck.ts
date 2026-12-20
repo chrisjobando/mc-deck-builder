@@ -1,73 +1,80 @@
 import { requireAuth } from '@/lib/auth';
-import { prisma } from '@/lib/db';
+import { loadDeckCards } from '@/lib/builder-data';
+import { createDeckCatalog, DeckInputError, prepareDeck } from '@/lib/deckInput';
+import { handleDeckRequest } from '@/lib/deckRequest';
+import { isDeckJson } from '@/lib/deckRules';
 import { EVENTS, notifySession } from '@/lib/pusher';
-import { getSessionByCode } from '@/lib/sessions';
+import { sameAspects } from '@/lib/sessionBuild';
+import { inviteCode } from '@/lib/sessionConstants';
+import { withLockedRoster } from '@/lib/sessions';
 
 import type { APIRoute } from 'astro';
 
-const json = (data: unknown, status = 200) =>
-  new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
-
 export const POST: APIRoute = async (context) => {
-  const authResult = await requireAuth(context);
-  if (authResult instanceof Response) return authResult;
-  const user = authResult;
+  const user = await requireAuth(context);
+  if (user instanceof Response) return user;
+  const userId = user.id;
+  if (!userId) return new Response(null, { status: 401 });
+  const code = inviteCode(context.params.code ?? '');
+  if (!code) return Response.json({ error: 'Invalid invite code.' }, { status: 400 });
 
-  const { code } = context.params;
-  const session = await getSessionByCode(code!);
-  if (!session) return json({ error: 'Session not found' }, 404);
+  const response = await handleDeckRequest(context.request, (body) =>
+    withLockedRoster(code, async (session, tx) => {
+      const player = session.participants.find((p) => p.userId === userId);
+      if (!player) throw new DeckInputError('Not a participant.', {}, 403);
+      if (session.status !== 'building' || !player.isLocked || !player.heroCard)
+        throw new DeckInputError('This session is not open for building.', {}, 409);
+      const { deck, heroCard, aspects } = player;
+      if (body.heroCardId !== heroCard.id || !sameAspects(aspects, body.aspects))
+        throw new DeckInputError('Use your locked hero and aspects.');
+      if (deck && (deck.userId !== userId || deck.heroCardId !== heroCard.id))
+        throw new DeckInputError('The linked deck does not match your seat.', {}, 409);
+      if (
+        (body.deckId ?? null) !== player.deckId ||
+        (body.version ?? null) !== (deck?.updatedAt.toISOString() ?? null)
+      )
+        throw new DeckInputError(
+          'This deck changed elsewhere. Reload before editing further.',
+          {},
+          409
+        );
 
-  // Must be in building or completed phase
-  if (session.status !== 'building' && session.status !== 'completed') {
-    return json({ error: 'Session not in building phase' }, 400);
-  }
-
-  const participant = session.participants.find((p) => p.userId === (user.id as string));
-  if (!participant) return json({ error: 'Not a participant' }, 403);
-
-  // Must be locked in with a hero
-  if (!participant.isLocked || !participant.heroCardId) {
-    return json({ error: 'Must be locked in with a hero' }, 400);
-  }
-
-  let body: { cards?: { cardId: string; quantity: number }[]; name?: string };
-  try {
-    body = await context.request.json();
-  } catch {
-    return json({ error: 'Invalid JSON' }, 400);
-  }
-
-  const { name, cards } = body;
-
-  if (!name?.trim()) return json({ error: 'Name is required' }, 400);
-  if (!cards?.length) return json({ error: 'Cards are required' }, 400);
-
-  // Create or update deck
-  const deckData = { name: name.trim(), cards };
-  let deckId: string;
-  const isUpdate = !!participant.deckId;
-
-  if (isUpdate) {
-    await prisma.deck.update({ where: { id: participant.deckId! }, data: deckData });
-    deckId = participant.deckId!;
-  } else {
-    const deck = await prisma.deck.create({
-      data: {
-        ...deckData,
-        heroCardId: participant.heroCardId,
-        aspects: participant.aspects,
-        isPublic: false,
-        userId: user.id as string,
-      },
-    });
-    deckId = deck.id;
-    await prisma.sessionParticipant.update({
-      where: { id: participant.id },
-      data: { deckId },
-    });
-  }
-
-  await notifySession(session.inviteCode, EVENTS.PARTICIPANT_UPDATED);
-
-  return json({ deckId, updated: isUpdate });
+      const { cards, sideboard = [] } = body;
+      if (!isDeckJson(cards) || !isDeckJson(sideboard))
+        throw new DeckInputError('Invalid card quantities.');
+      const pool = await loadDeckCards(
+        [heroCard.id],
+        [...cards, ...sideboard].map((entry) => entry.cardId),
+        tx
+      );
+      const { data } = prepareDeck({ ...body, aspects }, createDeckCatalog(pool, [heroCard]));
+      const select = { id: true, updatedAt: true };
+      const saved = deck
+        ? (
+            await tx.deck.updateManyAndReturn({
+              where: { id: deck.id, userId, updatedAt: deck.updatedAt },
+              data: { ...data, isPublic: undefined },
+              select,
+            })
+          )[0]
+        : await tx.deck.create({ data: { ...data, userId, isPublic: false }, select });
+      if (!saved)
+        throw new DeckInputError(
+          'This deck changed elsewhere. Reload before editing further.',
+          {},
+          409
+        );
+      if (!deck)
+        await tx.sessionParticipant.update({
+          where: { id: player.id },
+          data: { deckId: saved.id },
+        });
+      return Response.json(
+        { deckId: saved.id, version: saved.updatedAt.toISOString() },
+        { status: deck ? 200 : 201 }
+      );
+    })
+  );
+  if (response.ok) await notifySession(code, EVENTS.PARTICIPANT_UPDATED);
+  return response;
 };
