@@ -7,6 +7,7 @@
  */
 
 export const EVENTS = {
+  LOBBY_UPDATED: 'lobby-updated',
   PARTICIPANT_JOINED: 'participant-joined',
   PARTICIPANT_LOCKED: 'participant-locked',
   PARTICIPANT_UPDATED: 'participant-updated',

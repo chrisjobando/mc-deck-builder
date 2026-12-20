@@ -1,9 +1,7 @@
-import { Aspect } from '@prisma/client';
-
-import { requireAuth } from '../../../../lib/auth';
-import { prisma } from '../../../../lib/db';
-import { EVENTS, pusher, sessionChannel } from '../../../../lib/pusher';
-import { formatSessionForClient, getSessionByCode } from '../../../../lib/sessions';
+import { requireAuth } from '@/lib/auth';
+import { prisma } from '@/lib/db';
+import { EVENTS, notifySession } from '@/lib/pusher';
+import { getSessionByCode } from '@/lib/sessions';
 
 import type { APIRoute } from 'astro';
 
@@ -57,7 +55,7 @@ export const POST: APIRoute = async (context) => {
       data: {
         ...deckData,
         heroCardId: participant.heroCardId,
-        aspects: participant.aspects as Aspect[],
+        aspects: participant.aspects,
         isPublic: false,
         userId: user.id as string,
       },
@@ -69,15 +67,7 @@ export const POST: APIRoute = async (context) => {
     });
   }
 
-  // Notify participants
-  const updated = await getSessionByCode(code!);
-  if (updated) {
-    await pusher.trigger(
-      sessionChannel(code!),
-      EVENTS.PARTICIPANT_UPDATED,
-      formatSessionForClient(updated)
-    );
-  }
+  await notifySession(session.inviteCode, EVENTS.PARTICIPANT_UPDATED);
 
   return json({ deckId, updated: isUpdate });
 };

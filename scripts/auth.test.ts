@@ -49,6 +49,9 @@ test('Astro serves the Auth.js routes without a database connection', async (t) 
   assert.equal((await fetch(`${origin}/admin/design`, { redirect: 'manual' })).status, 404);
   for (const [method, path] of [
     ['POST', '/api/sessions'],
+    ['GET', '/api/sessions/ABC123'],
+    ['PATCH', '/api/sessions/ABC123'],
+    ['POST', '/api/sessions/ABC123/join'],
     ['POST', '/api/builder/save'],
     ['POST', '/api/decks/import'],
     ['PUT', '/api/decks/example'],
@@ -68,6 +71,9 @@ test('Astro serves the Auth.js routes without a database connection', async (t) 
     '/decks',
     '/profile',
     '/collection',
+    '/sessions',
+    '/sessions?join=ABC123',
+    '/sessions/ABC123',
   ]) {
     const page = await fetch(`${origin}${path}`, { redirect: 'manual' });
     assert.equal(page.status, 302);

@@ -1,0 +1,152 @@
+import { ChevronRight, Plus, UsersRound } from 'lucide-react';
+import { useState } from 'react';
+
+import EmptyState from '@/components/app/EmptyState';
+import LobbyForm, { LobbyError } from '@/components/sessions/LobbyForm';
+import { joinLobby } from '@/components/sessions/requests';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import { inviteCode, MAX_PLAYERS, STATUS_LABEL } from '@/lib/sessionConstants';
+
+import type { FormEvent } from 'react';
+
+import type { saveLobby } from '@/components/sessions/requests';
+import type { EncounterSet, SessionSummary } from '@/lib/lobby';
+
+type Props = {
+  initialCode: string;
+  onJoin?: typeof joinLobby;
+  onSave?: typeof saveLobby;
+  sessions: SessionSummary[];
+  sets: EncounterSet[];
+  userId: string;
+};
+
+export default function Sessions({
+  initialCode,
+  onJoin = joinLobby,
+  onSave,
+  sessions,
+  sets,
+  userId,
+}: Props) {
+  const [code, setCode] = useState(initialCode);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  async function join(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const normalized = inviteCode(code);
+    if (!normalized) {
+      setError(new Error('Use six characters: 0–9 and A–F.'));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const joined = await onJoin(normalized);
+      location.assign(`/sessions/${joined}`);
+    } catch (cause) {
+      if (!(cause instanceof Error)) throw cause;
+      setBusy(false);
+      setError(cause);
+    }
+  }
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Multiplayer</h1>
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button>
+              <Plus aria-hidden className="size-4" /> New session
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="sm:max-w-lg">
+            <DialogTitle>New session</DialogTitle>
+            <DialogDescription>
+              Invite up to three teammates. You can change the setup in the lobby.
+            </DialogDescription>
+            <LobbyForm onSave={onSave} sets={sets} userId={userId} />
+          </DialogContent>
+        </Dialog>
+      </header>
+      <form className="ob-surface space-y-3 p-4 sm:p-5" onSubmit={join}>
+        <h2 className="text-xl font-semibold">Join a session</h2>
+        <div className="flex flex-wrap gap-3">
+          <input
+            aria-label="Invite code"
+            autoCapitalize="characters"
+            autoComplete="off"
+            className="ob-control min-w-0 flex-1 basis-36 font-mono uppercase tracking-widest placeholder:font-sans placeholder:normal-case placeholder:tracking-normal"
+            disabled={busy}
+            name="code"
+            onChange={(e) => {
+              setCode(e.target.value);
+              setError(null);
+            }}
+            placeholder="Invite code"
+            required
+            spellCheck={false}
+            value={code}
+          />
+          <Button disabled={busy || !code.trim()} type="submit" variant="secondary">
+            {busy ? 'Joining…' : 'Join'}
+          </Button>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          Enter the host’s six-character code. Players can see your display name, avatar and shared
+          products.
+        </p>
+        {error && <LobbyError error={error} />}
+      </form>
+      <section className="space-y-3">
+        <h2 className="text-xl font-semibold">My sessions</h2>
+        {!sessions.length ? (
+          <EmptyState
+            body="Start a game night or join one with an invite code. Your sessions will appear here."
+            icon={UsersRound}
+            title="No sessions yet"
+          />
+        ) : (
+          <ul className="divide-y rounded-2xl border bg-card">
+            {sessions.map((room) => (
+              <li key={room.inviteCode}>
+                <a
+                  className="group flex items-center gap-3 rounded-lg p-4 hover:bg-muted sm:p-5"
+                  href={`/sessions/${room.inviteCode}`}
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <strong className="text-lg group-hover:text-ring [overflow-wrap:anywhere]">
+                        {room.name}
+                      </strong>
+                      {room.hostId === userId && <span className="mc-badge">Host</span>}
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      {STATUS_LABEL[room.status]} ·{' '}
+                      {sets.find((s) => s.setCode === room.villainSetCode)?.setName ??
+                        room.villainSetCode ??
+                        'No villain selected'}
+                    </p>
+                  </div>
+                  <span className="flex items-center gap-1 text-sm font-semibold tabular-nums">
+                    <UsersRound aria-hidden className="size-4" />
+                    {room._count.participants}/{MAX_PLAYERS}
+                  </span>
+                  <ChevronRight aria-hidden className="size-5 text-ring" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

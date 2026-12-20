@@ -1,6 +1,24 @@
+import type { CollectionMode } from '@/lib/db';
+
+export const COLLECTION_MODES = {
+  combined: { label: 'Combined', detail: 'Use one copy of each product the group owns.' },
+  duplicates: {
+    label: 'Count duplicates',
+    detail: 'Count each player’s copy of the same product.',
+  },
+  single: { label: 'One collection', detail: 'Use one player’s collection for everyone.' },
+} satisfies Record<CollectionMode, { detail: string; label: string }>;
+
+export const MAX_PLAYERS = 4;
+
 export const STATUS_LABEL: Record<string, string> = {
   draft: 'Lobby',
   drafting: 'Drafting',
   building: 'Building',
   completed: 'Completed',
 };
+
+export function inviteCode(value: string) {
+  const code = value.trim().toUpperCase();
+  return /^[A-F0-9]{6}$/.test(code) ? code : null;
+}

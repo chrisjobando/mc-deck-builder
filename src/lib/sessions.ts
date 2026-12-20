@@ -1,56 +1,57 @@
-import { getUserOwnedPacks } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { displayHeroName, primaryHeroImage } from '@/lib/heroForms';
-import { ALWAYS_OWNED_CODES } from '@/lib/packs';
+import { activePacks, ALWAYS_OWNED_CODES } from '@/lib/packs';
+import { MAX_PLAYERS } from '@/lib/sessionConstants';
 
-export { STATUS_LABEL } from './sessionConstants';
-
-export type SessionWithParticipants = NonNullable<Awaited<ReturnType<typeof getSessionByCode>>>;
+export { STATUS_LABEL } from '@/lib/sessionConstants';
 
 interface CardPoolItem {
   id: string;
   isUnique: boolean;
   packCodes: string[];
+  packQuantities?: Record<string, number>;
   quantity: number;
 }
+
+export type LobbyParticipant = LobbySession['participants'][number];
+export type LobbySession = ReturnType<typeof formatSessionForClient>;
+export type LobbySnapshot = Awaited<ReturnType<typeof lobbySnapshot>>;
+export type SessionWithParticipants = NonNullable<Awaited<ReturnType<typeof getSessionByCode>>>;
 
 /**
  * Compute collection codes and card quantities based on session's collectionMode
  */
 export async function computeSessionCollection(
-  session: SessionWithParticipants,
+  session: Pick<SessionWithParticipants, 'collectionMode' | 'collectionOwnerId' | 'hostId'> & {
+    participants: Pick<SessionWithParticipants['participants'][number], 'user' | 'userId'>[];
+  },
   cardPool: CardPoolItem[]
-): Promise<{ cardQuantities: Record<string, number>; collectionCodes: string[] }> {
+) {
   const cardQuantities: Record<string, number> = {};
-
-  if (session.collectionMode === 'single') {
-    const ownerId = session.collectionOwnerId ?? session.hostId;
-    const ownerPacks = await getUserOwnedPacks(ownerId);
-    return {
-      collectionCodes: [...new Set([...ALWAYS_OWNED_CODES, ...ownerPacks])],
-      cardQuantities,
-    };
+  const ownerId = session.collectionOwnerId ?? session.hostId;
+  const owner =
+    session.participants.find((p) => p.userId === ownerId) ??
+    session.participants.find((p) => p.userId === session.hostId);
+  const participants =
+    session.collectionMode === 'single' ? (owner ? [owner] : []) : session.participants;
+  const productCounts: Record<string, number> = {};
+  const duplicates = session.collectionMode === 'duplicates';
+  for (const { user } of participants) {
+    for (const code of new Set([...ALWAYS_OWNED_CODES, ...activePacks(user)])) {
+      productCounts[code] = duplicates ? (productCounts[code] ?? 0) + 1 : 1;
+    }
   }
-
-  // Combined or duplicates: gather all participants' packs
-  const allPacks = await Promise.all(session.participants.map((p) => getUserOwnedPacks(p.userId)));
-
-  const packSet = new Set(ALWAYS_OWNED_CODES);
-  for (const packs of allPacks) packs.forEach((p) => packSet.add(p));
-
-  if (session.collectionMode === 'duplicates') {
-    // Sum card quantities across participants
+  if (duplicates) {
     for (const card of cardPool) {
-      let total = 0;
-      for (const participantPacks of allPacks) {
-        const owned = new Set([...ALWAYS_OWNED_CODES, ...participantPacks]);
-        if (card.packCodes.some((pc) => owned.has(pc))) total += card.quantity;
-      }
+      const total = card.packCodes.reduce(
+        (sum, code) =>
+          sum + (productCounts[code] ?? 0) * (card.packQuantities?.[code] ?? card.quantity),
+        0
+      );
       if (total > 0) cardQuantities[card.id] = total;
     }
   }
-
-  return { collectionCodes: [...packSet], cardQuantities };
+  return { collectionCodes: Object.keys(productCounts), cardQuantities, productCounts };
 }
 
 export function formatSessionForClient(
@@ -62,6 +63,9 @@ export function formatSessionForClient(
     inviteCode: session.inviteCode,
     status: session.status,
     collectionMode: session.collectionMode,
+    collectionOwnerId: session.collectionOwnerId,
+    modularSetCodes: session.modularSetCodes,
+    villainSetCode: session.villainSetCode,
     hostId: session.hostId,
     participants: session.participants.map((p) => ({
       id: p.id,
@@ -103,8 +107,22 @@ export async function getSessionByCode(code: string) {
     include: {
       participants: {
         include: {
-          user: { select: { id: true, name: true, image: true } },
-          heroCard: { include: { identities: true } },
+          user: {
+            select: {
+              id: true,
+              name: true,
+              image: true,
+              collectionTracking: true,
+              ownedPacks: true,
+            },
+          },
+          heroCard: {
+            select: {
+              id: true,
+              name: true,
+              identities: { select: { identityType: true, imageUrl: true } },
+            },
+          },
           deck: { select: { id: true, name: true, cards: true } },
         },
         orderBy: { joinedAt: 'asc' },
@@ -138,5 +156,26 @@ export function getTeammateUniqueCards(
   return result;
 }
 
-export type LobbySession = ReturnType<typeof formatSessionForClient>;
-export type LobbyParticipant = LobbySession['participants'][number];
+export async function joinSession(code: string, userId: string) {
+  return prisma.$transaction(async (tx) => {
+    // Serialize competing joins before counting seats, including retries from the same user.
+    const [room] = await tx.$queryRaw<
+      { id: string }[]
+    >`SELECT id FROM sessions WHERE invite_code = ${code} FOR UPDATE`;
+    if (!room) return 'missing';
+    const session = await tx.session.findUniqueOrThrow({
+      where: { id: room.id },
+      select: { status: true, participants: { select: { userId: true } } },
+    });
+    if (session.participants.some((p) => p.userId === userId)) return 'member';
+    if (session.status === 'completed' || session.status === 'building') return 'closed';
+    if (session.participants.length >= MAX_PLAYERS) return 'full';
+    await tx.sessionParticipant.create({ data: { sessionId: room.id, userId } });
+    return 'joined';
+  });
+}
+
+export async function lobbySnapshot(session: SessionWithParticipants) {
+  const { productCounts } = await computeSessionCollection(session, []);
+  return { ...formatSessionForClient(session), productCounts };
+}

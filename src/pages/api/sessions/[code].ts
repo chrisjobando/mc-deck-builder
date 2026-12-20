@@ -1,51 +1,70 @@
-import { requireAuth } from '../../../lib/auth';
-import { prisma } from '../../../lib/db';
-import { formatSessionForClient, getSessionByCode } from '../../../lib/sessions';
+import { requireAuth } from '@/lib/auth';
+import { loadEncounterSets } from '@/lib/builder-data';
+import { prisma } from '@/lib/db';
+import { lobbySettings } from '@/lib/lobby';
+import { EVENTS, notifySession } from '@/lib/pusher';
+import { inviteCode } from '@/lib/sessionConstants';
+import { getSessionByCode, lobbySnapshot } from '@/lib/sessions';
 
-import type { APIRoute } from 'astro';
-
-const json = (data: unknown, status = 200) =>
-  new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
-
-export const GET: APIRoute = async (context) => {
-  const authResult = await requireAuth(context);
-  if (authResult instanceof Response) return authResult;
-  const user = authResult;
-
-  const { code } = context.params;
-  const session = await getSessionByCode(code!);
-  if (!session) return json({ error: 'Session not found' }, 404);
-
-  const isParticipant = session.participants.some((p) => p.userId === (user.id as string));
-  const isHost = session.hostId === (user.id as string);
-  if (!isParticipant && !isHost) return json({ error: 'Forbidden' }, 403);
-
-  return json(formatSessionForClient(session));
-};
+import type { APIContext, APIRoute } from 'astro';
 
 export const DELETE: APIRoute = async (context) => {
-  const authResult = await requireAuth(context);
-  if (authResult instanceof Response) return authResult;
-  const user = authResult;
-
-  const { code } = context.params;
-  const session = await getSessionByCode(code!);
-  if (!session) return json({ error: 'Session not found' }, 404);
-
-  // Only the host can delete the session
-  if (session.hostId !== (user.id as string)) {
-    return json({ error: 'Only the host can delete a session' }, 403);
-  }
-
-  // Delete participants first (foreign key constraint)
-  await prisma.sessionParticipant.deleteMany({
-    where: { sessionId: session.id },
-  });
-
-  // Delete the session
-  await prisma.session.delete({
-    where: { id: session.id },
-  });
-
-  return json({ success: true });
+  const session = await authorizedSession(context, true);
+  if (session instanceof Response) return session;
+  await prisma.$transaction([
+    prisma.sessionParticipant.deleteMany({ where: { sessionId: session.id } }),
+    prisma.session.delete({ where: { id: session.id } }),
+  ]);
+  await notifySession(session.inviteCode, EVENTS.LOBBY_UPDATED);
+  return Response.json({ success: true });
 };
+
+export const GET: APIRoute = async (context) => {
+  const session = await authorizedSession(context, false);
+  if (session instanceof Response) return session;
+  return Response.json(await lobbySnapshot(session), {
+    headers: { 'Cache-Control': 'private, no-store' },
+  });
+};
+
+export const PATCH: APIRoute = async (context) => {
+  const session = await authorizedSession(context, true);
+  if (session instanceof Response) return session;
+  let body: unknown;
+  try {
+    body = await context.request.json();
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    return Response.json({ error: 'Invalid JSON.' }, { status: 400 });
+  }
+  const settings = lobbySettings(
+    body,
+    await loadEncounterSets(),
+    session.hostId,
+    session.participants.map((p) => p.userId)
+  );
+  if (typeof settings === 'string') return Response.json({ error: settings }, { status: 400 });
+  const result = await prisma.session.updateMany({
+    where: { id: session.id, hostId: session.hostId, status: 'draft' },
+    data: settings,
+  });
+  if (!result.count)
+    return Response.json({ error: 'Settings can only be changed in the lobby.' }, { status: 409 });
+  await notifySession(session.inviteCode, EVENTS.LOBBY_UPDATED);
+  return Response.json({ inviteCode: session.inviteCode });
+};
+
+async function authorizedSession(context: APIContext, hostOnly: boolean) {
+  const user = await requireAuth(context);
+  if (user instanceof Response) return user;
+  if (!user.id) return new Response(null, { status: 401 });
+  const code = inviteCode(context.params.code ?? '');
+  const session = code && (await getSessionByCode(code));
+  if (!session) return Response.json({ error: 'Session not found.' }, { status: 404 });
+  if (
+    session.hostId !== user.id &&
+    (hostOnly || !session.participants.some((p) => p.userId === user.id))
+  )
+    return Response.json({ error: 'You do not have access to this session.' }, { status: 403 });
+  return session;
+}

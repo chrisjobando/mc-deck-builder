@@ -71,6 +71,14 @@ The Core Set is always included. With **Track my collection** on, saving even ju
 
 **My decks** and individual deck pages compare the hero kit, main deck and sideboard with your own collection, even when viewing someone else's public deck. Select **Missing** to see the shortfall and which products supply each card. Matching reprints count together. Missing copies do not affect deck legality.
 
+## Multiplayer lobby
+
+Sign in and open **Multiplayer** (`/sessions`). Choose **New session**, name it, then optionally pick a villain and search for modular sets by name or product. Share the six-character code or copy the invite link. Following a link opens the join form for nonmembers; joining requires confirmation. Up to four players can join, including the host. Reopen a lobby from **My sessions**.
+
+The host can **Edit setup** while the session is in the lobby. **Combined** includes each owned product once. **Count duplicates** counts one copy per owner. **One collection** starts with the host’s products and can switch to a participant after they join. Players without an active collection contribute only the Core Set. Expand the shared collection to see product totals.
+
+Players and setup refresh automatically via Pusher when configured, with periodic refresh as a fallback. The lobby is for setup only; hero drafting and cooperative building are separate phases.
+
 ## Deck data
 
 Sign in at `/build` to choose a hero, or use `/build?hero=01001a` to start with Spider-Man. Choose the required aspects or load a starter when available. Selecting a card opens its details; use the separate plus and minus buttons to change quantities. The deck panel stays alongside the pool on desktop and opens from **View deck** on mobile.

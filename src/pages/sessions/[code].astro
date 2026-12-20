@@ -1,0 +1,25 @@
+---
+import Lobby from '@/components/sessions/Lobby';
+import PageShell from '@/layouts/PageShell.astro';
+import { getUser } from '@/lib/auth';
+import { loadEncounterSets } from '@/lib/builder-data';
+import { signInWithReturn } from '@/lib/clientFetch';
+import { inviteCode } from '@/lib/sessionConstants';
+import { getSessionByCode, lobbySnapshot } from '@/lib/sessions';
+
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const user = await getUser(Astro);
+if (!user?.id) return Astro.redirect(signInWithReturn(Astro.url.pathname));
+const code = inviteCode(Astro.params.code ?? '');
+if (!code) return Astro.rewrite('/404');
+const session = await getSessionByCode(code);
+if (!session) return Astro.rewrite('/404');
+if (session.hostId !== user.id && !session.participants.some(p => p.userId === user.id)) {
+  return Astro.redirect(`/sessions?join=${code}`);
+}
+const [initial, sets] = await Promise.all([lobbySnapshot(session), loadEncounterSets()]);
+---
+
+<PageShell title={`${session.name} · Multiplayer · MC Deckbuilder`}>
+  <Lobby client:load initial={initial} sets={sets} userId={user.id} />
+</PageShell>

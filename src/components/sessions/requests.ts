@@ -1,0 +1,61 @@
+import { ApiError } from '@/lib/clientFetch';
+import { isRecord } from '@/lib/deckInput';
+import { isMode } from '@/lib/lobby';
+import { inviteCode } from '@/lib/sessionConstants';
+
+import type { LobbySettings } from '@/lib/lobby';
+import type { LobbySnapshot } from '@/lib/sessions';
+
+export async function joinLobby(code: string) {
+  const result = await request(`/api/sessions/${code}/join`, { method: 'POST' });
+  if (result.inviteCode !== code) throw new Error('Joining was not confirmed. Check My sessions.');
+  return code;
+}
+
+export async function readLobby(code: string, signal: AbortSignal): Promise<LobbySnapshot> {
+  const result = await request(`/api/sessions/${code}`, { signal, cache: 'no-store' });
+  if (!snapshot(result, code)) throw new Error('Could not refresh the lobby.');
+  return result;
+}
+
+async function request(path: string, init: RequestInit) {
+  const res = await fetch(path, { ...init, redirect: 'manual' });
+  if (res.type === 'opaqueredirect' || res.redirected || res.status === 401 || res.status === 302)
+    throw new ApiError(401, 'Your session expired. Sign in to continue.');
+  const body: unknown = res.headers.get('content-type')?.includes('application/json')
+    ? await res.json()
+    : null;
+  if (!res.ok || !isRecord(body))
+    throw new ApiError(
+      res.status,
+      isRecord(body) && typeof body.error === 'string'
+        ? body.error
+        : 'The server did not confirm the request. Refresh and try again.'
+    );
+  return body;
+}
+
+export async function saveLobby(settings: LobbySettings, code?: string) {
+  const result = await request(code ? `/api/sessions/${code}` : '/api/sessions', {
+    body: JSON.stringify(settings),
+    headers: { 'Content-Type': 'application/json' },
+    method: code ? 'PATCH' : 'POST',
+  });
+  const saved = typeof result.inviteCode === 'string' && inviteCode(result.inviteCode);
+  if (!saved || (code && saved !== code))
+    throw new Error('Save not confirmed. Check My sessions before retrying.');
+  return saved;
+}
+
+function snapshot(data: Record<string, unknown>, code: string): data is LobbySnapshot {
+  return (
+    data.inviteCode === code &&
+    typeof data.name === 'string' &&
+    typeof data.hostId === 'string' &&
+    isMode(data.collectionMode) &&
+    Array.isArray(data.modularSetCodes) &&
+    isRecord(data.productCounts) &&
+    Array.isArray(data.participants) &&
+    data.participants.every((p) => isRecord(p) && typeof p.userId === 'string')
+  );
+}

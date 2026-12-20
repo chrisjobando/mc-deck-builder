@@ -1,11 +1,11 @@
-import { requireAuth } from '../../../../lib/auth';
-import { prisma } from '../../../../lib/db';
-import { EVENTS, pusher, sessionChannel } from '../../../../lib/pusher';
-import { formatSessionForClient, getSessionByCode } from '../../../../lib/sessions';
+import { requireAuth } from '@/lib/auth';
+import { prisma } from '@/lib/db';
+import { EVENTS, notifySession } from '@/lib/pusher';
+import { getSessionByCode } from '@/lib/sessions';
 
 import type { APIRoute } from 'astro';
 
-import type { SessionStatus } from '../../../../lib/db';
+import type { SessionStatus } from '@/lib/db';
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
@@ -52,10 +52,7 @@ export const PATCH: APIRoute = async (context) => {
     data: { status: status as SessionStatus },
   });
 
-  const updated = await getSessionByCode(code!);
-  const formatted = formatSessionForClient(updated!);
-
-  await pusher.trigger(sessionChannel(code!), EVENTS.STATUS_CHANGED, formatted);
+  await notifySession(session.inviteCode, EVENTS.STATUS_CHANGED);
 
   return json({ ok: true });
 };
