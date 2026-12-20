@@ -1,5 +1,5 @@
 ---
-import { Monitor, Moon, Sun } from 'lucide-react';
+import { Check, Monitor, Moon, Sun } from 'lucide-react';
 
 interface Props {
   showLabels?: boolean;
@@ -13,19 +13,50 @@ const themes = [
 ];
 ---
 
-<fieldset class:list={['mc-segments flex-nowrap bg-background', !showLabels && 'gap-0 p-0.5']}>
+<fieldset class={showLabels ? 'grid min-w-0 grid-cols-3 gap-2 sm:gap-4' : 'mc-segments flex-nowrap gap-0 bg-background p-0.5'}>
   <legend class="sr-only">Color theme</legend>
   {themes.map(({ Icon, label, value }) => (
     <label
       class:list={[
         'cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring',
-        showLabels ? 'min-h-11 flex-1 gap-1 px-2 text-sm' : 'size-9 min-h-9 px-0',
+        showLabels
+          ? 'group relative rounded-lg border p-1 text-sm font-semibold hover:border-ring has-checked:border-ring has-checked:bg-secondary has-checked:ring-1 has-checked:ring-ring sm:p-1.5'
+          : 'size-9 min-h-9 px-0',
       ]}
       title={`${label} theme`}
     >
       <input aria-label={label} class="sr-only" data-theme-choice name={showLabels ? 'profile-theme' : 'mc-theme'} type="radio" value={value} />
-      <Icon aria-hidden="true" className="size-4" />
-      {showLabels && <span>{label}</span>}
+      {showLabels ? (
+        <>
+          <span aria-hidden="true" class="relative block h-12 overflow-hidden rounded-md border sm:h-14">
+            {(value === 'system' ? ['light', 'dark'] : [value]).map((mode) => (
+              <span class:list={['preview', value === 'system' && mode === 'dark' && 'split']} data-mode={mode}>
+                <span class="flex items-center gap-1 border-b border-current/10 px-2 py-1">
+                  <span class="size-1.5 rounded-xs bg-primary"></span>
+                  <span class="h-1 w-1/4 rounded-full bg-current/70"></span>
+                  <span class="ml-auto size-1.5 rounded-full bg-current/30"></span>
+                </span>
+                <span class="flex min-h-0 flex-1 items-center gap-2 px-2 py-1 sm:px-3 sm:py-2">
+                  <span class="aspect-[5/7] h-full -rotate-6 rounded-xs bg-primary shadow-[3px_1px_currentColor]"></span>
+                  <span class="grid flex-1 gap-1">
+                    <span class="h-1 w-3/4 rounded-full bg-current/60"></span>
+                    <span class="h-1 rounded-full bg-current/20"></span>
+                    <span class="h-1 w-1/2 rounded-full bg-current/20"></span>
+                  </span>
+                </span>
+              </span>
+            ))}
+          </span>
+          <span class="flex items-center justify-center gap-1 pt-2 pb-1 sm:gap-2">
+            <Icon aria-hidden="true" className="size-4" /> {label}
+          </span>
+          <span class="absolute -top-1.5 -right-1.5 hidden size-5 place-items-center rounded-full bg-ring text-card group-has-checked:grid">
+            <Check aria-hidden="true" className="size-3.5" strokeWidth={3} />
+          </span>
+        </>
+      ) : (
+        <Icon aria-hidden="true" className="size-4" />
+      )}
     </label>
   ))}
 </fieldset>
@@ -34,3 +65,20 @@ const themes = [
     radio.checked = radio.value === (document.documentElement.dataset.theme ?? 'system');
   });
 </script>
+<style>
+  .preview {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: #f6f6f3;
+    color: #191b23;
+  }
+  .preview[data-mode='dark'] {
+    background: #20232d;
+    color: #f7f8fd;
+  }
+  .split {
+    clip-path: polygon(54% 0, 100% 0, 100% 100%, 46% 100%);
+  }
+</style>

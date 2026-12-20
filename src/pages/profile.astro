@@ -1,13 +1,14 @@
 ---
-import { Boxes, LogOut } from 'lucide-react';
+import { Boxes, ChevronRight, LogOut } from 'lucide-react';
 
 import ProfileEditor from '@/components/account/ProfileEditor';
 import ThemePicker from '@/components/app/ThemePicker.astro';
+import { Progress } from '@/components/ui/progress';
 import PageShell from '@/layouts/PageShell.astro';
 import { getUser } from '@/lib/auth';
 import { signInWithReturn } from '@/lib/clientFetch';
 import { prisma } from '@/lib/db';
-import { ALWAYS_OWNED_CODES } from '@/lib/packs';
+import { ALL_PACKS, ALWAYS_OWNED_CODES } from '@/lib/packs';
 
 Astro.response.headers.set('Cache-Control', 'private, no-store');
 const user = await getUser(Astro);
@@ -17,34 +18,54 @@ const profile = await prisma.user.findUnique({
   select: { collectionTracking: true, email: true, image: true, name: true, ownedPacks: true },
 });
 if (!profile) return Astro.rewrite('/404');
-const owned = new Set([...ALWAYS_OWNED_CODES, ...profile.ownedPacks]);
+const owned = ALL_PACKS.filter(
+  ({ code }) => ALWAYS_OWNED_CODES.has(code) || profile.ownedPacks.includes(code)
+).length;
+const tracking = profile.collectionTracking && profile.ownedPacks.length > 0;
+const collectionLabel = !profile.collectionTracking
+  ? 'Tracking off'
+  : tracking ? `${owned} of ${ALL_PACKS.length} owned` : 'Set up collection';
 ---
 
 <PageShell title="Profile & settings · MC Deckbuilder">
-  <div class="mx-auto max-w-5xl space-y-6">
+  <div class="mx-auto max-w-3xl space-y-4">
     <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Profile & settings</h1>
-    <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-      <ProfileEditor
-        client:load
-        initial={{ name: profile.name, image: profile.image }}
-        providerImage={user.image ?? null}
-      />
-      <div class="grid min-w-0 gap-6 sm:grid-cols-2 lg:grid-cols-1">
-        <section class="ob-surface space-y-3 p-5">
+    <div class="divide-y rounded-2xl border bg-card px-4 sm:px-7">
+      <section class="space-y-3 py-5">
+        <h2 class="text-xl font-semibold">Player profile</h2>
+        <ProfileEditor
+          client:load
+          initial={{ name: profile.name, image: profile.image }}
+          providerImage={user.image ?? null}
+        />
+      </section>
+      <section class="grid gap-3 py-5">
+        <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <h2 class="text-xl font-semibold">Appearance</h2>
-          <ThemePicker showLabels />
-          <p class="text-sm text-muted-foreground">Applies immediately on this device.</p>
-        </section>
-        <section class="ob-surface min-w-0 space-y-2 p-5">
+          <p class="text-sm text-muted-foreground">Applies instantly in this browser.</p>
+        </div>
+        <ThemePicker showLabels />
+      </section>
+      <section class="py-4">
+        <a class="group flex min-h-12 items-center gap-3 rounded-md" href="/collection">
+          <Boxes aria-hidden className="size-5 shrink-0 text-ring" />
+          <div class="min-w-0 flex-1 space-y-2">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <h2 class="text-xl font-semibold group-hover:text-ring">My collection</h2>
+              <span class="text-sm font-medium text-ring tabular-nums">{collectionLabel}</span>
+            </div>
+            {tracking && <Progress aria-hidden="true" value={(owned / ALL_PACKS.length) * 100} />}
+          </div>
+          <ChevronRight aria-hidden className="size-5 shrink-0 text-ring" />
+        </a>
+      </section>
+      <section class="flex flex-wrap items-center justify-between gap-x-5 gap-y-1 py-4">
+        <div class="min-w-0 space-y-1">
           <h2 class="text-xl font-semibold">Account</h2>
-          <p class="text-sm text-muted-foreground [overflow-wrap:anywhere]">{profile.email}</p>
-          <a class="mc-action flex justify-between gap-2" href="/collection">
-            <span class="flex items-center gap-2"><Boxes aria-hidden className="size-4" /> My collection</span>
-            <span class="text-xs text-muted-foreground">{!profile.collectionTracking ? 'Tracking off' : profile.ownedPacks.length ? `${owned.size} owned` : 'Set up'}</span>
-          </a>
-          <a class="mc-action" href="/api/auth/signout"><LogOut aria-hidden className="size-4" /> Sign out</a>
-        </section>
-      </div>
+          <p class="text-sm text-muted-foreground [overflow-wrap:anywhere]">Signed in as {profile.email}</p>
+        </div>
+        <a class="mc-action" href="/api/auth/signout"><LogOut aria-hidden className="size-4" /> Sign out</a>
+      </section>
     </div>
   </div>
 </PageShell>
