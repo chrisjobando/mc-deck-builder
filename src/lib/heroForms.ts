@@ -17,6 +17,10 @@ export function heroForms<T extends Form>(identities: readonly T[]) {
     );
 }
 
+export function heroSearchKey(name: string) {
+  return name.toLowerCase().replace(/[\s/-]+/g, '');
+}
+
 export function primaryHeroImage(
   identities: readonly Pick<HeroIdentity, 'identityType' | 'imageUrl'>[]
 ) {

@@ -1,10 +1,24 @@
 import { ApiError } from '@/lib/clientFetch';
 import { isRecord } from '@/lib/deckInput';
 import { isMode } from '@/lib/lobby';
-import { inviteCode } from '@/lib/sessionConstants';
+import { inviteCode, STATUS_LABEL } from '@/lib/sessionConstants';
 
+import type { SessionStatus } from '@/lib/db';
+import type { DraftPick } from '@/lib/heroDraft';
 import type { LobbySettings } from '@/lib/lobby';
 import type { LobbySnapshot } from '@/lib/sessions';
+
+export async function draftAction(code: string, change: DraftPick | { status: SessionStatus }) {
+  const result = await request(
+    `/api/sessions/${code}/${'status' in change ? 'status' : 'participant'}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(change),
+    }
+  );
+  if (result.ok !== true) throw new Error('Draft update not confirmed. Refresh before retrying.');
+}
 
 export async function joinLobby(code: string) {
   const result = await request(`/api/sessions/${code}/join`, { method: 'POST' });
@@ -52,10 +66,18 @@ function snapshot(data: Record<string, unknown>, code: string): data is LobbySna
     data.inviteCode === code &&
     typeof data.name === 'string' &&
     typeof data.hostId === 'string' &&
+    typeof data.status === 'string' &&
+    Object.hasOwn(STATUS_LABEL, data.status) &&
     isMode(data.collectionMode) &&
     Array.isArray(data.modularSetCodes) &&
     isRecord(data.productCounts) &&
     Array.isArray(data.participants) &&
-    data.participants.every((p) => isRecord(p) && typeof p.userId === 'string')
+    data.participants.every(
+      (p) =>
+        isRecord(p) &&
+        typeof p.userId === 'string' &&
+        Array.isArray(p.aspects) &&
+        typeof p.isLocked === 'boolean'
+    )
   );
 }

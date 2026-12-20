@@ -5,13 +5,7 @@ import EmptyState from '@/components/app/EmptyState';
 import LobbyForm, { LobbyError } from '@/components/sessions/LobbyForm';
 import { joinLobby } from '@/components/sessions/requests';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
 import { inviteCode, MAX_PLAYERS, STATUS_LABEL } from '@/lib/sessionConstants';
 
 import type { FormEvent } from 'react';
@@ -69,10 +63,6 @@ export default function Sessions({
             </Button>
           </DialogTrigger>
           <DialogContent className="sm:max-w-lg">
-            <DialogTitle>New session</DialogTitle>
-            <DialogDescription>
-              Invite up to three teammates. You can change the setup in the lobby.
-            </DialogDescription>
             <LobbyForm onSave={onSave} sets={sets} userId={userId} />
           </DialogContent>
         </Dialog>

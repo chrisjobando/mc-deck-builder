@@ -73,11 +73,23 @@ The Core Set is always included. With **Track my collection** on, saving even ju
 
 ## Multiplayer lobby
 
-Sign in and open **Multiplayer** (`/sessions`). Choose **New session**, name it, then optionally pick a villain and search for modular sets by name or product. Share the six-character code or copy the invite link. Following a link opens the join form for nonmembers; joining requires confirmation. Up to four players can join, including the host. Reopen a lobby from **My sessions**.
+Sign in and open **Multiplayer** (`/sessions`). Choose **New session** and name it. Share the six-character code or copy the invite link. Following a link opens the join form for nonmembers; joining requires confirmation. Up to four players can join, including the host. Reopen a lobby from **My sessions**.
+
+Choose **Next: Scenario** to filter by box or scenario pack in release order and search by villain name. You can also create the session without picking a villain. **Back** keeps your choices.
+
+Choose **Standard**, **Standard II**, or **Standard III** and optionally add **Expert** or **Expert II**. Kingpin skips Standard, and The Wrecking Crew uses neither set. The lobby shows these choices separately from modular sets.
+
+Picking a villain fills in the main scheme’s recommended modular sets, not fixed encounter sets or random draws. Remove a suggestion or expand **Modular sets** to search all products. Switching villains replaces the previous recommendations and keeps extra sets. **Reset to recommended** replaces only the modular sets, not the difficulty choices.
 
 The host can **Edit setup** while the session is in the lobby. **Combined** includes each owned product once. **Count duplicates** counts one copy per owner. **One collection** starts with the host’s products and can switch to a participant after they join. Players without an active collection contribute only the Core Set. Expand the shared collection to see product totals.
 
-Players and setup refresh automatically via Pusher when configured, with periodic refresh as a fallback. The lobby is for setup only; hero drafting and cooperative building are separate phases.
+Players, picks and setup refresh automatically via Pusher when configured, with periodic refresh as a fallback.
+
+### Live hero draft
+
+The host chooses **Start draft**. Everyone can choose at once. Search by hero or alter-ego, or switch on **Shared collection only** to narrow the list. Heroes outside the collection carry a warning but can still be picked. The team lineup shows tentative choices and locked picks. Players can share aspects, but the first person to confirm **Lock in** reserves that hero. If another player gets there first, choose a different hero.
+
+Choose one aspect, two for Spider-Woman or four for Adam Warlock. Basic is implicit. Pool requires Deadpool in the shared collection. Locks are permanent for the session, even if the host returns to the lobby. When everyone has locked in, the host can select **Start building** to finish the draft. Cooperative deck editing is a separate phase.
 
 ## Deck data
 

@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import EmptyState from '@/components/app/EmptyState';
 import HeroCardTile from '@/components/heroes/HeroCardTile';
 import FilterResults from '@/components/ui/FilterResults';
+import { heroSearchKey } from '@/lib/heroForms';
 
 import type { HeroListItem } from '@/components/heroes/HeroCardTile';
 
@@ -27,10 +28,11 @@ export default function HeroGrid({ heroes, pickForDeck = false }: Props) {
   }, [heroes]);
 
   const filtered = useMemo(() => {
-    const q = searchKey(query);
+    const q = heroSearchKey(query);
     return heroes.filter((h) => {
       if (pack !== ALL_PACKS && h.packName !== pack) return false;
-      if (q && ![h.name, ...h.aliases].some((name) => searchKey(name).includes(q))) return false;
+      if (q && ![h.name, ...h.aliases].some((name) => heroSearchKey(name).includes(q)))
+        return false;
       return true;
     });
   }, [heroes, pack, query]);
@@ -96,8 +98,4 @@ export default function HeroGrid({ heroes, pickForDeck = false }: Props) {
       </FilterResults>
     </div>
   );
-}
-
-function searchKey(name: string) {
-  return name.toLowerCase().replace(/[\s/-]+/g, '');
 }

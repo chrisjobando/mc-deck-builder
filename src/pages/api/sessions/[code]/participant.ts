@@ -1,84 +1,91 @@
 import { requireAuth } from '@/lib/auth';
-import { prisma } from '@/lib/db';
+import { isRecord } from '@/lib/deckInput';
+import { isAspect } from '@/lib/deckRules';
+import { claimedBy, pickError } from '@/lib/heroDraft';
 import { EVENTS, notifySession } from '@/lib/pusher';
-import { getSessionByCode } from '@/lib/sessions';
+import { inviteCode } from '@/lib/sessionConstants';
+import { computeSessionCollection, withLockedRoster } from '@/lib/sessions';
 
 import type { APIRoute } from 'astro';
 
-import type { Aspect } from '@/lib/db';
-
-const json = (data: unknown, status = 200) =>
-  new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
-
 export const PATCH: APIRoute = async (context) => {
-  const authResult = await requireAuth(context);
-  if (authResult instanceof Response) return authResult;
-  const user = authResult;
-
-  const { code } = context.params;
-  const session = await getSessionByCode(code!);
-  if (!session) return json({ error: 'Session not found' }, 404);
-
-  const participant = session.participants.find((p) => p.userId === (user.id as string));
-  if (!participant) return json({ error: 'Not a participant' }, 403);
-
-  let body: {
-    aspects?: string[];
-    deckId?: string | null;
-    heroCardId?: string | null;
-    isLocked?: boolean;
-  };
+  const user = await requireAuth(context);
+  if (user instanceof Response) return user;
+  const userId = user.id;
+  if (!userId) return new Response(null, { status: 401 });
+  const code = inviteCode(context.params.code ?? '');
+  if (!code) return invalid('Invalid invite code.');
+  let body: unknown;
   try {
     body = await context.request.json();
-  } catch {
-    return json({ error: 'Invalid JSON' }, 400);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    return invalid('Invalid JSON.');
   }
+  if (!isRecord(body)) return invalid('Expected a participant update.');
+  const { heroCardId, aspects, isLocked, deckId } = body;
+  const picking = heroCardId !== undefined || aspects !== undefined || isLocked !== undefined;
+  if (!picking && deckId === undefined) return invalid('No changes provided.');
+  if (isLocked !== undefined && isLocked !== true)
+    return invalid('Cannot unlock after locking in.');
+  if (
+    heroCardId !== undefined &&
+    heroCardId !== null &&
+    (typeof heroCardId !== 'string' || !heroCardId)
+  )
+    return invalid('Invalid hero.');
+  if (deckId !== undefined && deckId !== null && (typeof deckId !== 'string' || !deckId))
+    return invalid('Invalid deck.');
+  if (aspects !== undefined && (!Array.isArray(aspects) || !aspects.every(isAspect)))
+    return invalid('Invalid aspects.');
 
-  const { heroCardId, aspects, deckId, isLocked } = body;
+  const response = await withLockedRoster(code, async (session, tx) => {
+    const player = session.participants.find((p) => p.userId === userId);
+    if (!player) return invalid('Not a participant.', 403);
+    if (picking && (session.status !== 'drafting' || player.isLocked))
+      return invalid('Picks can only change during the draft before lock-in.', 409);
 
-  // Once locked, hero/aspects cannot be changed
-  if (participant.isLocked && (heroCardId !== undefined || aspects !== undefined))
-    return json({ error: 'Cannot change hero or aspects after locking in' }, 400);
-
-  // In build phase, hero/aspects are frozen
-  if (session.status === 'building' && (heroCardId !== undefined || aspects !== undefined))
-    return json({ error: 'Cannot change selections during build phase' }, 400);
-
-  // isLocked is one-way: false → true only
-  if (isLocked === false) return json({ error: 'Cannot unlock after locking in' }, 400);
-
-  if (heroCardId !== undefined && heroCardId !== null) {
-    const hero = await prisma.heroCard.findUnique({ where: { id: heroCardId } });
-    if (!hero) return json({ error: 'Hero not found' }, 404);
-  }
-
-  if (deckId !== undefined && deckId !== null) {
-    const deck = await prisma.deck.findUnique({ where: { id: deckId } });
-    if (!deck) return json({ error: 'Deck not found' }, 404);
-    if (deck.userId !== (user.id as string)) return json({ error: 'Forbidden' }, 403);
-    const targetHeroId = heroCardId ?? participant.heroCardId;
-    if (deck.heroCardId !== targetHeroId)
-      return json({ error: 'Deck does not match selected hero' }, 400);
-  }
-
-  const updateData: {
-    aspects?: Aspect[];
-    deckId?: string | null;
-    heroCardId?: string | null;
-    isLocked?: boolean;
-  } = {};
-  if (heroCardId !== undefined) updateData.heroCardId = heroCardId;
-  if (aspects !== undefined) updateData.aspects = aspects as Aspect[];
-  if (deckId !== undefined) updateData.deckId = deckId;
-  if (isLocked !== undefined) updateData.isLocked = isLocked;
-
-  await prisma.sessionParticipant.update({
-    where: { id: participant.id },
-    data: updateData,
+    const nextId = heroCardId === undefined ? player.heroCardId : heroCardId;
+    const changed = nextId !== player.heroCardId;
+    const nextAspects = aspects ?? (changed ? [] : player.aspects);
+    if (picking) {
+      if (nextId && claimedBy(session.participants, userId, nextId))
+        return invalid('Another player locked this hero. Choose a different hero.', 409);
+      const hero = nextId
+        ? await tx.heroCard.findFirst({
+            where: { id: nextId, identities: { some: {} } },
+            select: { id: true, isMultiAspect: true },
+          })
+        : null;
+      if (nextId && !hero) return invalid('Hero not found.', 404);
+      const { collectionCodes } = await computeSessionCollection(session, []);
+      const issue = pickError(hero, nextAspects, !!isLocked, new Set(collectionCodes));
+      if (issue) return invalid(issue);
+    }
+    if (deckId) {
+      const deck = await tx.deck.findUnique({
+        where: { id: deckId },
+        select: { userId: true, heroCardId: true },
+      });
+      if (!deck) return invalid('Deck not found.', 404);
+      if (deck.userId !== userId) return invalid('Not your deck.', 403);
+      if (deck.heroCardId !== nextId) return invalid('Deck does not match the selected hero.');
+    }
+    await tx.sessionParticipant.update({
+      where: { id: player.id },
+      data: {
+        ...(picking && { heroCardId: nextId, aspects: nextAspects }),
+        ...(isLocked && { isLocked: true }),
+        ...(deckId !== undefined ? { deckId } : changed ? { deckId: null } : {}),
+      },
+    });
+    return Response.json({ ok: true });
   });
-
-  const event = isLocked ? EVENTS.PARTICIPANT_LOCKED : EVENTS.PARTICIPANT_UPDATED;
-  await notifySession(session.inviteCode, event);
-
-  return json({ ok: true });
+  if (response.ok)
+    await notifySession(code, isLocked ? EVENTS.PARTICIPANT_LOCKED : EVENTS.PARTICIPANT_UPDATED);
+  return response;
 };
+
+function invalid(error: string, status = 400) {
+  return Response.json({ error }, { status });
+}

@@ -1,3 +1,4 @@
+import { difficultyOptions, EXPERT_SETS, STANDARD_SETS } from '@/lib/scenario';
 import { COLLECTION_MODES } from '@/lib/sessionConstants';
 
 import type { CollectionMode, Session } from '@/lib/db';
@@ -56,15 +57,26 @@ export function lobbySettings(
   const allowed = new Set(
     sets.filter((set) => set.setType === 'modular').map((set) => set.setCode)
   );
+  if (!Array.isArray(modules) || !modules.every((code) => typeof code === 'string'))
+    return 'Choose modular sets from the list.';
+  const codes = [...new Set<string>(modules)];
+  const difficulty = difficultyOptions(sets, villain);
+  const standard = codes.filter((code) => STANDARD_SETS.has(code));
+  const expert = codes.filter((code) => EXPERT_SETS.has(code));
+  if (standard.length > 1 || expert.length > 1)
+    return 'Choose only one version of each encounter set.';
+  if ((!difficulty.standard && standard.length) || (!difficulty.expert && expert.length))
+    return 'Choose encounter sets supported by this villain.';
+  if (expert.length && difficulty.standard && !standard.length)
+    return 'Choose a Standard set alongside Expert.';
   if (
-    !Array.isArray(modules) ||
-    !modules.every((code) => typeof code === 'string' && allowed.has(code))
+    codes.some((code) => !allowed.has(code) && !STANDARD_SETS.has(code) && !EXPERT_SETS.has(code))
   )
     return 'Choose modular sets from the list.';
   return {
     collectionMode: body.collectionMode,
     collectionOwnerId: body.collectionMode === 'single' ? owner : null,
-    modularSetCodes: [...new Set<string>(modules)],
+    modularSetCodes: codes,
     name: body.name.trim(),
     villainSetCode: villain,
   };

@@ -10,24 +10,24 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import AspectChip from '@/components/cards/AspectChip';
+import HeroDraft from '@/components/sessions/HeroDraft';
 import LobbyForm, { LobbyError } from '@/components/sessions/LobbyForm';
 import { readLobby } from '@/components/sessions/requests';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
 import { ApiError } from '@/lib/clientFetch';
+import { claimedBy, draftHeroName } from '@/lib/heroDraft';
 import { ALL_PACKS } from '@/lib/packs';
 import { initials } from '@/lib/profile';
 import { EVENTS, getPusherClient, sessionChannel } from '@/lib/pusherClient';
+import { difficultyOptions, encounterSelection, EXPERT_SETS, STANDARD_SETS } from '@/lib/scenario';
 import { COLLECTION_MODES, MAX_PLAYERS, STATUS_LABEL } from '@/lib/sessionConstants';
+import { cn } from '@/lib/utils';
 
-import type { saveLobby } from '@/components/sessions/requests';
+import type { draftAction, saveLobby } from '@/components/sessions/requests';
+import type { DraftHero } from '@/lib/heroDraft';
 import type { EncounterSet } from '@/lib/lobby';
 import type { LobbySnapshot } from '@/lib/sessions';
 
@@ -81,7 +81,15 @@ function Invite({ code }: { code: string }) {
   );
 }
 
-export default function Lobby({ initial, onRead = readLobby, onSave, sets, userId }: Props) {
+export default function Lobby({
+  heroes,
+  initial,
+  onAction,
+  onRead = readLobby,
+  onSave,
+  sets,
+  userId,
+}: Props) {
   const [session, setSession] = useState(initial);
   const [error, setError] = useState<Error | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -117,7 +125,10 @@ export default function Lobby({ initial, onRead = readLobby, onSave, sets, userI
     };
     for (const event of Object.values(EVENTS)) channel?.bind(event, update);
     channel?.bind('pusher:subscription_succeeded', update);
-    const timer = window.setInterval(update, client ? 30000 : 10000);
+    const timer = window.setInterval(
+      update,
+      client ? 30000 : session.status === 'drafting' ? 4000 : 10000
+    );
     window.addEventListener('pageshow', update);
     document.addEventListener('visibilitychange', update);
     return () => {
@@ -128,12 +139,18 @@ export default function Lobby({ initial, onRead = readLobby, onSave, sets, userI
       channel?.unbind_all();
       client?.unsubscribe(sessionChannel(code));
     };
-  }, [code, refresh]);
+  }, [code, refresh, session.status]);
   const owner = session.participants.find((p) => p.userId === session.collectionOwnerId);
   const count = session.participants.length;
   const full = count >= MAX_PLAYERS;
   const accepting = session.status === 'draft' || session.status === 'drafting';
   const setTitle = (value: string) => sets.find((s) => s.setCode === value)?.setName ?? value;
+  const difficulty = difficultyOptions(sets, session.villainSetCode);
+  const { standard, expert, modules } = encounterSelection(session.modularSetCodes);
+  const encounterSets = [
+    difficulty.standard && STANDARD_SETS.get(standard),
+    difficulty.expert && EXPERT_SETS.get(expert),
+  ].filter(Boolean);
   const products = ALL_PACKS.filter((pack) => session.productCounts[pack.code]);
   const mode = COLLECTION_MODES[session.collectionMode];
   const unavailable = error instanceof ApiError && [401, 403, 404].includes(error.status);
@@ -167,8 +184,6 @@ export default function Lobby({ initial, onRead = readLobby, onSave, sets, userI
                     Edit setup
                   </DialogTrigger>
                   <DialogContent className="sm:max-w-lg">
-                    <DialogTitle>Edit setup</DialogTitle>
-                    <DialogDescription>Changes apply to everyone in the lobby.</DialogDescription>
                     <LobbyForm initial={session} onSave={onSave} sets={sets} userId={userId} />
                   </DialogContent>
                 </Dialog>
@@ -186,12 +201,21 @@ export default function Lobby({ initial, onRead = readLobby, onSave, sets, userI
             )}
           </header>
           <div className="grid items-start gap-5 md:grid-cols-2">
+            <div className={session.status === 'drafting' ? 'min-w-0' : 'md:col-span-2'}>
+              <HeroDraft
+                heroes={heroes}
+                onAction={onAction}
+                refresh={refresh}
+                session={session}
+                userId={userId}
+              />
+            </div>
             <section
               aria-live="polite"
               className="min-w-0 divide-y rounded-2xl border bg-card px-5"
             >
               <h2 className="flex justify-between py-4 text-xl font-semibold">
-                Players{' '}
+                {session.status === 'draft' ? 'Players' : 'Team lineup'}{' '}
                 <span className="tabular-nums text-muted-foreground">
                   {count} / {MAX_PLAYERS}
                 </span>
@@ -199,13 +223,38 @@ export default function Lobby({ initial, onRead = readLobby, onSave, sets, userI
               {session.participants.map((player) => (
                 <div className="flex min-h-16 items-center gap-3 py-2" key={player.id}>
                   <Avatar className="size-10">
-                    {player.userImage && <AvatarImage alt="" src={player.userImage} />}
+                    {(player.heroImageUrl || player.userImage) && (
+                      <AvatarImage
+                        alt=""
+                        src={player.heroImageUrl ?? player.userImage ?? undefined}
+                      />
+                    )}
                     <AvatarFallback>{initials(player.userName)}</AvatarFallback>
                   </Avatar>
                   <span className="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">
                     {player.userName || 'Player'}
                     {player.userId === userId && (
                       <span className="font-normal text-muted-foreground"> (you)</span>
+                    )}
+                    {session.status !== 'draft' && (
+                      <span className="mt-1 block space-y-1">
+                        <span className="block text-sm font-medium">
+                          {draftHeroName(heroes, player.heroCardId) ??
+                            player.heroName ??
+                            'Choosing a hero'}
+                          {player.heroCardId &&
+                            (player.isLocked
+                              ? ' · Locked in'
+                              : claimedBy(session.participants, player.userId, player.heroCardId)
+                                ? ' · Pick taken'
+                                : ' · Tentative')}
+                        </span>
+                        <span className="flex flex-wrap gap-1">
+                          {player.aspects.map((aspect) => (
+                            <AspectChip aspect={aspect} key={aspect} size="xs" />
+                          ))}
+                        </span>
+                      </span>
                     )}
                   </span>
                   {player.userId === session.hostId && (
@@ -223,7 +272,13 @@ export default function Lobby({ initial, onRead = readLobby, onSave, sets, userI
                 </p>
               )}
             </section>
-            <div className="min-w-0 divide-y rounded-2xl border bg-card px-5">
+            <div
+              className={cn(
+                'min-w-0 divide-y rounded-2xl border bg-card px-5',
+                session.status === 'drafting' &&
+                  'md:col-span-2 md:grid md:grid-cols-2 md:divide-x md:divide-y-0 md:[&>section:first-child]:pr-5 md:[&>section:last-child]:pl-5'
+              )}
+            >
               <section className="space-y-2 py-4">
                 <h2 className="text-xl font-semibold">Scenario</h2>
                 <p className="font-medium">
@@ -231,9 +286,12 @@ export default function Lobby({ initial, onRead = readLobby, onSave, sets, userI
                     ? setTitle(session.villainSetCode)
                     : 'No villain selected'}
                 </p>
+                {encounterSets.length > 0 && (
+                  <p className="text-sm">Encounter sets: {encounterSets.join(' + ')}</p>
+                )}
                 <p className="text-sm text-muted-foreground">
-                  {session.modularSetCodes.length
-                    ? `Modular sets: ${session.modularSetCodes.map(setTitle).join(', ')}`
+                  {modules.length
+                    ? `Modular sets: ${modules.map(setTitle).join(', ')}`
                     : 'No modular sets selected'}
                 </p>
               </section>
@@ -275,7 +333,9 @@ export default function Lobby({ initial, onRead = readLobby, onSave, sets, userI
 }
 
 type Props = {
+  heroes: DraftHero[];
   initial: LobbySnapshot;
+  onAction?: typeof draftAction;
   onRead?: typeof readLobby;
   onSave?: typeof saveLobby;
   sets: EncounterSet[];

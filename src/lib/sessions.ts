@@ -3,6 +3,8 @@ import { displayHeroName, primaryHeroImage } from '@/lib/heroForms';
 import { activePacks, ALWAYS_OWNED_CODES } from '@/lib/packs';
 import { MAX_PLAYERS } from '@/lib/sessionConstants';
 
+import type { Prisma } from '@prisma/client';
+
 export { STATUS_LABEL } from '@/lib/sessionConstants';
 
 interface CardPoolItem {
@@ -101,8 +103,8 @@ export function formatTeammates(session: SessionWithParticipants, userId: string
     }));
 }
 
-export async function getSessionByCode(code: string) {
-  return prisma.session.findUnique({
+export async function getSessionByCode(code: string, db: Prisma.TransactionClient = prisma) {
+  return db.session.findUnique({
     where: { inviteCode: code },
     include: {
       participants: {
@@ -119,6 +121,7 @@ export async function getSessionByCode(code: string) {
           heroCard: {
             select: {
               id: true,
+              isMultiAspect: true,
               name: true,
               identities: { select: { identityType: true, imageUrl: true } },
             },
@@ -158,10 +161,7 @@ export function getTeammateUniqueCards(
 
 export async function joinSession(code: string, userId: string) {
   return prisma.$transaction(async (tx) => {
-    // Serialize competing joins before counting seats, including retries from the same user.
-    const [room] = await tx.$queryRaw<
-      { id: string }[]
-    >`SELECT id FROM sessions WHERE invite_code = ${code} FOR UPDATE`;
+    const room = await lockSession(tx, code);
     if (!room) return 'missing';
     const session = await tx.session.findUniqueOrThrow({
       where: { id: room.id },
@@ -178,4 +178,24 @@ export async function joinSession(code: string, userId: string) {
 export async function lobbySnapshot(session: SessionWithParticipants) {
   const { productCounts } = await computeSessionCollection(session, []);
   return { ...formatSessionForClient(session), productCounts };
+}
+
+// Joins, claims and phase changes must read the roster under the same row lock.
+async function lockSession(tx: Prisma.TransactionClient, code: string) {
+  const [room] = await tx.$queryRaw<
+    { id: string }[]
+  >`SELECT id FROM sessions WHERE invite_code = ${code} FOR UPDATE`;
+  return room;
+}
+
+export function withLockedRoster(
+  code: string,
+  update: (session: SessionWithParticipants, tx: Prisma.TransactionClient) => Promise<Response>
+) {
+  return prisma.$transaction(async (tx) => {
+    const room = await lockSession(tx, code);
+    const session = room && (await getSessionByCode(code, tx));
+    if (!session) return Response.json({ error: 'Session not found.' }, { status: 404 });
+    return update(session, tx);
+  });
 }

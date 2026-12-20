@@ -1,11 +1,22 @@
-import { ChevronDown, Search, X } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowLeft, ArrowRight, ChevronDown, Search, X } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
 
 import ErrorAlert from '@/components/app/ErrorAlert';
 import { saveLobby } from '@/components/sessions/requests';
 import { Button } from '@/components/ui/button';
+import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { ApiError, signInWithReturn } from '@/lib/clientFetch';
 import { isMode } from '@/lib/lobby';
+import {
+  difficultyOptions,
+  encounterSelection,
+  EXPERT_SETS,
+  matchingVillains,
+  modulesForVillain,
+  recommendedModules,
+  STANDARD_SETS,
+  villainBoxes,
+} from '@/lib/scenario';
 import { COLLECTION_MODES } from '@/lib/sessionConstants';
 
 import type { FormEvent } from 'react';
@@ -41,14 +52,23 @@ export default function LobbyForm({
   sets: EncounterSet[];
   userId: string;
 }) {
+  const title = useRef<HTMLHeadingElement>(null);
+  const [scenario, setScenario] = useState(false);
   const [name, setName] = useState(initial?.name ?? '');
   const [mode, setMode] = useState<CollectionMode>(initial?.collectionMode ?? 'combined');
   const [owner, setOwner] = useState(initial?.collectionOwnerId ?? userId);
   const [villain, setVillain] = useState(initial?.villainSetCode ?? '');
-  const [modules, setModules] = useState(initial?.modularSetCodes ?? []);
+  const selection = encounterSelection(initial?.modularSetCodes ?? []);
+  const [modules, setModules] = useState(selection.modules);
+  const [standard, setStandard] = useState(selection.standard);
+  const [expert, setExpert] = useState(selection.expert);
+  const difficulty = difficultyOptions(sets, villain);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  const recommended = recommendedModules(sets, villain);
+  const isRecommended =
+    modules.length === recommended.length && recommended.every((code) => modules.includes(code));
   const matches = sets.filter(
     (s) =>
       s.setType === 'modular' &&
@@ -57,9 +77,21 @@ export default function LobbyForm({
   function remove(code: string) {
     setModules((current) => current.filter((item) => item !== code));
   }
+  function showScenario(next: boolean) {
+    setError(null);
+    setScenario(next);
+    requestAnimationFrame(() => {
+      title.current?.focus();
+      title.current?.scrollIntoView({ block: 'nearest' });
+    });
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || !name.trim()) return;
+    if (!scenario) {
+      showScenario(true);
+      return;
+    }
     setError(null);
     setBusy(true);
     try {
@@ -69,7 +101,11 @@ export default function LobbyForm({
           collectionMode: mode,
           collectionOwnerId: mode === 'single' ? owner : null,
           villainSetCode: villain || null,
-          modularSetCodes: modules,
+          modularSetCodes: [
+            ...(difficulty.standard ? [standard] : []),
+            ...(difficulty.expert && expert ? [expert] : []),
+            ...modules,
+          ],
         },
         initial?.inviteCode
       );
@@ -81,8 +117,20 @@ export default function LobbyForm({
     }
   }
   return (
-    <form className="space-y-4" onSubmit={submit}>
-      <fieldset className="min-w-0 space-y-4" disabled={busy}>
+    <form className="min-w-0 space-y-4" onSubmit={submit}>
+      <div className="space-y-1">
+        <DialogTitle className="outline-none" ref={title} tabIndex={-1}>
+          {scenario ? 'Scenario' : initial ? 'Edit setup' : 'New session'}
+        </DialogTitle>
+        <DialogDescription>
+          {scenario
+            ? 'Step 2 of 2 · Choose a villain now or decide in the lobby.'
+            : initial
+              ? 'Step 1 of 2 · Changes apply to everyone in the lobby.'
+              : 'Step 1 of 2 · Invite up to three teammates after setup.'}
+        </DialogDescription>
+      </div>
+      <fieldset className="min-w-0 space-y-4" disabled={scenario || busy} hidden={scenario}>
         <legend className="sr-only">Session settings</legend>
         <label className="ob-field">
           <span className="text-sm font-semibold">Session name</span>
@@ -141,92 +189,329 @@ export default function LobbyForm({
               Starts with your collection. You can choose another player after they join.
             </p>
           ))}
-        <label className="ob-field">
-          <span className="text-sm font-semibold">Villain</span>
-          <select
-            className="ob-control"
-            onChange={(event) => setVillain(event.target.value)}
+      </fieldset>
+      {scenario && (
+        <fieldset className="min-w-0 space-y-4" disabled={busy}>
+          <legend className="sr-only">Scenario settings</legend>
+          <VillainPicker
+            onChange={(next) => {
+              setModules(modulesForVillain(sets, modules, villain, next));
+              setVillain(next);
+            }}
+            sets={sets}
             value={villain}
-          >
-            <option value="">Choose later</option>
-            {sets
-              .filter((s) => s.setType === 'villain')
-              .map((s) => (
-                <option key={s.setCode} value={s.setCode}>
-                  {s.setName} · {s.packName}
-                </option>
-              ))}
-          </select>
-        </label>
-        <details className="mc-disclosure border-y">
-          <summary>
-            <span className="flex-1">Modular sets ({modules.length})</span>
-            <ChevronDown aria-hidden className="size-4" />
-          </summary>
-          <label className="relative block">
-            <Search
-              aria-hidden
-              className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <input
-              aria-label="Search modular sets"
-              className="ob-control pl-10"
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') e.preventDefault();
-              }}
-              placeholder="Search by set or pack"
-              type="search"
-              value={query}
-            />
-          </label>
-          <div className="my-2 max-h-44 divide-y overflow-y-auto overscroll-contain">
-            {matches.map((s) => (
-              <label className="ob-choice flex min-h-11 w-full" key={s.setCode}>
-                <input
-                  checked={modules.includes(s.setCode)}
-                  onChange={(event) =>
-                    event.target.checked ? setModules([...modules, s.setCode]) : remove(s.setCode)
-                  }
-                  type="checkbox"
-                />
-                <span>
-                  {s.setName}{' '}
-                  <span className="text-xs font-normal text-muted-foreground">{s.packName}</span>
-                </span>
+          />
+          {difficulty.expert ? (
+            <div className="grid grid-cols-2 gap-3">
+              {difficulty.standard ? (
+                <label className="ob-field min-w-0">
+                  <span className="text-sm font-semibold">Standard set</span>
+                  <select
+                    className="ob-control"
+                    onChange={(e) => setStandard(e.target.value)}
+                    value={standard}
+                  >
+                    {[...STANDARD_SETS].map(([code, label]) => (
+                      <option key={code} value={code}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <p className="self-center text-sm text-muted-foreground">
+                  Kingpin skips the Standard set.
+                </p>
+              )}
+              <label className="ob-field min-w-0">
+                <span className="text-sm font-semibold">Expert set</span>
+                <select
+                  className="ob-control"
+                  onChange={(e) => setExpert(e.target.value)}
+                  value={expert}
+                >
+                  <option value="">None</option>
+                  {[...EXPERT_SETS].map(([code, label]) => (
+                    <option key={code} value={code}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
               </label>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              The Wrecking Crew uses neither Standard nor Expert sets.
+            </p>
+          )}
+          <details className="mc-disclosure border-t">
+            <summary>
+              <span className="flex-1">Modular sets ({modules.length})</span>
+              {recommended.length > 0 && (
+                <span className="text-xs font-normal text-muted-foreground">
+                  {isRecommended ? 'Recommended' : 'Custom'}
+                </span>
+              )}
+              <ChevronDown aria-hidden className="size-4" />
+            </summary>
+            <label className="relative block">
+              <Search
+                aria-hidden
+                className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <input
+                aria-label="Search modular sets"
+                className="ob-control pl-10"
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') e.preventDefault();
+                }}
+                placeholder="Search by set or pack"
+                type="search"
+                value={query}
+              />
+            </label>
+            <div className="my-2 max-h-44 divide-y overflow-y-auto overscroll-contain">
+              {matches.map((s) => (
+                <label className="ob-choice flex min-h-11 w-full" key={s.setCode}>
+                  <input
+                    checked={modules.includes(s.setCode)}
+                    onChange={(event) =>
+                      event.target.checked ? setModules([...modules, s.setCode]) : remove(s.setCode)
+                    }
+                    type="checkbox"
+                  />
+                  <span>
+                    {s.setName}{' '}
+                    <span className="text-xs font-normal text-muted-foreground">{s.packName}</span>
+                  </span>
+                </label>
+              ))}
+              {!matches.length && (
+                <p className="py-2 text-sm text-muted-foreground" role="status">
+                  No matching sets.
+                </p>
+              )}
+            </div>
+          </details>
+          {(modules.length > 0 || villain) && (
+            <div aria-live="polite" className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              {modules.map((code) => {
+                const title = sets.find((s) => s.setCode === code)?.setName ?? code;
+                return (
+                  <button
+                    aria-label={`Remove ${title}`}
+                    className="mc-action"
+                    key={code}
+                    onClick={() => remove(code)}
+                    type="button"
+                  >
+                    {title}
+                    <X aria-hidden className="size-4" />
+                  </button>
+                );
+              })}
+              {recommended.length > 0 && !isRecommended && (
+                <button className="mc-action" onClick={() => setModules(recommended)} type="button">
+                  Reset to recommended
+                </button>
+              )}
+              {!recommended.length && villain && !modules.length && (
+                <p className="text-sm text-muted-foreground">
+                  No named recommendations. Add modular sets as needed.
+                </p>
+              )}
+            </div>
+          )}
+        </fieldset>
+      )}
+      {error && <LobbyError error={error} />}
+      <div className="flex items-center justify-end gap-3 border-t pt-4">
+        {scenario && (
+          <Button
+            className="mr-auto"
+            disabled={busy}
+            onClick={() => showScenario(false)}
+            variant="secondary"
+          >
+            <ArrowLeft aria-hidden className="size-4" /> Back
+          </Button>
+        )}
+        <Button disabled={!name.trim() || busy} type="submit">
+          {!scenario ? (
+            <>
+              Next: Scenario <ArrowRight aria-hidden className="size-4" />
+            </>
+          ) : busy ? (
+            'Saving…'
+          ) : initial ? (
+            'Save settings'
+          ) : (
+            'Create session'
+          )}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function VillainPicker({
+  onChange,
+  sets,
+  value,
+}: {
+  onChange: (code: string) => void;
+  sets: EncounterSet[];
+  value: string;
+}) {
+  const [changing, setChanging] = useState(false);
+  const [box, setBox] = useState('');
+  const [query, setQuery] = useState('');
+  const [index, setIndex] = useState(-1);
+  const id = useId();
+  const changeButton = useRef<HTMLButtonElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const boxes = villainBoxes(sets);
+  const selected = sets.find((set) => set.setCode === value);
+  const matches = matchingVillains(sets, box, query);
+
+  function choose(code: string) {
+    onChange(code);
+    setChanging(false);
+    setQuery('');
+    setBox('');
+    setIndex(-1);
+    requestAnimationFrame(() => (code ? changeButton : search).current?.focus());
+  }
+
+  return (
+    <div className="space-y-2">
+      {selected && !changing ? (
+        <div className="flex items-center gap-3 border-b pb-3">
+          <div aria-live="polite" className="min-w-0 flex-1">
+            <strong className="block text-lg">{selected.setName}</strong>
+            {selected.packName && selected.packName !== selected.setName && (
+              <span className="text-sm text-muted-foreground">{selected.packName}</span>
+            )}
+          </div>
+          <button
+            className="mc-action"
+            onClick={() => {
+              setChanging(true);
+              requestAnimationFrame(() => search.current?.focus());
+            }}
+            ref={changeButton}
+            type="button"
+          >
+            Change
+          </button>
+          <Button
+            aria-label="Clear villain"
+            onClick={() => choose('')}
+            size="icon"
+            variant="secondary"
+          >
+            <X aria-hidden className="size-4" />
+          </Button>
+        </div>
+      ) : (
+        <>
+          <div className="ob-field">
+            <div className="flex items-center justify-between">
+              <label className="text-sm font-semibold" htmlFor={`${id}-box`}>
+                Box or scenario pack
+              </label>
+              {changing && (
+                <button className="mc-action" onClick={() => choose(value)} type="button">
+                  Cancel change
+                </button>
+              )}
+            </div>
+            <select
+              className="ob-control"
+              id={`${id}-box`}
+              onChange={(event) => {
+                setBox(event.target.value);
+                setIndex(-1);
+              }}
+              value={box}
+            >
+              <option value="">All boxes and scenario packs</option>
+              {boxes.map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+          </div>
+          <input
+            aria-activedescendant={matches[index] ? `${id}-${index}` : undefined}
+            aria-autocomplete="list"
+            aria-controls={`${id}-results`}
+            aria-expanded="true"
+            aria-label="Search villains"
+            className="ob-control"
+            onBlur={() => setIndex(-1)}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setIndex(-1);
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                const match = matches[index] ?? (matches.length === 1 ? matches[0] : null);
+                if (match) choose(match.setCode);
+              } else if (matches.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                event.preventDefault();
+                const next =
+                  event.key === 'ArrowDown'
+                    ? (index + 1) % matches.length
+                    : index <= 0
+                      ? matches.length - 1
+                      : index - 1;
+                setIndex(next);
+                document.getElementById(`${id}-${next}`)?.scrollIntoView({ block: 'nearest' });
+              }
+            }}
+            placeholder="Search villains"
+            ref={search}
+            role="combobox"
+            type="search"
+            value={query}
+          />
+          <div
+            aria-label="Villains"
+            className="grid max-h-48 divide-y overflow-y-auto overscroll-contain rounded-lg border bg-card"
+            id={`${id}-results`}
+            key={`${box}:${query}`}
+            role="listbox"
+          >
+            {matches.map((set, i) => (
+              <button
+                aria-selected={index === i || (index === -1 && value === set.setCode)}
+                className="min-h-11 px-3 py-1 text-left hover:bg-muted aria-selected:bg-secondary"
+                id={`${id}-${i}`}
+                key={set.setCode}
+                onClick={() => choose(set.setCode)}
+                role="option"
+                tabIndex={-1}
+                type="button"
+              >
+                <span>
+                  {set.setName}
+                  {!box && set.packName && set.packName !== set.setName && (
+                    <span className="block text-xs text-muted-foreground">{set.packName}</span>
+                  )}
+                </span>
+              </button>
             ))}
             {!matches.length && (
-              <p className="py-2 text-sm text-muted-foreground" role="status">
-                No matching sets.
+              <p className="p-2 text-sm text-muted-foreground" role="status">
+                No matching villains. {box ? 'Try another box or search.' : 'Try another name.'}
               </p>
             )}
           </div>
-        </details>
-        {modules.length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            {modules.map((code) => {
-              const title = sets.find((s) => s.setCode === code)?.setName ?? code;
-              return (
-                <button
-                  aria-label={`Remove ${title}`}
-                  className="mc-action"
-                  key={code}
-                  onClick={() => remove(code)}
-                  type="button"
-                >
-                  {title}
-                  <X aria-hidden className="size-4" />
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </fieldset>
-      {error && <LobbyError error={error} />}
-      <Button disabled={!name.trim() || busy} type="submit">
-        {busy ? 'Saving…' : initial ? 'Save settings' : 'Create session'}
-      </Button>
-    </form>
+        </>
+      )}
+    </div>
   );
 }
