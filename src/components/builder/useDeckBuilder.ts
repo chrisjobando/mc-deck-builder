@@ -4,16 +4,18 @@ import { ApiError } from '@/lib/clientFetch';
 import { isRecord } from '@/lib/deckInput';
 import { MAX_SIDEBOARD } from '@/lib/deckRules';
 
+import type { Guide } from '@/lib/deckStrategy';
 import type { Aspect, DeckJson } from '@/lib/types';
 
 type Action =
+  | { guide: Guide; type: 'strategy' }
   | { name: string; type: 'name' }
   | { aspect: Aspect; limit: number; type: 'aspect' }
   | { precon: Pick<Draft, 'aspects' | 'cards'>; type: 'precon' }
   | { cardId: string; from: Target; max: number; type: 'move' }
   | { cardId: string; delta: 1 | -1; max: number; target: Target; type: 'quantity' };
 
-export type Draft = {
+export type Draft = Guide & {
   aspects: Aspect[];
   cards: DeckJson;
   name: string;
@@ -38,6 +40,8 @@ export function canMoveCopy(draft: Draft, cardId: string, from: Target, max: num
 
 export function editDeck(draft: Draft, action: Action): Draft {
   switch (action.type) {
+    case 'strategy':
+      return { ...draft, description: action.guide.description, strategy: action.guide.strategy };
     case 'name':
       return { ...draft, name: action.name };
     case 'precon':
@@ -90,6 +94,8 @@ export function sameDeck(a: Draft, b: Draft) {
   }
   return (
     a.name === b.name &&
+    a.description === b.description &&
+    (a.strategy === b.strategy || JSON.stringify(a.strategy) === JSON.stringify(b.strategy)) &&
     a.aspects.length === b.aspects.length &&
     a.aspects.every((aspect) => b.aspects.includes(aspect)) &&
     sameEntries(a.cards, b.cards) &&

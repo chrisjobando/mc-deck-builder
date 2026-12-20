@@ -1,4 +1,5 @@
-import { ArrowLeftRight, ChevronDown } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, Pencil } from 'lucide-react';
+import { Tabs } from 'radix-ui';
 
 import ErrorAlert from '@/components/app/ErrorAlert';
 import { DeckStatistics, getDeckStats } from '@/components/builder/DeckBreakdown';
@@ -9,19 +10,22 @@ import HeroHeaderStrip from '@/components/cards/HeroHeaderStrip';
 import ResourcePips from '@/components/cards/ResourcePips';
 import DeckCollection from '@/components/decks/DeckCollection';
 import DeckToolbar from '@/components/decks/DeckToolbar';
+import StrategyGuide from '@/components/decks/StrategyGuide';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { formatCost } from '@/lib/cardFormatting';
 import { createDeckCatalog } from '@/lib/deckInput';
 import { deckOwnership } from '@/lib/deckLibrary';
 import { consolidateCards, validateDeck } from '@/lib/deckRules';
 import { deckHighlights, groupDeckEntries, typeHeading } from '@/lib/deckStats';
+import { hasStrategy } from '@/lib/deckStrategy';
 import { primaryHeroImage } from '@/lib/heroForms';
 import { groupHeroCopies, groupHeroSets } from '@/lib/heroSets';
 import { openingHandSize } from '@/lib/openingHand';
 
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 
 import type { BuilderCard, loadDeckView } from '@/lib/builder-data';
+import type { GuideDeck } from '@/lib/deckStrategy';
 import type { DeckJson } from '@/lib/types';
 
 function CardArtRow({
@@ -80,17 +84,22 @@ function DeckContents({
   const { cardLookup } = createDeckCatalog(pool, [hero]);
   const cards = consolidateCards(contents.cards, cardLookup);
   const sideboard = consolidateCards(contents.sideboard, cardLookup);
-  const ownership = deckOwnership(hero, [...cards, ...sideboard], cardLookup, new Set(collection));
+  const ownedPacks = new Set(collection);
+  const ownership = deckOwnership(hero, [...cards, ...sideboard], cardLookup, ownedPacks);
   const { signature, extras } = groupHeroSets(pool, hero.id);
   const stats = getDeckStats(cards, cardLookup, signature.cards);
-  const validation = validateDeck({
+  const guideDeck: GuideDeck = {
     aspects: deck.aspects,
     cardLookup,
     deck: cards,
     hero,
     heroCardCount: signature.count,
     sideboard,
-  });
+    handSize: openingHandSize(hero.identities),
+    ownedPacks: ownedPacks.size ? ownedPacks : undefined,
+    pile: stats?.pile ?? null,
+  };
+  const validation = validateDeck(guideDeck);
   const highlights = deckHighlights(cards, cardLookup);
   const image = primaryHeroImage(hero.identities);
 
@@ -116,6 +125,11 @@ function DeckContents({
             {deck.aspects.map((aspect) => (
               <AspectChip aspect={aspect} key={aspect} />
             ))}
+            {deck.strategy.archetypes.map((tag) => (
+              <span className="mc-badge" key={tag}>
+                {tag}
+              </span>
+            ))}
           </div>
           <h1 className="text-3xl font-bold leading-tight tracking-tight [overflow-wrap:anywhere] sm:text-4xl lg:text-5xl">
             {deck.name}
@@ -133,9 +147,6 @@ function DeckContents({
             </span>
           </p>
           <DeckCollection name={deck.name} ownership={ownership} />
-          {deck.description && (
-            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{deck.description}</p>
-          )}
         </div>
         <Dialog>
           <DialogTrigger
@@ -195,78 +206,118 @@ function DeckContents({
           ))}
         </ul>
       )}
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <aside className="ob-surface min-w-0 px-4 py-2 lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
-          <DeckStatistics
-            expandOnDesktop
-            handSize={openingHandSize(hero.identities)}
-            stats={stats}
-          />
-        </aside>
-        <div className="@container min-w-0 space-y-5 lg:col-start-1 lg:row-start-1">
-          <section className="ob-surface overflow-clip p-0">
-            <details className="mc-disclosure">
-              <summary className="px-4">
-                <span className="flex-1">{hero.name} signature cards</span>
-                <span className="mc-count">{signature.count}</span>
-                <ChevronDown aria-hidden className="size-4" />
-              </summary>
-              <div className="divide-y border-t">
-                {groupHeroCopies(signature.cards).map((copies) => (
-                  <CardArtRow
-                    card={copies[0]}
-                    copies={copies}
-                    count={copies.length}
-                    key={copies[0].id}
-                  />
-                ))}
-              </div>
-            </details>
-          </section>
-          {groupDeckEntries(cards, cardLookup).map(({ type, count, entries }) => (
-            <section className="space-y-2" key={type}>
+      <DeckTabs deck={deck} guideDeck={guideDeck}>
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+          <aside className="ob-surface min-w-0 px-4 py-2 lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
+            <DeckStatistics expandOnDesktop handSize={guideDeck.handSize} stats={stats} />
+          </aside>
+          <div className="@container min-w-0 space-y-5 lg:col-start-1 lg:row-start-1">
+            <section className="ob-surface overflow-clip p-0">
+              <details className="mc-disclosure">
+                <summary className="px-4">
+                  <span className="flex-1">{hero.name} signature cards</span>
+                  <span className="mc-count">{signature.count}</span>
+                  <ChevronDown aria-hidden className="size-4" />
+                </summary>
+                <div className="divide-y border-t">
+                  {groupHeroCopies(signature.cards).map((copies) => (
+                    <CardArtRow
+                      card={copies[0]}
+                      copies={copies}
+                      count={copies.length}
+                      key={copies[0].id}
+                    />
+                  ))}
+                </div>
+              </details>
+            </section>
+            {groupDeckEntries(cards, cardLookup).map(({ type, count, entries }) => (
+              <section className="space-y-2" key={type}>
+                <h2 className="flex items-center justify-between text-xl font-semibold tracking-tight">
+                  {typeHeading(type, count)}{' '}
+                  <span className="text-base text-muted-foreground tabular-nums">{count}</span>
+                </h2>
+                <div className="ob-surface divide-y overflow-clip p-0">{rows(entries)}</div>
+              </section>
+            ))}
+            <section className="space-y-2">
               <h2 className="flex items-center justify-between text-xl font-semibold tracking-tight">
-                {typeHeading(type, count)}{' '}
-                <span className="text-base text-muted-foreground tabular-nums">{count}</span>
+                Sideboard{' '}
+                <span className="text-base text-muted-foreground tabular-nums">
+                  {sideboard.reduce((n, c) => n + c.quantity, 0)}
+                </span>
               </h2>
-              <div className="ob-surface divide-y overflow-clip p-0">{rows(entries)}</div>
+              <p className="text-sm text-muted-foreground">
+                Not counted toward deck size or statistics.
+              </p>
+              {sideboard.length > 0 && (
+                <div className="ob-surface divide-y overflow-clip p-0">
+                  {rows(sideboard, 'sideboard')}
+                </div>
+              )}
             </section>
-          ))}
-          <section className="space-y-2">
-            <h2 className="flex items-center justify-between text-xl font-semibold tracking-tight">
-              Sideboard{' '}
-              <span className="text-base text-muted-foreground tabular-nums">
-                {sideboard.reduce((n, c) => n + c.quantity, 0)}
-              </span>
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              Not counted toward deck size or statistics.
-            </p>
-            {sideboard.length > 0 && (
-              <div className="ob-surface divide-y overflow-clip p-0">
-                {rows(sideboard, 'sideboard')}
-              </div>
-            )}
-          </section>
-          {extras.map((set) => (
-            <section className="space-y-2" key={set.name}>
-              <h2 className="text-xl font-semibold">{set.name}</h2>
-              <p className="text-sm text-muted-foreground">Separate from the main deck.</p>
-              <div className="ob-surface divide-y overflow-clip p-0">
-                {set.cards.map((card) => (
-                  <CardArtRow
-                    card={card}
-                    count={card.quantity}
-                    countLabel="extra set"
-                    key={card.id}
-                  />
-                ))}
-              </div>
-            </section>
-          ))}
+            {extras.map((set) => (
+              <section className="space-y-2" key={set.name}>
+                <h2 className="text-xl font-semibold">{set.name}</h2>
+                <p className="text-sm text-muted-foreground">Separate from the main deck.</p>
+                <div className="ob-surface divide-y overflow-clip p-0">
+                  {set.cards.map((card) => (
+                    <CardArtRow
+                      card={card}
+                      count={card.quantity}
+                      countLabel="extra set"
+                      key={card.id}
+                    />
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
         </div>
-      </div>
+      </DeckTabs>
     </>
+  );
+}
+
+function DeckTabs({
+  children,
+  deck,
+  guideDeck,
+}: {
+  children: ReactNode;
+  deck: Deck;
+  guideDeck: GuideDeck;
+}) {
+  if (!hasStrategy(deck)) return children;
+  return (
+    <Tabs.Root className="space-y-4" defaultValue="list">
+      <Tabs.List aria-label="Deck view" className="flex gap-5 border-b">
+        {['Deck list', 'Strategy'].map((label, i) => (
+          <Tabs.Trigger
+            className="min-h-11 border-b-2 border-transparent px-2 font-semibold text-muted-foreground hover:text-ring data-[state=active]:border-ring data-[state=active]:text-ring"
+            key={label}
+            value={i ? 'guide' : 'list'}
+          >
+            {label}
+          </Tabs.Trigger>
+        ))}
+      </Tabs.List>
+      <Tabs.Content value="list">{children}</Tabs.Content>
+      <Tabs.Content
+        className="mx-auto max-w-3xl rounded-2xl border bg-card p-4 sm:p-7"
+        value="guide"
+      >
+        {deck.owner && (
+          <a
+            className="mc-action mb-3"
+            href={`/build?deck=${encodeURIComponent(deck.id)}&strategy=1`}
+          >
+            <Pencil aria-hidden className="size-4" /> Edit strategy
+          </a>
+        )}
+        <StrategyGuide deck={guideDeck} guide={deck} />
+      </Tabs.Content>
+    </Tabs.Root>
   );
 }
 

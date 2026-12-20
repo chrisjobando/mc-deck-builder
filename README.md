@@ -103,6 +103,16 @@ Once you’ve chosen your aspects, the starter shortcut moves out of the card po
 
 Open **Your deck** (on phones, tap **View deck**) to inspect the signature kit and extra sets, including Doctor Strange’s Invocation Deck, Storm’s Weather Deck and both of Hercules’s decks. Extra sets are read-only, separate from the sideboard and excluded from deck size and statistics. The picker and identity preview start on the first hero form. Under **View identity**, switch forms or flip to the alter-ego side. Landscape forms such as Archangel unfold along the center.
 
+### Deck strategy
+
+Choose **Add strategy** or **Edit strategy** in the builder. Every section is optional. Describe the deck in **Overview**, choose archetypes, and add notes for each stage of play or a multiplayer role. Type `@` and part of a card name, then select a suggestion or use the arrow keys and Enter. Use `**bold**` and `*italic*` for emphasis. **Preview** shows the reader’s view. **Done** returns to the builder; choose **Save** or **Save & view** to keep your edits.
+
+Select opening priorities in **Mulligan guide** to see the chance of drawing at least one of them. Launch the practice hand there to see starred priorities. **Key combos** shows the chance of drawing every selected title together. Both use the starting hand before setup effects or mulligans. Removing a referenced card flags it in the guide instead of deleting your notes.
+
+Each **Substitution** checks a one-copy swap against deck rules without changing the deck. Readers with collection tracking see their own replacement counts, including copies already needed in the main deck and sideboard. Ownership never blocks a suggestion.
+
+Saved decks with a guide have **Deck list** and **Strategy** tabs. Existing descriptions appear as the overview. Only the owner can edit the guide; it has the same visibility as the deck.
+
 ### My decks and import
 
 **Decks** lists your saved decks, most recently updated first. Each deck shows **Private** or **Public** separately from its rules status. **Draft** means the deck is outside the 40–50 card range. **Needs edits** indicates another rules issue. Select a deck to view it, choose **Edit** to open the builder, or use the trash icon to permanently delete it after confirmation.
@@ -113,7 +123,7 @@ Choose **Import** and paste a shared MarvelCDB deck link, a published decklist I
 
 Select the fanned cards to inspect the identity, or a card row for its full details. **Deck statistics** includes the signature cards, but not the identity, separate hero sets or sideboard. In both the builder and deck view, **Printed resources** shows the total number of icons and each resource’s share of that total. A card with two printed icons contributes both.
 
-Only the owner can see a private deck. Choose **Make public** and confirm to let anyone with the link see the deck, your display name, description, sideboard and future saved changes. Use **Copy link** to share it. **Make private** revokes access for other viewers without changing the URL.
+Only the owner can see a private deck. Choose **Make public** and confirm to let anyone with the link see the deck, your display name, strategy, sideboard and future saved changes. Use **Copy link** to share it. **Make private** revokes access for other viewers without changing the URL.
 
 ### Card copies and packs
 
@@ -130,6 +140,7 @@ When upgrading an existing catalog to player side scheme threat, apply the revie
 - `GET /api/precons/{heroId}` returns the starter's aspects, chosen cards and source decklist ID, or 404 if there is no curated list.
 - `POST /api/decks/import` accepts JSON with `input` (a MarvelCDB decklist ID, `/decklist/view/` or `/deck/view/` URL, or one card per line). For text, provide `heroCardId` and `aspects`, e.g. `{"input":"2x Clear the Area","heroCardId":"01001a","aspects":["Justice"]}`. The response contains `deckId` for a new private deck. Unknown or ambiguous names must be resolved before a deck is created.
 - `POST /api/builder/save` and `PUT /api/decks/{id}` accept `cards` and `sideboard` arrays of `{cardId, quantity}`. Only store chosen cards, not the fixed hero kit. Size-only drafts are allowed. The sideboard holds up to 15 copies and is excluded from deck statistics. Collection shortfalls are warnings, not legality errors.
+- The optional guide uses `description` for the overview and `strategy` for structured sections and card IDs. Omitted fields on a deck update preserve the corresponding data. Apply the reviewed `decks.strategy` JSONB column with its empty-object default before deploying this version.
 
 ## Development tools
 

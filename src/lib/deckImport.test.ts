@@ -2,8 +2,22 @@ import { describe, expect, it } from 'vitest';
 
 import { countOwned, groupPrintings } from '@/lib/cardPool';
 import { parseImportSource, parseMarvelDeck, resolveImport } from '@/lib/deckImport';
-import { createDeckCatalog, DeckInputError, prepareDeck, prepareDeckUpdate } from '@/lib/deckInput';
+import {
+  createDeckCatalog,
+  DeckInputError,
+  parseStrategy,
+  prepareDeck,
+  prepareDeckUpdate,
+} from '@/lib/deckInput';
 import { deckOwnership, summarizeDecks } from '@/lib/deckLibrary';
+import {
+  hasStrategy,
+  strategyCards,
+  strategyIds,
+  strategyOdds,
+  substitutionStatus,
+} from '@/lib/deckStrategy';
+import { drawPile } from '@/lib/openingHand';
 
 import type { Aspect } from '@/lib/db';
 
@@ -48,6 +62,123 @@ const pool = groupPrintings([
   { ...card, id: 'e', name: 'Ally', resourceEnergy: 0, resourceWild: 1 },
 ]);
 const catalog = createDeckCatalog(pool, [hero]);
+
+describe('deck strategy', () => {
+  const cards = [
+    { cardId: 'a', quantity: 2 },
+    { cardId: 'd', quantity: 1 },
+  ];
+  const input = {
+    aspects: options.aspects,
+    hero,
+    heroCardCount: 2,
+    cardLookup: catalog.cardLookup,
+    deck: cards,
+    handSize: 2,
+    pile: drawPile(cards, catalog.cardLookup, [pool[1]]),
+  };
+  it('saves guide metadata separately and preserves it on unrelated edits', async () => {
+    const guide = {
+      description: 'Use @[Clear the Area](b).',
+      strategy: parseStrategy({
+        archetypes: ['Control'],
+        priorities: ['b'],
+        multiplayer: 'Work together.',
+        combos: [{ cards: ['b', 'c'], note: 'Follow with @[Ally](d).' }],
+        substitutions: [{ from: 'a', to: 'e', note: 'An alternative.' }],
+      }),
+    };
+    const { data } = prepareDeck({ ...options, cards, ...guide }, catalog);
+    expect(data).toMatchObject({ ...guide, cards, sideboard: [] });
+    expect(strategyIds(guide.description, guide.strategy).sort()).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+      'e',
+    ]);
+    const load = async () => catalog;
+    expect(await prepareDeckUpdate(data, { cards }, load)).toEqual({ cards });
+    expect(await prepareDeckUpdate(data, { strategy: {}, description: null }, load)).toEqual({
+      strategy: parseStrategy(),
+      description: null,
+    });
+    expect(hasStrategy({ description: null, strategy: parseStrategy() })).toBe(false);
+    expect(hasStrategy({ description: 'Legacy overview', strategy: parseStrategy() })).toBe(true);
+  });
+
+  it.each([
+    { priorities: ['a', 'a'] },
+    { combos: [{ cards: ['a'], note: '' }] },
+    { substitutions: [{ from: 'a', to: 'a', note: '' }] },
+    { early: 42 },
+    { archetypes: ['invalid'] },
+  ])('rejects malformed guide data on both save paths: %j', async (strategy) => {
+    expect(() => prepareDeck({ ...options, cards, strategy }, catalog)).toThrow(DeckInputError);
+    await expect(prepareDeckUpdate(options, { strategy }, async () => catalog)).rejects.toThrow(
+      DeckInputError
+    );
+  });
+
+  it('checks the combined reference limit even when only one guide field is updated', async () => {
+    const description = Array.from({ length: 150 }, (_, i) => `@[Card](${i})`).join(' ');
+    const strategy = { priorities: ['a'] };
+    await expect(
+      prepareDeckUpdate({ ...options, description }, { strategy }, async () => catalog)
+    ).rejects.toThrow(/150/);
+    await expect(
+      prepareDeckUpdate({ ...options, strategy }, { description }, async () => catalog)
+    ).rejects.toThrow(/150/);
+    expect(
+      await prepareDeckUpdate(
+        { ...options, description },
+        { description: null, strategy },
+        async () => catalog
+      )
+    ).toMatchObject({ description: null, strategy });
+  });
+
+  it('keeps main deck references available without draw odds for an oversized draft', () => {
+    const draft = {
+      ...input,
+      deck: [{ cardId: 'b', quantity: 49 }],
+      sideboard: [{ cardId: 'd', quantity: 1 }],
+      pile: null,
+    };
+    expect(
+      strategyCards(draft)
+        .map((card) => card.id)
+        .sort()
+    ).toEqual(['a', 'c']);
+    expect(strategyOdds(draft, ['a'], 'any')).toBeNull();
+  });
+
+  it('uses the actual pile for any-priority and all-combo odds, including reprints and signatures', () => {
+    expect(strategyOdds(input, ['b', 'c'], 'any')).toBe(1);
+    expect(strategyOdds(input, ['b', 'c'], 'all')).toBeCloseTo(4 / 10);
+    expect(strategyOdds(input, ['unknown'], 'any')).toBeNull();
+    expect(strategyOdds(input, ['e'], 'all')).toBeNull();
+  });
+
+  it('checks one swap at a time, including copies in the sideboard for ownership only', () => {
+    const withCollection = {
+      ...input,
+      ownedPacks: new Set(['core']),
+      sideboard: [{ cardId: 'e', quantity: 1 }],
+    };
+    expect(substitutionStatus(withCollection, 'b', 'e')).toMatchObject({
+      error: undefined,
+      owned: 1,
+      needed: 2,
+    });
+    expect(substitutionStatus(input, 'a', 'e').owned).toBeNull();
+    expect(substitutionStatus(input, 'a', 'd').error).toMatch(/limit/);
+    expect(substitutionStatus(input, 'a', 'c').error).toMatch(/cannot be added/);
+    expect(substitutionStatus(input, 'e', 'a').error).toMatch(/no longer/);
+    expect(substitutionStatus(input, 'a', 'b').error).toMatch(/different/);
+    expect(cards[0].quantity).toBe(2);
+  });
+});
 
 it('checks the hero kit and combined deck and sideboard copies without changing legality', () => {
   const library = {

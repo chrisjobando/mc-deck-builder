@@ -104,7 +104,7 @@ export default function DeckToolbar({
                   <DialogDescription>
                     {published
                       ? 'Only you will be able to view this deck. Previously shared links will stop working for others.'
-                      : 'Anyone with the link will see your display name, deck, description, sideboard and future saved changes. Only you can edit it.'}
+                      : 'Anyone with the link will see your display name, deck, strategy, sideboard and future saved changes. Only you can edit it.'}
                   </DialogDescription>
                   {error && (
                     <ErrorAlert

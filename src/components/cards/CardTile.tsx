@@ -156,6 +156,7 @@ type Props = {
   countLabel?: 'deck' | 'sideboard' | 'extra set';
   /** When true, the Add button is hidden / disabled (illegal, at max, unowned…). */
   disabled?: boolean;
+  inline?: boolean;
   /** Optional callback when the Add button is clicked. If omitted, no Add button renders. */
   onAdd?: (card: CardTileCard) => void;
   ownedPackNames?: ReadonlySet<string>;
@@ -183,6 +184,7 @@ export default function CardTile({
   count,
   countLabel = 'deck',
   disabled,
+  inline,
   onAdd,
   ownedPackNames,
   packs,
@@ -190,6 +192,7 @@ export default function CardTile({
   showCaption,
   showSetQuantity,
 }: Props) {
+  const Wrapper = inline ? 'span' : 'div';
   const canHover = useSyncExternalStore(
     subscribeHover,
     () => hoverQuery?.matches ?? false,
@@ -305,9 +308,17 @@ export default function CardTile({
 
   return (
     <>
-      <div className="relative min-w-0">
+      <Wrapper className="relative min-w-0">
         {canHover ? (
-          <HoverCard onOpenChange={setPreview} open={preview && !open} openDelay={250}>
+          <HoverCard
+            onOpenChange={(next) => {
+              // A delayed focus preview must not cover a dialog opened in the meantime.
+              if (next && (open || trigger.current?.closest('[aria-hidden="true"]'))) return;
+              setPreview(next);
+            }}
+            open={preview && !open}
+            openDelay={250}
+          >
             <HoverCardTrigger asChild>{detailsButton}</HoverCardTrigger>
             <HoverCardContent
               align="start"
@@ -354,7 +365,7 @@ export default function CardTile({
             <Plus className="size-4" />
           </button>
         )}
-      </div>
+      </Wrapper>
 
       <Dialog onOpenChange={setOpen} open={open}>
         <DialogContent

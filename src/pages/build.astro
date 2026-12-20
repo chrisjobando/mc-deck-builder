@@ -6,6 +6,7 @@ import { getUser, getUserCollection } from '@/lib/auth';
 import { loadBuilderPool, loadHeroList } from '@/lib/builder-data';
 import { signInWithReturn } from '@/lib/clientFetch';
 import { prisma } from '@/lib/db';
+import { parseStrategy } from '@/lib/deckInput';
 import { isDeckJson } from '@/lib/deckRules';
 import { displayHeroName } from '@/lib/heroForms';
 
@@ -17,7 +18,10 @@ const deckId = Astro.url.searchParams.get('deck');
 const deck = deckId
   ? await prisma.deck.findFirst({
       where: { id: deckId, userId: user.id },
-      select: { id: true, name: true, heroCardId: true, aspects: true, cards: true, sideboard: true },
+      select: {
+        id: true, name: true, heroCardId: true, aspects: true, cards: true,
+        sideboard: true, description: true, strategy: true,
+      },
     })
   : null;
 if (deckId !== null && !deck) return Astro.rewrite('/404');
@@ -67,7 +71,11 @@ const precon = starter && isDeckJson(starter.cards)
       collection={collection}
       deckId={deck?.id}
       hero={hero}
-      initial={{ name: deck?.name ?? `${hero.name} deck`, aspects: deck?.aspects ?? [], cards, sideboard }}
+      initial={{
+        name: deck?.name ?? `${hero.name} deck`, aspects: deck?.aspects ?? [], cards, sideboard,
+        description: deck?.description ?? null, strategy: parseStrategy(deck?.strategy),
+      }}
+      openStrategy={Astro.url.searchParams.get('strategy') === '1'}
       pool={pool}
       precon={precon}
     />

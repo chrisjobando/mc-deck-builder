@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 
 import CardPool from '@/components/builder/CardPool';
 import DeckPanel, { DeckTotal } from '@/components/builder/DeckPanel';
+import StrategyEditor from '@/components/builder/StrategyEditor';
 import { useCardTransfer } from '@/components/builder/useCardTransfer';
 import { canMoveCopy, saveDeck, useDeckBuilder } from '@/components/builder/useDeckBuilder';
 import HeroHeaderStrip from '@/components/cards/HeroHeaderStrip';
@@ -27,6 +28,7 @@ import { createDeckCatalog } from '@/lib/deckInput';
 import { consolidateCards, getMaxCopies, validateDeck } from '@/lib/deckRules';
 import { primaryHeroImage } from '@/lib/heroForms';
 import { groupHeroSets } from '@/lib/heroSets';
+import { drawPile, openingHandSize } from '@/lib/openingHand';
 
 import type { ComponentProps } from 'react';
 
@@ -41,6 +43,7 @@ export default function DeckBuilder({
   hero,
   initial,
   onSave = saveDeck,
+  openStrategy,
   pool,
   precon,
 }: Props) {
@@ -64,7 +67,7 @@ export default function DeckBuilder({
   const tracking = !!collection?.collectionTracking && ownedPacks.size > 0;
   const image = primaryHeroImage(hero.identities);
   const sets = useMemo(() => groupHeroSets(pool, hero.id), [hero.id, pool]);
-  const validation = validateDeck({
+  const deck = {
     hero,
     aspects: draft.aspects,
     deck: draft.cards,
@@ -72,7 +75,8 @@ export default function DeckBuilder({
     cardLookup,
     heroCardCount: sets.signature.count,
     ownedPacks: tracking ? ownedPacks : undefined,
-  });
+  };
+  const validation = validateDeck(deck);
   const canSave = !!draft.name.trim() && validation.canSave && !saving;
   const saved = !dirty && !!id;
 
@@ -203,6 +207,17 @@ export default function DeckBuilder({
             <ArrowLeft className="size-4" />
             Change hero
           </a>
+          <StrategyEditor
+            deck={{
+              ...deck,
+              pile: drawPile(draft.cards, cardLookup, sets.signature.cards),
+              handSize: openingHandSize(hero.identities),
+            }}
+            disabled={saving}
+            guide={draft}
+            initialOpen={openStrategy}
+            onChange={(guide) => dispatch({ type: 'strategy', guide })}
+          />
           <span aria-live="polite" className="text-sm text-muted-foreground">
             {saving ? 'Saving…' : dirty ? 'Unsaved changes' : id ? 'Saved' : 'New deck'}
           </span>
@@ -377,6 +392,7 @@ type Props = {
   };
   initial: Draft;
   onSave?: SaveDeck;
+  openStrategy?: boolean;
   pool: BuilderCard[];
   precon?: Pick<Draft, 'aspects' | 'cards'>;
 };

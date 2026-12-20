@@ -1,4 +1,4 @@
-import { Check, Layers, Shuffle } from 'lucide-react';
+import { Check, Layers, Shuffle, Star } from 'lucide-react';
 import { useState } from 'react';
 
 import CardImage from '@/components/cards/CardImage';
@@ -12,12 +12,27 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { compareCardNames, costBucket, formatCost } from '@/lib/cardFormatting';
-import { drawOdds, handResources, mulligan, printedIcons, shuffle } from '@/lib/openingHand';
+import {
+  drawOdds,
+  handResources,
+  mulligan,
+  percentage,
+  printedIcons,
+  shuffle,
+} from '@/lib/openingHand';
 import { cn } from '@/lib/utils';
 
 import type { BuilderCard } from '@/lib/builder-data';
 
-function Analysis({ pile, size }: { pile: BuilderCard[]; size: number }) {
+function Analysis({
+  pile,
+  priorities,
+  size,
+}: {
+  pile: BuilderCard[];
+  priorities: string[];
+  size: number;
+}) {
   const [odds, setOdds] = useState(false);
   const [order, setOrder] = useState(() => shuffle(pile));
   const [selected, setSelected] = useState(new Set<number>());
@@ -59,6 +74,7 @@ function Analysis({ pile, size }: { pile: BuilderCard[]; size: number }) {
             : tooMany
               ? `Only ${pile.length - size} cards remain. Select fewer cards.`
               : 'Select cards to replace. One mulligan per hand.'}
+          {priorities.length > 0 && ' Stars mark the author’s mulligan priorities.'}
         </p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] sm:items-start sm:gap-3">
           {hand.map((card, index) => {
@@ -92,6 +108,12 @@ function Analysis({ pile, size }: { pile: BuilderCard[]; size: number }) {
                 <span className="block min-w-0 sm:mt-2">
                   <span className="sr-only">{index + 1}. </span>
                   <span className="block text-sm font-semibold leading-tight [overflow-wrap:anywhere]">
+                    {priorities.includes(card.name) && (
+                      <>
+                        <Star aria-hidden className="mr-1 inline size-4 fill-current text-ring" />
+                        <span className="sr-only">Mulligan priority: </span>
+                      </>
+                    )}
                     {card.name}
                   </span>
                   <span className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
@@ -222,9 +244,11 @@ function DrawOdds({ pile, size }: { pile: BuilderCard[]; size: number }) {
 
 export default function OpeningHand({
   pile,
+  priorities = [],
   size,
 }: {
   pile: BuilderCard[] | null;
+  priorities?: string[];
   size: number | null;
 }) {
   if (!pile || !size || pile.length < size) {
@@ -244,17 +268,10 @@ export default function OpeningHand({
         <Layers aria-hidden className="size-4 shrink-0" /> <span>Opening hand & draw odds</span>
       </DialogTrigger>
       <DialogContent className="flex max-h-[90dvh] flex-col gap-3 p-3 sm:max-w-3xl sm:p-5">
-        <Analysis pile={pile} size={size} />
+        <Analysis pile={pile} priorities={priorities} size={size} />
       </DialogContent>
     </Dialog>
   );
-}
-
-function percentage(value: number) {
-  if (value === 0 || value === 1) return `${value * 100}%`;
-  if (value < 0.001) return '<0.1%';
-  if (value > 0.999) return '>99.9%';
-  return `${(value * 100).toFixed(1)}%`;
 }
 
 function toggle<T>(values: Set<T>, item: T) {

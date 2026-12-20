@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { canMoveCopy, editDeck, sameDeck, saveDeck } from '@/components/builder/useDeckBuilder';
+import { parseStrategy } from '@/lib/deckInput';
 
 import type { Draft } from '@/components/builder/useDeckBuilder';
 
 const draft: Draft = {
+  description: null,
+  strategy: parseStrategy(),
   name: 'Test deck',
   aspects: ['Justice'],
   cards: [{ cardId: 'a', quantity: 1 }],
@@ -14,6 +17,24 @@ const draft: Draft = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('builder edits', () => {
+  it('tracks strategy-only edits and keeps them when loading a starter', () => {
+    const guide = {
+      description: 'Play patiently.',
+      strategy: parseStrategy({ priorities: ['a'] }),
+    };
+    const initial = { ...draft, cards: [] };
+    const edited = editDeck(initial, { type: 'strategy', guide });
+    expect(sameDeck(initial, edited)).toBe(false);
+    expect(sameDeck(edited, { ...edited, strategy: parseStrategy() })).toBe(false);
+    expect(sameDeck(edited, { ...edited, strategy: parseStrategy(guide.strategy) })).toBe(true);
+    const started = editDeck(edited, {
+      type: 'precon',
+      precon: { aspects: draft.aspects, cards: draft.cards },
+    });
+    expect(started).toMatchObject(guide);
+    expect(sameDeck(editDeck(started, { type: 'strategy', guide: draft }), draft)).toBe(true);
+  });
+
   it('keeps the main deck independent from the sideboard and enforces both caps', () => {
     const add = { type: 'quantity', target: 'sideboard', cardId: 'a', delta: 1, max: 1 } as const;
     const next = editDeck(draft, add);

@@ -1,7 +1,8 @@
 import { browseQuantities, groupPrintings } from '@/lib/cardPool';
 import { prisma } from '@/lib/db';
-import { createDeckCatalog } from '@/lib/deckInput';
+import { createDeckCatalog, parseStrategy } from '@/lib/deckInput';
 import { isDeckJson } from '@/lib/deckRules';
+import { strategyIds } from '@/lib/deckStrategy';
 import { displayHeroName, primaryHeroImage } from '@/lib/heroForms';
 import { heroSlug, timeAgo } from '@/lib/utils';
 
@@ -276,6 +277,7 @@ export async function loadDeckView(id: string, viewerId?: string) {
       isPublic: true,
       name: true,
       sideboard: true,
+      strategy: true,
       updatedAt: true,
       user: { select: { name: true } },
       userId: true,
@@ -288,13 +290,17 @@ export async function loadDeckView(id: string, viewerId?: string) {
     ...metadata,
     author: user.name?.trim() || 'Anonymous',
     owner,
+    strategy: parseStrategy(metadata.strategy),
     updated: timeAgo(updatedAt),
   };
   if (!heroCard.identities.length || !isDeckJson(cards) || !isDeckJson(sideboard)) {
     return { ...summary, contents: null };
   }
   const ids = [...cards, ...sideboard].map(({ cardId }) => cardId);
-  const pool = await loadDeckCards([heroCard.id], ids);
+  const pool = await loadDeckCards(
+    [heroCard.id],
+    [...new Set([...ids, ...strategyIds(deck.description, summary.strategy)])]
+  );
   return {
     ...summary,
     contents: {

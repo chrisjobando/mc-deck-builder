@@ -87,6 +87,35 @@ it('scopes reads to public or owned decks and keeps owner identifiers out of vie
   expect(await loadDeckView('saved', 'creator')).toMatchObject({ owner: true, isPublic: false });
 });
 
+it('loads referenced alternatives for readers without adding them to the playable deck', async () => {
+  const cards = [{ cardId: 'main', quantity: 1 }];
+  findDeck.mockResolvedValue({
+    id: 'guide',
+    userId: 'owner',
+    user: { name: 'Player' },
+    updatedAt: new Date(),
+    isPublic: true,
+    heroCard: { id: 'hero', name: 'Test', identities: [{ identityType: 'hero' }] },
+    cards,
+    sideboard: [],
+    description: 'Try @[Alternate](other).',
+    strategy: {
+      substitutions: [{ from: 'main', to: 'other', note: 'Also try @[Another](extra).' }],
+    },
+  });
+  loadCards.mockResolvedValue([]);
+  const view = await loadDeckView('guide');
+  expect(loadCards).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({ where: { id: { in: ['main', 'other', 'extra'] } } })
+  );
+  expect(view).toMatchObject({
+    owner: false,
+    contents: { cards, sideboard: [] },
+    strategy: { substitutions: [{ to: 'other' }] },
+  });
+});
+
 it('loads equivalent printings for an owned reprint but excludes same-name variants', async () => {
   findDeck.mockResolvedValue({
     id: 'saved',

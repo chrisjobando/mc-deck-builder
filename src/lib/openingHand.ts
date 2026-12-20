@@ -84,6 +84,13 @@ export function openingHandSize(
   return alter?.handSize && alter.handSize > 0 ? alter.handSize : null;
 }
 
+export function percentage(value: number) {
+  if (value === 0 || value === 1) return `${value * 100}%`;
+  if (value < 0.001) return '<0.1%';
+  if (value > 0.999) return '>99.9%';
+  return `${(value * 100).toFixed(1)}%`;
+}
+
 export function printedIcons(card: HandCard) {
   return (
     (card.resourceEnergy ?? 0) +

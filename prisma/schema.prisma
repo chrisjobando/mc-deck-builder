@@ -31,6 +31,7 @@ model Deck {
   sideboard           Json                 @default("[]")
   createdAt           DateTime             @default(now()) @map("created_at")
   description         String?
+  strategy            Json                 @default("{}")
   heroCardId          String               @map("hero_card_id")
   isPublic            Boolean              @default(false) @map("is_public")
   updatedAt           DateTime             @updatedAt @map("updated_at")
