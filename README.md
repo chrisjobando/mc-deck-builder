@@ -93,6 +93,10 @@ Deck rows show cost, aspect color, name, printed resources and quantity. Hover o
 
 In **Your deck**, collapse a card type to shorten the list or use the shortcuts beside **Chosen cards** and **Sideboard** to jump between them. Group counts include just the copies you picked. **Deck statistics** includes signature cards but excludes the sideboard and extra hero sets.
 
+Open **Deck statistics → Opening hand & draw odds** in the builder or on a saved deck. Select individual copies to replace, then choose **Mulligan** once per hand. **New hand** shuffles the full deck again. These practice draws use the printed alter-ego hand size and skip setup effects, permanents, the sideboard and extra hero sets. They never change the deck. The resource summary compares each fixed cost separately against printed icons on the other cards, without abilities or payment restrictions.
+
+In **Draw odds**, choose how many cards to draw from a fresh shuffle. Each row shows the chance of at least one copy of that title. Select several titles for the chance of getting at least one of **each** in the same draw, before a mulligan. These odds are independent of the practice hand.
+
 Once you’ve chosen your aspects, the starter shortcut moves out of the card pool. You can still load an available starter from **Your deck** until you add a card to the main deck. The builder keeps your name and sideboard and asks before replacing an aspect selection.
 
 **Save** creates a private deck and replaces the address with `/build?deck=<id>`. Return to it from **Decks** (`/decks`). Only the owner can open the editor. **Save & view** saves first, then opens the deck at `/decks/<id>`. Leaving with unsaved edits prompts for confirmation.

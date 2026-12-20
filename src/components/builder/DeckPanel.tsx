@@ -23,9 +23,11 @@ import {
   MIN_DECK_SIZE,
 } from '@/lib/deckRules';
 import { groupDeckEntries, typeHeading } from '@/lib/deckStats';
+import { openingHandSize } from '@/lib/openingHand';
 
 import type { Draft, Target } from '@/components/builder/useDeckBuilder';
 import type { BuilderCard } from '@/lib/builder-data';
+import type { HeroIdentity } from '@/lib/db';
 import type { ValidationResult } from '@/lib/deckRules';
 import type { HeroSet } from '@/lib/heroSets';
 import type { DeckCardEntry } from '@/lib/types';
@@ -165,7 +167,12 @@ export default function DeckPanel({
         </details>
       )}
       <HeroSets {...sets} />
-      <DeckBreakdown cards={draft.cards} kit={sets.signature.cards} lookup={cardLookup} />
+      <DeckBreakdown
+        cards={draft.cards}
+        handSize={openingHandSize(hero.identities)}
+        kit={sets.signature.cards}
+        lookup={cardLookup}
+      />
       <div className="flex flex-wrap items-center justify-between gap-x-2 border-t">
         <h3
           className="flex items-center gap-2 text-base font-semibold"
@@ -289,7 +296,11 @@ export function DeckTotal({ validation }: { validation: ValidationResult }) {
 type Props = {
   cardLookup: ReadonlyMap<string, BuilderCard>;
   draft: Draft;
-  hero: { id: string; name: string };
+  hero: {
+    id: string;
+    identities: Pick<HeroIdentity, 'handSize' | 'id' | 'identityType'>[];
+    name: string;
+  };
   onChange: (cardId: string, delta: 1 | -1, target: Target) => void;
   onMove: (card: BuilderCard, from: Target) => void;
   onStarter?: () => void;

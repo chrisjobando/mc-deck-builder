@@ -17,6 +17,7 @@ import { consolidateCards, validateDeck } from '@/lib/deckRules';
 import { deckHighlights, groupDeckEntries, typeHeading } from '@/lib/deckStats';
 import { primaryHeroImage } from '@/lib/heroForms';
 import { groupHeroCopies, groupHeroSets } from '@/lib/heroSets';
+import { openingHandSize } from '@/lib/openingHand';
 
 import type { ComponentProps } from 'react';
 
@@ -196,7 +197,11 @@ function DeckContents({
       )}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <aside className="ob-surface min-w-0 px-4 py-2 lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
-          <DeckStatistics expandOnDesktop stats={stats} />
+          <DeckStatistics
+            expandOnDesktop
+            handSize={openingHandSize(hero.identities)}
+            stats={stats}
+          />
         </aside>
         <div className="@container min-w-0 space-y-5 lg:col-start-1 lg:row-start-1">
           <section className="ob-surface overflow-clip p-0">

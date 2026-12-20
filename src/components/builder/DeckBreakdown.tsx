@@ -1,24 +1,28 @@
 import { ChartColumn, ChevronDown } from 'lucide-react';
 
+import OpeningHand from '@/components/builder/OpeningHand';
 import AspectBreakdown from '@/components/cards/AspectBreakdown';
 import CostCurveChart from '@/components/cards/CostCurveChart';
 import ResourceChart from '@/components/cards/ResourceChart';
 import { formatType } from '@/lib/cardFormatting';
 import { deckStats } from '@/lib/deckStats';
+import { drawPile } from '@/lib/openingHand';
 
 import type { BuilderCard } from '@/lib/builder-data';
 import type { DeckJson } from '@/lib/types';
 
-export default function DeckBreakdown({ cards, kit, lookup }: Props) {
+export default function DeckBreakdown({ cards, handSize, kit, lookup }: Props) {
   const stats = getDeckStats(cards, lookup, kit);
-  return <DeckStatistics stats={stats} />;
+  return <DeckStatistics handSize={handSize} stats={stats} />;
 }
 
 export function DeckStatistics({
   expandOnDesktop,
+  handSize,
   stats,
 }: {
   expandOnDesktop?: boolean;
+  handSize: number | null;
   stats: ReturnType<typeof getDeckStats>;
 }) {
   return (
@@ -39,6 +43,7 @@ export function DeckStatistics({
         </p>
       ) : (
         <div className="space-y-4 pb-3 text-sm">
+          <OpeningHand pile={stats.pile} size={handSize} />
           <div className="space-y-2">
             <h4 className="font-semibold">Card types including signatures</h4>
             <div className="flex flex-wrap gap-1.5">
@@ -68,12 +73,14 @@ export function DeckStatistics({
 
 type Props = {
   cards: DeckJson;
+  handSize: number | null;
   kit: BuilderCard[];
   lookup: ReadonlyMap<string, BuilderCard>;
 };
 
 export function getDeckStats(cards: DeckJson, lookup: Props['lookup'], kit: BuilderCard[]) {
-  return cards.every(({ cardId }) => lookup.has(cardId)) ? deckStats(cards, lookup, kit) : null;
+  if (!cards.every(({ cardId }) => lookup.has(cardId))) return null;
+  return { ...deckStats(cards, lookup, kit), pile: drawPile(cards, lookup, kit) };
 }
 
 function openOnDesktop(element: HTMLDetailsElement | null) {
