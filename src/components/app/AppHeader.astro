@@ -43,7 +43,7 @@ function isActive(href: string) {
     </nav>
 
     <div class="ml-auto flex items-center gap-1 @4xl:gap-5">
-      <ThemePicker />
+      {!user && <ThemePicker />}
       <div class="hidden @4xl:block">
         <UserMenu client:load currentPath={currentPath} user={user} />
       </div>

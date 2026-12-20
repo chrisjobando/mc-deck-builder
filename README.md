@@ -63,7 +63,7 @@ The sync retries failed connections, timeouts, and HTTP 408, 429, and 5xx respon
 
 ## Profile and collection
 
-Open the account menu (on phones, **Menu**) and choose **Profile & settings** (`/profile`). Set the display name shown on shared decks and choose your sign-in photo or initials. **Save profile** keeps your choices across sign-ins. The appearance setting applies immediately in the current browser.
+Open the account menu (on phones, **Menu**) and choose **Profile & settings** (`/profile`). Set the display name shown on shared decks and choose your sign-in photo or initials. **Save changes** keeps your profile choices across sign-ins. Change your theme under **Appearance** when signed in or in the site header when signed out. It applies immediately in the current browser.
 
 In **My collection** (`/collection`), search by product, cycle, hero or alter-ego. Select individual products or a whole cycle. **Select shown** and **Clear shown** affect only visible results. Open the missing player card list to see which products contain a card.
 

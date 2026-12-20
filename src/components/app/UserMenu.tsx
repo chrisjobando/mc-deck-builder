@@ -1,4 +1,4 @@
-import { Boxes, Library, LogOut, Settings, Shield } from 'lucide-react';
+import { Boxes, LogOut, Settings, Shield } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -69,12 +69,6 @@ export default function UserMenu({ currentPath, user }: Props) {
           {user.email ? <div className="text-xs text-muted-foreground">{user.email}</div> : null}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          <a href="/decks">
-            <Library className="size-4" />
-            My decks
-          </a>
-        </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <a href="/collection">
             <Boxes className="size-4" />
