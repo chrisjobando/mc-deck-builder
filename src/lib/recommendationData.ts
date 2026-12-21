@@ -6,7 +6,7 @@ import type { RecommendationData } from '@/lib/recommendationContext';
 
 type Catalog = Pick<RecommendationData, 'sets' | 'villains'>;
 
-let cached: { expires: number; promise: Promise<Catalog> } | undefined;
+let catalogRead: Promise<Catalog> | undefined;
 
 async function encounterCatalog(): Promise<Catalog> {
   const rows = await prisma.encounterCard.findMany({
@@ -85,16 +85,20 @@ async function encounterCatalog(): Promise<Catalog> {
   };
 }
 
-export async function loadRecommendationData(userId: string): Promise<RecommendationData> {
-  // Only the anonymous catalog is shared, including concurrent cold starts.
-  if (!cached || cached.expires <= Date.now()) {
-    const promise = encounterCatalog();
-    cached = { expires: Date.now() + 15 * 60_000, promise };
-    promise.catch(() => {
-      if (cached?.promise === promise) cached = undefined;
-    });
-  }
-  const [catalog, preferences] = await Promise.all([cached.promise, playerPreferences(userId)]);
+export async function loadRecommendationData(
+  userId: string,
+  view: 'all' | 'preferences' | 'team' = 'all'
+): Promise<RecommendationData> {
+  if (view === 'preferences')
+    return { sets: {}, villains: [], preferences: await playerPreferences(userId) };
+  // Share only concurrent catalog reads. A later open may follow a catalog sync.
+  catalogRead ??= encounterCatalog().finally(() => {
+    catalogRead = undefined;
+  });
+  const [catalog, preferences] = await Promise.all([
+    catalogRead,
+    view === 'team' ? {} : playerPreferences(userId),
+  ]);
   return { ...catalog, preferences };
 }
 

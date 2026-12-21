@@ -3,13 +3,13 @@ import DeckBuilder from '@/components/builder/DeckBuilder';
 import HeroGrid from '@/components/heroes/HeroGrid';
 import SessionBuilder from '@/components/sessions/SessionBuilder';
 import PageShell from '@/layouts/PageShell.astro';
-import { getUser, getUserCollection } from '@/lib/auth';
-import { loadBuilderHero, loadBuilderPool, loadHeroList } from '@/lib/builder-data';
+import { getUser, getUserCollection, getUserOwnedPacks } from '@/lib/auth';
+import { loadBuilderHero, loadBuilderPool, loadHeroGrid } from '@/lib/builder-data';
+import { packPool } from '@/lib/builderPool';
 import { signInWithReturn } from '@/lib/clientFetch';
 import { prisma } from '@/lib/db';
 import { parseStrategy } from '@/lib/deckInput';
 import { isDeckJson } from '@/lib/deckRules';
-import { loadRecommendationData } from '@/lib/recommendationData';
 import { inviteCode, seatKey } from '@/lib/sessionConstants';
 import { controlledSeat, getSessionByCode, lobbySnapshot } from '@/lib/sessions';
 
@@ -48,18 +48,18 @@ const cards = deck ? deck.cards : [];
 const sideboard = deck ? deck.sideboard : [];
 const malformed = !isDeckJson(cards) || !isDeckJson(sideboard);
 if (malformed) Astro.response.status = 422;
-const [pool, collection, session, recommendations] = hero && !malformed
+const [pool, collection, session] = hero && !malformed
   ? await Promise.all([
       loadBuilderPool(hero.id),
-      room ? null : getUserCollection(user.id),
+      room ? null : getUserCollection(Astro),
       room ? lobbySnapshot(room, user.id) : null,
-      loadRecommendationData(user.id),
     ])
-  : [[], null, null, null];
-const heroes = hero ? [] : await loadHeroList();
-const builder = hero && !malformed && recommendations ? {
-  recommendations, viewerId: user.id,
-  hero, pool, precon: setup?.precon, deckId: deck?.id, version: deck?.updatedAt.toISOString(), openStrategy: params.get('strategy') === '1',
+  : [[], null, null];
+const heroes = hero ? [] : await loadHeroGrid(getUserOwnedPacks(Astro));
+const builder = hero && !malformed ? {
+  viewerId: user.id,
+  hero, pool: packPool(pool), precon: setup?.precon, deckId: deck?.id, version: deck?.updatedAt.toISOString(),
+  openStrategy: params.get('strategy') === '1' && !(session && params.get('teamPlan') === '1'),
   initial: {
     name: deck?.name ?? `${hero.name} deck`, aspects: seat?.aspects ?? deck?.aspects ?? [], cards, sideboard,
     description: deck?.description ?? null, strategy: parseStrategy(deck?.strategy),

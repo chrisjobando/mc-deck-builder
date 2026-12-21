@@ -11,13 +11,11 @@ import {
 } from '@/components/ui/drawer';
 import { signInWithReturn } from '@/lib/clientFetch';
 
-import type { UserMenuUser } from '@/components/app/UserMenu';
-
 type NavItem = { href: string; label: string };
 type Props = {
   currentPath: string;
   navItems: NavItem[];
-  user: UserMenuUser | null;
+  user: { isAdmin: boolean } | null;
 };
 
 export default function MobileNav({ currentPath, navItems, user }: Props) {

@@ -3,6 +3,15 @@ import { setTimeout as delay } from 'node:timers/promises';
 export const MARVELCDB_BASE = 'https://marvelcdb.com';
 const MAX_FETCH_ATTEMPTS = 4;
 
+export class MarvelCDBHttpError extends Error {
+  constructor(
+    url: string,
+    readonly status: number
+  ) {
+    super(`Failed to fetch ${url}: HTTP ${status}`);
+  }
+}
+
 export async function fetchJson<T>(url: string): Promise<T> {
   console.log(`Fetching ${url}...`);
   for (let attempt = 1; ; attempt++) {
@@ -14,7 +23,7 @@ export async function fetchJson<T>(url: string): Promise<T> {
 
       await res.body?.cancel();
       if (res.status !== 408 && res.status !== 429 && res.status < 500) {
-        throw new Error(`Failed to fetch ${url}: HTTP ${res.status}`);
+        throw new MarvelCDBHttpError(url, res.status);
       }
       reason = `HTTP ${res.status}`;
       const retryAfter = res.headers.get('retry-after');

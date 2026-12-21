@@ -303,7 +303,9 @@ function DeckTabs({
           </Tabs.Trigger>
         ))}
       </Tabs.List>
-      <Tabs.Content value="list">{children}</Tabs.Content>
+      <Tabs.Content className="data-[state=inactive]:hidden" forceMount value="list">
+        {children}
+      </Tabs.Content>
       <Tabs.Content
         className="mx-auto max-w-3xl rounded-2xl border bg-card p-4 sm:p-7"
         value="guide"
@@ -337,6 +339,16 @@ export default function DeckView({
         editable={!!deck.contents}
         id={deck.id}
         isPublic={deck.isPublic}
+        lists={
+          deck.contents
+            ? {
+                aspects: deck.aspects,
+                cards: deck.contents.cards,
+                hero: deck.contents.hero.name,
+                sideboard: deck.contents.sideboard,
+              }
+            : undefined
+        }
         onVisibility={onVisibility}
         owner={deck.owner}
       />

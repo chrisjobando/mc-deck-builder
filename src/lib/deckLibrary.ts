@@ -8,8 +8,14 @@ import type { HeroCard } from '@/lib/db';
 import type { ValidationInput } from '@/lib/deckRules';
 import type { DeckJson } from '@/lib/types';
 
+export type DeckFilters = { hero: string; query: string; status: string };
 export type DeckOwnership = ReturnType<typeof deckOwnership>;
 export type DeckSummary = ReturnType<typeof summarizeDecks>[number];
+
+// Import accepts one pile at a time. Codes also disambiguate cards with the same title.
+export function deckCardList(entries: DeckJson) {
+  return entries.map(({ cardId, quantity }) => `${quantity}x ${cardId}`).join('\n');
+}
 
 export function deckOwnership(
   hero: Pick<HeroCard, 'name' | 'packCode' | 'packName'>,
@@ -37,6 +43,19 @@ export function deckOwnership(
     })),
   }));
   return { missing, missingHero, unavailable: false } as const;
+}
+
+export function filterDecks<T extends Pick<DeckSummary, 'hero' | 'name' | 'status'>>(
+  decks: T[],
+  { hero, query, status }: DeckFilters
+) {
+  const name = query.trim().toLowerCase();
+  return decks.filter(
+    (deck) =>
+      (!hero || deck.hero === hero) &&
+      (!status || deck.status === status) &&
+      (!name || deck.name.toLowerCase().includes(name))
+  );
 }
 
 export function summarizeDecks(

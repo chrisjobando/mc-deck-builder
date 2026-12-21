@@ -4,6 +4,7 @@ import { createDeckCatalog, parseStrategy } from '@/lib/deckInput';
 import { isDeckJson } from '@/lib/deckRules';
 import { strategyIds } from '@/lib/deckStrategy';
 import { displayHeroName, primaryHeroImage } from '@/lib/heroForms';
+import { ALWAYS_OWNED_CODES } from '@/lib/packs';
 import { heroSlug, timeAgo } from '@/lib/utils';
 
 import type { Prisma } from '@prisma/client';
@@ -26,10 +27,11 @@ export type BrowseCard = PrintedStats &
     imageUrl: string | null;
     isUnique: boolean;
     name: string;
-    packCodes: string[];
     packs: string[];
     quantitiesByPack?: Record<string, number>;
     quantity: number;
+    setPosition?: number;
+    sortId?: string;
     text: string | null;
     traits: string | null;
     type: string;
@@ -37,21 +39,87 @@ export type BrowseCard = PrintedStats &
 
 export type BuilderCard = Awaited<ReturnType<typeof loadBuilderPool>>[number];
 
-export async function loadBrowseCards() {
-  const [cards, releases] = await Promise.all([
-    loadBuilderPool(),
-    prisma.syncedPack.findMany({
-      orderBy: [
-        { available: { sort: 'asc', nulls: 'last' } },
-        { position: 'asc' },
-        { code: 'asc' },
-      ],
-      select: { code: true, name: true },
+const HERO_LIST = {
+  orderBy: [{ name: 'asc' }, { id: 'asc' }],
+  where: { identities: { some: {} } },
+  select: {
+    id: true,
+    name: true,
+    packCode: true,
+    identities: { select: { identityType: true, imageUrl: true, name: true } },
+  },
+} satisfies Prisma.HeroCardFindManyArgs;
+
+const PRINTING = {
+  heroId: true,
+  id: true,
+  imageUrl: true,
+  name: true,
+  packCode: true,
+  packName: true,
+  quantity: true,
+  resourceEnergy: true,
+  resourceMental: true,
+  resourcePhysical: true,
+  resourceWild: true,
+  setType: true,
+  text: true,
+} as const;
+
+const TILE = {
+  aspect: true,
+  attack: true,
+  attackConsequential: true,
+  baseThreat: true,
+  baseThreatFixed: true,
+  baseThreatStar: true,
+  cost: true,
+  health: true,
+  isUnique: true,
+  setPosition: true,
+  thwart: true,
+  thwartConsequential: true,
+  traits: true,
+  type: true,
+} as const;
+
+function heroSummary(hero: Prisma.HeroCardGetPayload<typeof HERO_LIST>) {
+  const name = displayHeroName(hero);
+  return {
+    aliases: [
+      ...new Set(hero.identities.map((form) => form.name).filter((alias) => alias !== name)),
+    ],
+    imageUrl: primaryHeroImage(hero.identities),
+    name,
+    packCode: hero.packCode,
+  };
+}
+
+export async function loadBrowseCards(heroes = false) {
+  const [rows, releases, heroFacets] = await Promise.all([
+    prisma.deckCard.findMany({
+      where: { heroId: heroes ? { not: null } : null },
+      orderBy: [{ name: 'asc' }, { setPosition: 'asc' }, { id: 'asc' }],
+      select: { ...PRINTING, ...TILE },
     }),
+    // Hero rows never merge across products, so each has only one pack to display.
+    heroes
+      ? []
+      : prisma.syncedPack.findMany({
+          orderBy: [
+            { available: { sort: 'asc', nulls: 'last' } },
+            { position: 'asc' },
+            { code: 'asc' },
+          ],
+          select: { code: true, name: true },
+        }),
+    heroes
+      ? []
+      : prisma.deckCard.groupBy({ by: ['packName', 'type'], where: { heroId: { not: null } } }),
   ]);
   const rank = new Map(releases.map(({ name }, index) => [name, index]));
   const packNames = new Map(releases.map(({ code, name }) => [code, name]));
-  const browseCards: BrowseCard[] = cards.map((c) => ({
+  const cards: BrowseCard[] = groupPrintings(rows).map((c) => ({
     aspect: c.aspect,
     ...(c.type === 'ally' && {
       attack: c.attack,
@@ -71,7 +139,6 @@ export async function loadBrowseCards() {
     imageUrl: c.imageUrl,
     isUnique: c.isUnique,
     name: c.name,
-    packCodes: c.packCodes,
     packs: c.packs.sort(
       (a, b) => (rank.get(a) ?? releases.length) - (rank.get(b) ?? releases.length)
     ),
@@ -80,70 +147,19 @@ export async function loadBrowseCards() {
     resourceMental: c.resourceMental,
     resourcePhysical: c.resourcePhysical,
     resourceWild: c.resourceWild,
+    ...(c.setPosition !== null && { setPosition: c.setPosition }),
     setType: c.setType,
+    ...(c.allIds[0] !== c.id && { sortId: c.allIds[0] }),
     text: c.text,
     traits: c.traits,
     type: c.type,
   }));
-  return { cards: browseCards, releases };
-}
-
-export async function loadBuilderData() {
-  const [heroes, rawCards, heroEncounterRows] = await Promise.all([
-    prisma.heroCard.findMany({ orderBy: { name: 'asc' }, include: { identities: true } }),
-    prisma.deckCard.findMany({ orderBy: [{ name: 'asc' }, { id: 'asc' }] }),
-    prisma.encounterCard.findMany({
-      where: { heroId: { not: null } },
-      orderBy: [{ heroId: 'asc' }, { type: 'asc' }],
-    }),
-  ]);
-
-  const encounterByHero = new Map<string, typeof heroEncounterRows>();
-  for (const c of heroEncounterRows) {
-    if (!c.heroId) continue;
-    if (!encounterByHero.has(c.heroId)) encounterByHero.set(c.heroId, []);
-    encounterByHero.get(c.heroId)!.push(c);
-  }
-
-  const heroOptions = heroes
-    .filter((h) => h.identities.length > 0)
-    .map((h) => ({
-      id: h.id,
-      name: displayHeroName(h),
-      health: h.health,
-      isMultiAspect: h.isMultiAspect,
-      packCode: h.packCode,
-      packName: h.packName,
-      identities: h.identities.map((i) => ({
-        identityType: i.identityType,
-        imageUrl: i.imageUrl,
-        name: displayHeroName(i),
-        attack: i.attack,
-        thwart: i.thwart,
-        defense: i.defense,
-        handSize: i.handSize,
-        recover: i.recover,
-      })),
-      encounterCards: (encounterByHero.get(h.id) ?? []).map((c) => ({
-        type: c.type,
-        name: c.name,
-        text: c.text,
-        traits: c.traits,
-        attack: c.attack,
-        health: c.health,
-        scheme: c.scheme,
-        baseThreat: c.baseThreat,
-        baseThreatFixed: c.baseThreatFixed,
-        isHealthPerHero: c.isHealthPerHero,
-        schemeAcceleration: c.schemeAcceleration,
-      })),
-    }));
-
-  const cardPool = groupPrintings(rawCards).map(
-    ({ dataHash: _hash, syncedAt: _date, ...card }) => card
-  );
-
-  return { heroOptions, cardPool };
+  return {
+    cards,
+    heroPacks: [...new Set(heroFacets.flatMap(({ packName }) => (packName ? [packName] : [])))],
+    heroTypes: [...new Set(heroFacets.map(({ type }) => type))],
+    releases,
+  };
 }
 
 export async function loadBuilderHero(id: string) {
@@ -179,43 +195,26 @@ async function loadCards(where?: Prisma.DeckCardWhereInput, db: Prisma.Transacti
     where,
     orderBy: [{ name: 'asc' }, { setPosition: 'asc' }, { id: 'asc' }],
     select: {
-      aspect: true,
-      attack: true,
-      attackConsequential: true,
-      baseThreat: true,
-      baseThreatFixed: true,
-      baseThreatStar: true,
-      cost: true,
+      ...PRINTING,
+      ...TILE,
       deckLimit: true,
-      health: true,
-      heroId: true,
-      id: true,
-      imageUrl: true,
       isPermanent: true,
-      isUnique: true,
-      name: true,
-      packCode: true,
-      packName: true,
-      quantity: true,
-      resourceEnergy: true,
-      resourceMental: true,
-      resourcePhysical: true,
-      resourceWild: true,
-      setPosition: true,
-      setType: true,
-      text: true,
-      thwart: true,
-      thwartConsequential: true,
-      traits: true,
-      type: true,
     },
   });
   return groupPrintings(cards);
 }
 
 export async function loadCollectionCards() {
-  const cards = await loadCards({ heroId: null, setType: null });
-  return cards.map(({ id, name, packCodes }) => ({ id, name, packCodes }));
+  const rows = await prisma.deckCard.findMany({
+    where: { heroId: null, setType: null },
+    orderBy: [{ name: 'asc' }, { setPosition: 'asc' }, { id: 'asc' }],
+    select: PRINTING,
+  });
+  return groupPrintings(rows).map(({ id, name, packCodes }) => ({ id, name, packCodes }));
+}
+
+export async function loadCollectionHeroes() {
+  return (await prisma.heroCard.findMany(HERO_LIST)).map(heroSummary);
 }
 
 export async function loadDeckCards(
@@ -241,9 +240,9 @@ export async function loadDeckCards(
   );
 }
 
-export async function loadDeckCatalog(heroId?: string) {
+export async function loadDeckCatalog(heroId?: string, save?: Record<string, unknown>) {
   const [cards, heroes] = await Promise.all([
-    loadBuilderPool(heroId),
+    heroId && save ? loadSaveCards(heroId, save) : loadBuilderPool(heroId),
     prisma.heroCard.findMany({
       where: heroId ? { id: heroId } : undefined,
       select: { id: true, name: true, isMultiAspect: true },
@@ -359,29 +358,59 @@ export async function loadEncounterSets() {
   return sets;
 }
 
+export async function loadHeroCards(heroId: string) {
+  return prisma.deckCard.findMany({
+    where: { heroId },
+    orderBy: [{ setPosition: 'asc' }, { name: 'asc' }],
+    select: { ...PRINTING, ...TILE, isPermanent: true, packCode: false, packName: false },
+  });
+}
+
+export async function loadHeroGrid(collection: string[] | Promise<string[]>) {
+  const [heroes, starters, packs] = await Promise.all([
+    loadHeroList(),
+    prisma.precon.findMany({ select: { heroId: true } }),
+    collection,
+  ]);
+  const starterIds = new Set(starters.map(({ heroId }) => heroId));
+  const owned = new Set([...ALWAYS_OWNED_CODES, ...packs]);
+  return heroes.map(({ packCode, ...hero }) => ({
+    ...hero,
+    ...(packs.length > 0 && { owned: !!packCode && owned.has(packCode) }),
+    starter: starterIds.has(hero.id),
+  }));
+}
+
 export async function loadHeroList() {
   const heroes = await prisma.heroCard.findMany({
-    orderBy: [{ name: 'asc' }, { id: 'asc' }],
-    where: { identities: { some: {} } },
-    select: {
-      id: true,
-      isMultiAspect: true,
-      name: true,
-      packCode: true,
-      packName: true,
-      identities: {
-        select: { identityType: true, imageUrl: true, name: true },
-      },
-    },
+    ...HERO_LIST,
+    select: { ...HERO_LIST.select, isMultiAspect: true, packName: true },
   });
-  return heroes.map(({ identities, ...hero }) => {
-    const name = displayHeroName(hero);
+  return heroes.map((hero) => {
+    const summary = heroSummary(hero);
     return {
-      ...hero,
-      name,
-      aliases: [...new Set(identities.map((form) => form.name).filter((alias) => alias !== name))],
-      imageUrl: primaryHeroImage(identities),
-      slug: heroSlug(name, hero.id),
+      ...summary,
+      id: hero.id,
+      isMultiAspect: hero.isMultiAspect,
+      packName: hero.packName,
+      slug: heroSlug(summary.name, hero.id),
     };
   });
+}
+
+async function loadSaveCards(
+  heroId: string,
+  { cards = [], sideboard = [] }: Record<string, unknown>
+) {
+  // prepareDeck still owns malformed-pile errors and their precedence.
+  const ids = new Set<string>();
+  for (const pile of [cards, sideboard]) {
+    if (isDeckJson(pile)) for (const { cardId } of pile) ids.add(cardId);
+  }
+  // Keep the bounded catalog query for oversized or non-database input.
+  if (ids.size > 1000 || [...ids].some((id) => id.includes('\0'))) return loadBuilderPool(heroId);
+  const pool = await loadDeckCards([heroId], [...ids]);
+  return pool.filter(
+    (card) => card.heroId === heroId || (card.heroId === null && card.setType === null)
+  );
 }

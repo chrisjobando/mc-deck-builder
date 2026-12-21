@@ -16,6 +16,10 @@ declare global {
   }
 }
 
+export function feedbackKey(viewerId: string) {
+  return `mc:suggestions:${viewerId}`;
+}
+
 export function initials(name: string | null) {
   const parts = name?.trim().split(/\s+/);
   if (!parts?.[0]) return '?';

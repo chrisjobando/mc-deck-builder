@@ -9,6 +9,8 @@ import postgres from 'postgres';
 
 import { fetchJson, MARVELCDB_BASE } from './marvelcdb';
 
+type ArtworkTable = 'deck_cards' | 'encounter_cards' | 'hero_identities';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
@@ -109,7 +111,7 @@ interface SyncStats {
 }
 
 interface HashRow {
-  data_hash: string;
+  data_hash: string | null;
   id: string;
 }
 
@@ -129,10 +131,8 @@ interface SyncedPackRow {
   data_hash: string;
 }
 
-interface HeroRow {
+interface HeroRow extends HashRow {
   card_set_code: string | null;
-  data_hash: string;
-  id: string;
 }
 
 const HERO_TYPE = 'hero';
@@ -161,16 +161,78 @@ const FACTION_TO_ASPECT: Record<string, string> = {
   pool: 'Pool',
 };
 
+async function applyImageOverrides(overrides: Record<ArtworkTable, Map<string, string>>) {
+  if (dryRun) {
+    console.log('[dry-run] Skipping image overrides');
+    return;
+  }
+  let count = 0;
+  for (const [table, urls] of Object.entries(overrides)) {
+    const rows = [...urls];
+    for (let i = 0; i < rows.length; i += 500) {
+      const updated = await sql`
+        UPDATE ${sql(table)} AS target SET image_url = art.url
+        FROM (VALUES ${sql(rows.slice(i, i + 500))}) AS art(id, url)
+        WHERE target.id = art.id AND target.image_url IS DISTINCT FROM art.url
+      `;
+      count += updated.count;
+    }
+  }
+  console.log(`✓ Updated ${count} differing Hall of Heroes image URL(s)`);
+}
+
 function computeHash(obj: unknown): string {
   return crypto.createHash('md5').update(JSON.stringify(obj)).digest('hex');
+}
+
+function deckHeroSet(card: MarvelCDBCard) {
+  // Spider-Woman's signature events have aspect factions but still belong to her kit.
+  return card.faction_code === 'hero' || HERO_SET_TYPES.has(card.card_set_type_name_code)
+    ? (card.card_set_parent_code ?? card.card_set_code)
+    : null;
+}
+
+function imageUrl(source: string | null) {
+  if (!source) return null;
+  return source.startsWith('/') ? MARVELCDB_BASE + source : source;
+}
+
+async function loadHashes(table: ArtworkTable, ids: string[]) {
+  if (!ids.length) return new Map<string, string | null>();
+  const rows = await sql<HashRow[]>`
+    SELECT id, data_hash FROM ${sql(table)} WHERE id = ANY(${ids}::text[])
+  `;
+  return new Map(rows.map((row) => [row.id, row.data_hash]));
+}
+
+function loadImageOverrides() {
+  const overrides: Record<ArtworkTable, Map<string, string>> = {
+    deck_cards: new Map(),
+    encounter_cards: new Map(),
+    hero_identities: new Map(),
+  };
+  const path = join(__dirname, 'hallofheroes-image-urls.txt');
+  if (!existsSync(path)) return overrides;
+  for (const line of readFileSync(path, 'utf-8').split('\n')) {
+    const [table, id, , , , image] = line.split(' | ');
+    const url = image?.trim();
+    if (!id || !url) continue;
+    // As with sequential updates, the last override for a printing wins.
+    if (table === 'hero_identity') overrides.hero_identities.set(id, url);
+    if (table === 'deck_card') overrides.deck_cards.set(id, url);
+    if (table === 'encounter_card') overrides.encounter_cards.set(id, url);
+  }
+  return overrides;
 }
 
 async function syncCards(): Promise<void> {
   console.log('🚀 Starting MarvelCDB sync...\n');
   if (forceSync) console.log('⚠️  Force sync enabled — all cards will be updated\n');
   if (dryRun) console.log('🔍 Dry-run mode — no database writes will occur\n');
-  if (packFilter.size) console.log(`📌 Pack filter: ${[...packFilter].join(', ')}\n`);
-  if (onlyPhases.size) console.log(`🔎 Phase filter: ${[...onlyPhases].join(', ')}\n`);
+  if (packFilter.size) console.log(`📌 Additional packs to revisit: ${[...packFilter].join(', ')}`);
+  const fullSync = runHeroes && runDeck && runEncounter;
+  console.log(`🔎 Phases: ${[...(onlyPhases.size ? onlyPhases : VALID_PHASES)].join(', ')}`);
+  if (!fullSync) console.log('Partial sync — whole-pack hashes will not be updated.');
 
   const [apiPacks, existingSyncedPacks] = await Promise.all([
     fetchJson<MarvelCDBPack[]>(`${MARVELCDB_BASE}/api/public/packs/`),
@@ -184,10 +246,7 @@ async function syncCards(): Promise<void> {
     const apiPackCodes = new Set(apiPacks.map((p) => p.code));
     for (const code of packFilter) {
       if (!apiPackCodes.has(code)) {
-        console.error(
-          `❌ Unknown pack code: "${code}". Run without --pack to see available packs.`
-        );
-        process.exit(1);
+        throw new Error(`Unknown pack code: "${code}". Run without --pack to see available packs.`);
       }
     }
   }
@@ -195,6 +254,7 @@ async function syncCards(): Promise<void> {
   // Determine which packs need syncing; cache hash for reuse when writing synced_packs
   const packHashMap = new Map<string, string>();
   const packsToSync: MarvelCDBPack[] = [];
+  const changes: string[] = [];
   for (const pack of apiPacks) {
     const packHash = computeHash({
       name: pack.name,
@@ -205,17 +265,18 @@ async function syncCards(): Promise<void> {
     });
     packHashMap.set(pack.code, packHash);
     const existingHash = syncedPackMap.get(pack.code);
-    if (forceSync || packFilter.has(pack.code) || !existingHash || existingHash !== packHash) {
+    if (existingHash !== packHash) changes.push(pack.code);
+    if (forceSync || packFilter.has(pack.code) || existingHash !== packHash) {
       packsToSync.push(pack);
     }
   }
 
   if (packsToSync.length === 0) {
     console.log('✅ All packs up to date, nothing to sync!');
-    await sql.end();
     return;
   }
 
+  console.log(`New or changed packs: ${changes.join(', ') || 'none'}`);
   console.log(
     `📦 ${packsToSync.length} pack(s) to sync: ${packsToSync.map((p) => p.code).join(', ')}\n`
   );
@@ -260,31 +321,6 @@ async function syncCards(): Promise<void> {
   }
   console.log(`\n📦 Fetched ${allCards.length} total cards from packs to sync\n`);
 
-  console.log('Loading existing card hashes...');
-  const [existingHeroRows, existingIdentities, existingDeckCards, existingEncounterCards] =
-    await Promise.all([
-      sql<HeroRow[]>`SELECT id, data_hash, card_set_code FROM hero_cards`,
-      runHeroes ? sql<HashRow[]>`SELECT id, data_hash FROM hero_identities` : Promise.resolve([]),
-      runDeck ? sql<HashRow[]>`SELECT id, data_hash FROM deck_cards` : Promise.resolve([]),
-      runEncounter
-        ? sql<HashRow[]>`SELECT id, data_hash FROM encounter_cards`
-        : Promise.resolve([]),
-    ]);
-
-  const heroHashMap = new Map(existingHeroRows.map((c) => [c.id, c.data_hash]));
-  const identityHashMap = new Map(existingIdentities.map((c) => [c.id, c.data_hash]));
-  const deckHashMap = new Map(existingDeckCards.map((c) => [c.id, c.data_hash]));
-  const encounterHashMap = new Map(existingEncounterCards.map((c) => [c.id, c.data_hash]));
-
-  const dbHeroSetCodeMap = new Map<string, string>(); // setCode -> heroId
-  for (const row of existingHeroRows) {
-    if (row.card_set_code) dbHeroSetCodeMap.set(row.card_set_code, row.id);
-  }
-
-  console.log(
-    `  Found ${heroHashMap.size} heroes, ${identityHashMap.size} identities, ${deckHashMap.size} deck cards, ${encounterHashMap.size} encounter cards\n`
-  );
-
   const heroCards = allCards.filter((c) => c.type_code === HERO_TYPE);
   const alterEgoCards = allCards.filter((c) => c.type_code === ALTER_EGO_TYPE);
 
@@ -312,6 +348,55 @@ async function syncCards(): Promise<void> {
   console.log(`🎭 Found ${alterEgoCards.length} alter ego cards`);
   console.log(`🃏 Found ${deckCards.length} deck-building cards`);
   console.log(`⚔️  Found ${allEncounterCards.length} encounter cards\n`);
+
+  const modularIds = runDeck
+    ? allCards
+        .filter(
+          (c) =>
+            DECK_CARD_TYPES.includes(c.type_code) &&
+            EXCLUDED_SET_TYPES.includes(c.card_set_type_name_code)
+        )
+        .map((c) => c.code)
+    : [];
+  const overrides = loadImageOverrides();
+  const heroIds = runHeroes ? heroCards.map((c) => c.code) : [];
+  // Partial runs still need existing parents, including hero_special sets in other packs.
+  const heroSets = new Set<string>();
+  if (runDeck) {
+    for (const card of deckCards) {
+      const setCode = deckHeroSet(card);
+      if (setCode) heroSets.add(setCode);
+    }
+  }
+  if (runEncounter) {
+    for (const card of allEncounterCards) {
+      if (HERO_SET_TYPES.has(card.card_set_type_name_code)) heroSets.add(card.card_set_code);
+    }
+  }
+  const existingHeroRows =
+    heroIds.length || heroSets.size
+      ? await sql<HeroRow[]>`
+          SELECT id, data_hash, card_set_code FROM hero_cards
+          WHERE id = ANY(${heroIds}::text[]) OR card_set_code = ANY(${[...heroSets]}::text[])
+        `
+      : [];
+  const heroHashMap = new Map(existingHeroRows.map((c) => [c.id, c.data_hash]));
+  const dbHeroSetCodeMap = new Map<string, string>();
+  for (const row of existingHeroRows) {
+    if (row.card_set_code) dbHeroSetCodeMap.set(row.card_set_code, row.id);
+  }
+  const identityHashMap = await loadHashes(
+    'hero_identities',
+    runHeroes ? [...heroIds, ...alterEgoCards.map((c) => c.code)] : []
+  );
+  const deckHashMap = await loadHashes(
+    'deck_cards',
+    runDeck ? [...deckCards.map((c) => c.code), ...(dryRun ? modularIds : [])] : []
+  );
+  const encounterHashMap = await loadHashes(
+    'encounter_cards',
+    runEncounter ? allEncounterCards.map((c) => c.code) : []
+  );
 
   const heroSetMap = new Map<string, MarvelCDBCard[]>();
   for (const card of heroCards) {
@@ -387,7 +472,7 @@ async function syncCards(): Promise<void> {
         data_hash = EXCLUDED.data_hash,
         synced_at = NOW()
     `;
-      if (existingHash) heroStats.updated++;
+      if (heroHashMap.has(card.code)) heroStats.updated++;
       else heroStats.new++;
     }
     console.log(
@@ -410,7 +495,7 @@ async function syncCards(): Promise<void> {
         attack: card.attack ?? null,
         defense: card.defense ?? null,
         handSize: card.hand_size ?? null,
-        imageUrl: card.imagesrc ?? null,
+        imageUrl: overrides.hero_identities.get(card.code) ?? card.imagesrc ?? null,
         recover: card.recover ?? null,
         text: card.text ?? null,
         thwart: card.thwart ?? null,
@@ -437,7 +522,7 @@ async function syncCards(): Promise<void> {
         ${card.attack ?? null},
         ${card.defense ?? null},
         ${card.hand_size ?? null},
-        ${card.imagesrc ? MARVELCDB_BASE + card.imagesrc : null},
+        ${imageUrl(hashData.imageUrl)},
         ${card.recover ?? null},
         ${card.text ?? null},
         ${card.thwart ?? null},
@@ -458,7 +543,7 @@ async function syncCards(): Promise<void> {
         traits = EXCLUDED.traits,
         data_hash = EXCLUDED.data_hash
     `;
-      if (existingHash) identityStats.updated++;
+      if (identityHashMap.has(card.code)) identityStats.updated++;
       else identityStats.new++;
     }
 
@@ -503,23 +588,18 @@ async function syncCards(): Promise<void> {
     for (const card of deckCards) {
       const aspect = FACTION_TO_ASPECT[card.faction_code] ?? null;
 
-      let heroId: string | null = null;
-      // Spider-Woman's signature events have aspect factions but still belong to her kit.
-      const inHeroSet =
-        card.faction_code === 'hero' || HERO_SET_TYPES.has(card.card_set_type_name_code);
-      if (inHeroSet) {
-        const setCode = card.card_set_parent_code ?? card.card_set_code;
-        heroId = dbHeroSetCodeMap.get(setCode) ?? null;
-      }
+      const setCode = deckHeroSet(card);
+      const heroId = setCode ? (dbHeroSetCodeMap.get(setCode) ?? null) : null;
 
       // Resources have no cost concept (null); all other playable types default to 0 when the API omits the field
       const cost = card.type_code === 'resource' ? (card.cost ?? null) : (card.cost ?? 0);
 
-      const setType = !inHeroSet
-        ? null
-        : card.card_set_type_name_code === 'hero_special'
-          ? (card.card_set_name ?? 'hero_special')
-          : card.card_set_type_name_code;
+      const setType =
+        setCode === null
+          ? null
+          : card.card_set_type_name_code === 'hero_special'
+            ? (card.card_set_name ?? 'hero_special')
+            : card.card_set_type_name_code;
 
       const threat =
         card.type_code === 'player_side_scheme'
@@ -539,7 +619,7 @@ async function syncCards(): Promise<void> {
         deckLimit: card.deck_limit ?? 3,
         health: card.health ?? null,
         heroId,
-        imageUrl: card.imagesrc ?? null,
+        imageUrl: overrides.deck_cards.get(card.code) ?? card.imagesrc ?? null,
         isPermanent: card.permanent ?? false,
         isUnique: card.is_unique ?? false,
         packCode: card.pack_code,
@@ -585,7 +665,7 @@ async function syncCards(): Promise<void> {
         ${card.deck_limit ?? 3},
         ${card.health ?? null},
         ${heroId},
-        ${card.imagesrc ? MARVELCDB_BASE + card.imagesrc : null},
+        ${imageUrl(hashData.imageUrl)},
         ${card.permanent ?? false},
         ${card.is_unique ?? false},
         ${card.pack_code},
@@ -637,7 +717,7 @@ async function syncCards(): Promise<void> {
         traits = EXCLUDED.traits,
         type = EXCLUDED.type
     `;
-      if (existingHash) deckStats.updated++;
+      if (deckHashMap.has(card.code)) deckStats.updated++;
       else deckStats.new++;
 
       const processed = deckStats.new + deckStats.updated + deckStats.skipped;
@@ -649,12 +729,6 @@ async function syncCards(): Promise<void> {
 
     // Remove modular/scenario cards that may have been previously synced
     console.log('Cleaning up non-deckbuilding cards...');
-    const modularCards = allCards.filter(
-      (c) =>
-        DECK_CARD_TYPES.includes(c.type_code) &&
-        EXCLUDED_SET_TYPES.includes(c.card_set_type_name_code)
-    );
-    const modularIds = modularCards.map((c) => c.code);
     if (modularIds.length > 0) {
       if (dryRun) {
         const existingIds = new Set(modularIds.filter((id) => deckHashMap.has(id)));
@@ -684,23 +758,26 @@ async function syncCards(): Promise<void> {
       const hashData = {
         name: card.name,
         type: card.type_code,
-        setCode: card.card_set_code,
-        setType: card.card_set_type_name_code,
+        set_code: card.card_set_code,
+        set_name: card.card_set_name ?? null,
+        set_type: card.card_set_type_name_code,
         text: card.text ?? null,
         traits: card.traits ?? null,
-        heroId,
+        hero_id: heroId,
         attack: card.attack ?? null,
         health: card.health ?? null,
         scheme: card.scheme ?? null,
-        baseThreat: card.base_threat ?? null,
-        baseThreatFixed: card.base_threat_fixed ?? false,
-        baseThreatPerGroup: card.base_threat_per_group ?? false,
-        isHealthPerHero: card.health_per_hero ?? false,
-        schemeAcceleration: card.scheme_acceleration ?? null,
+        base_threat: card.base_threat ?? null,
+        base_threat_fixed: card.base_threat_fixed ?? false,
+        base_threat_per_group: card.base_threat_per_group ?? false,
+        is_health_per_hero: card.health_per_hero ?? false,
+        scheme_acceleration: card.scheme_acceleration ?? null,
         boost: card.boost ?? null,
-        packCode: card.pack_code,
+        image_url: overrides.encounter_cards.get(card.code) ?? imageUrl(card.imagesrc ?? null),
+        pack_code: card.pack_code,
+        pack_name: card.pack_name,
         quantity: card.quantity ?? 1,
-        setPosition: card.set_position ?? null,
+        set_position: card.set_position ?? null,
       };
       const dataHash = computeHash(hashData);
 
@@ -712,38 +789,7 @@ async function syncCards(): Promise<void> {
 
       if (!dryRun)
         await sql`
-      INSERT INTO encounter_cards (
-        id, hero_id, set_code, set_name, set_type, name, type, text, traits,
-        attack, health, scheme, base_threat, base_threat_fixed, base_threat_per_group,
-        is_health_per_hero, scheme_acceleration, boost,
-        image_url, pack_code, pack_name, quantity, set_position, data_hash, synced_at
-      ) VALUES (
-        ${card.code},
-        ${heroId},
-        ${card.card_set_code},
-        ${card.card_set_name ?? null},
-        ${card.card_set_type_name_code},
-        ${card.name},
-        ${card.type_code},
-        ${card.text ?? null},
-        ${card.traits ?? null},
-        ${card.attack ?? null},
-        ${card.health ?? null},
-        ${card.scheme ?? null},
-        ${card.base_threat ?? null},
-        ${card.base_threat_fixed ?? false},
-        ${card.base_threat_per_group ?? false},
-        ${card.health_per_hero ?? false},
-        ${card.scheme_acceleration ?? null},
-        ${card.boost ?? null},
-        ${card.imagesrc ? MARVELCDB_BASE + card.imagesrc : null},
-        ${card.pack_code},
-        ${card.pack_name},
-        ${card.quantity ?? 1},
-        ${card.set_position ?? null},
-        ${dataHash},
-        NOW()
-      )
+      INSERT INTO encounter_cards ${sql({ id: card.code, ...hashData, data_hash: dataHash })}
       ON CONFLICT (id) DO UPDATE SET
         hero_id = EXCLUDED.hero_id,
         set_code = EXCLUDED.set_code,
@@ -770,7 +816,7 @@ async function syncCards(): Promise<void> {
         data_hash = EXCLUDED.data_hash,
         synced_at = NOW()
     `;
-      if (existingHash) encounterStats.updated++;
+      if (encounterHashMap.has(card.code)) encounterStats.updated++;
       else encounterStats.new++;
 
       const processed = encounterStats.new + encounterStats.updated + encounterStats.skipped;
@@ -783,6 +829,9 @@ async function syncCards(): Promise<void> {
   } else {
     console.log('⏭  Skipping encounter cards (--only filter)\n');
   }
+
+  await applyImageOverrides(overrides);
+  if (!fullSync) return;
 
   console.log('Updating synced packs table...');
   for (const pack of packsToSync) {
@@ -804,50 +853,18 @@ async function syncCards(): Promise<void> {
   if (dryRun)
     console.log(`[dry-run] Would update ${packsToSync.length} pack(s) in synced_packs table\n`);
   else console.log(`✓ Updated ${packsToSync.length} pack(s) in synced_packs table\n`);
+}
 
-  await sql.end();
-  await applyImageOverrides();
+try {
+  if (imagesOnly) await applyImageOverrides(loadImageOverrides());
+  else await syncCards();
   console.log('\n✅ Sync complete!');
-}
-
-async function applyImageOverrides() {
-  if (dryRun) {
-    console.log('[dry-run] Skipping image overrides');
-    return;
-  }
-  const overridesPath = join(__dirname, 'hallofheroes-image-urls.txt');
-  if (!existsSync(overridesPath)) return;
-  const overrideSql = postgres(databaseUrl!, { prepare: false, max: 1 });
-  const lines = readFileSync(overridesPath, 'utf-8').split('\n');
-  let overrideCount = 0;
-  for (const line of lines) {
-    if (!line || line.startsWith('#')) continue;
-    const parts = line.split(' | ');
-    if (parts.length < 6) continue;
-    const [table, id, , , , imageUrl] = parts;
-    const url = imageUrl?.trim();
-    if (!url) continue;
-    if (table === 'hero_identity') {
-      await overrideSql`UPDATE hero_identities SET image_url = ${url} WHERE id = ${id}`;
-    } else if (table === 'deck_card') {
-      await overrideSql`UPDATE deck_cards SET image_url = ${url} WHERE id = ${id}`;
-    } else if (table === 'encounter_card') {
-      await overrideSql`UPDATE encounter_cards SET image_url = ${url} WHERE id = ${id}`;
-    }
-    overrideCount++;
-  }
-  await overrideSql.end();
-  console.log(`✓ Applied ${overrideCount} Hall of Heroes image URL override(s)`);
-}
-
-if (imagesOnly) {
-  applyImageOverrides().catch((err: Error) => {
-    console.error('❌ Failed to apply image overrides:', err.message);
-    process.exit(1);
-  });
-} else {
-  syncCards().catch((err: Error) => {
-    console.error('❌ Sync failed:', err.message);
-    process.exit(1);
-  });
+} catch (error) {
+  console.error(
+    imagesOnly ? '❌ Failed to apply image overrides:' : '❌ Sync failed:',
+    error instanceof Error ? error.message : error
+  );
+  process.exitCode = 1;
+} finally {
+  await sql.end();
 }

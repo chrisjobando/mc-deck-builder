@@ -85,36 +85,70 @@ function CardChoices({
   );
 }
 
-function Editor({ deck, guide, onChange }: EditorProps) {
+function Editor({ deck: input, guide, onChange }: EditorProps) {
   const [preview, setPreview] = useState(false);
   const [combo, setCombo] = useState<string[]>([]);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [search, setSearch] = useState('');
+  const {
+    aspects,
+    cardLookup,
+    deck: entries,
+    handSize,
+    hero,
+    heroCardCount,
+    ownedPacks,
+    pile,
+    sideboard,
+  } = input;
+  const deck = useMemo(
+    () => ({
+      aspects,
+      cardLookup,
+      deck: entries,
+      handSize,
+      hero,
+      heroCardCount,
+      ownedPacks,
+      pile,
+      sideboard,
+    }),
+    [aspects, cardLookup, entries, handSize, hero, heroCardCount, ownedPacks, pile, sideboard]
+  );
   const { description, strategy } = guide;
   const { archetypes, combos, priorities, substitutions } = strategy;
   const change = (patch: Partial<Strategy>) =>
     onChange({ description, strategy: { ...strategy, ...patch } });
-  const byName = (a: BuilderCard, b: BuilderCard) => compareCardNames(a.name, b.name);
-  const main = strategyCards(deck).sort(byName);
-  const titles = [...new Map(main.map((card) => [card.name, card])).values()];
-  const chosen = main.filter((card) => !card.heroId);
   const players = useMemo(
     () =>
-      [...new Set(deck.cardLookup.values())]
+      [...new Set(cardLookup.values())]
         .filter((card) => !card.heroId && !card.setType)
         .sort(byName),
-    [deck.cardLookup]
+    [cardLookup]
   );
-  const cards = [...new Set([...main, ...players])];
+  const { cards, chosen, main, titles } = useMemo(() => {
+    const main = strategyCards(deck).sort(byName);
+    return {
+      cards: [...new Set([...main, ...players])],
+      chosen: main.filter((card) => !card.heroId),
+      main,
+      titles: [...new Map(main.map((card) => [card.name, card])).values()],
+    };
+  }, [deck, players]);
   const removed = strategyIds(description, strategy).filter((id) => {
     const card = deck.cardLookup.get(id);
     return !card || (!main.includes(card) && !substitutions.some((swap) => swap.to === id));
   });
-  const swap = from && to ? substitutionStatus(deck, from, to) : null;
-  const matches = search.trim()
-    ? players.filter((card) => card.name.toLowerCase().includes(search.trim().toLowerCase()))
-    : [];
+  const swap = useMemo(
+    () => (from && to ? substitutionStatus(deck, from, to) : null),
+    [deck, from, to]
+  );
+  const query = search.trim().toLowerCase();
+  const matches = useMemo(
+    () => (!to && query ? players.filter((card) => card.name.toLowerCase().includes(query)) : []),
+    [players, query, to]
+  );
 
   return (
     <>
@@ -354,7 +388,7 @@ function Editor({ deck, guide, onChange }: EditorProps) {
               {!matches.length && <p className="p-3 text-sm">No matching player cards.</p>}
             </div>
           )}
-          {swap && <SwapStatus deck={deck} from={from} to={to} />}
+          {swap && <SwapStatus deck={deck} from={from} status={swap} to={to} />}
           <Button
             disabled={
               !swap ||
@@ -404,11 +438,14 @@ function Section({
   filled: boolean;
   title: string;
 }) {
+  const [visited, setVisited] = useState(false);
   return (
     <details
       className="mc-disclosure border-t"
       onToggle={({ currentTarget }) => {
-        if (currentTarget.open) currentTarget.scrollIntoView({ block: 'start' });
+        if (!currentTarget.open) return;
+        setVisited(true);
+        currentTarget.scrollIntoView({ block: 'start' });
       }}
     >
       <summary>
@@ -416,7 +453,7 @@ function Section({
         {filled && <span className="text-xs font-normal text-muted-foreground">Included</span>}
         <ChevronDown aria-hidden className="size-4" />
       </summary>
-      <div className="space-y-3 pb-5">{children}</div>
+      {visited && <div className="space-y-3 pb-5">{children}</div>}
     </details>
   );
 }
@@ -456,4 +493,8 @@ export default function StrategyEditor({
       </DialogContent>
     </Dialog>
   );
+}
+
+function byName(a: BuilderCard, b: BuilderCard) {
+  return compareCardNames(a.name, b.name);
 }

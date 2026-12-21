@@ -1,11 +1,15 @@
 import 'dotenv/config';
-import { writeFileSync } from 'fs';
-import postgres from 'postgres';
 
+import { writeFileSync } from 'node:fs';
+
+import postgres from 'postgres';
+import { tsImport } from 'tsx/esm/api';
+
+const { groupPrintings } = await tsImport('../src/lib/cardPool.ts', import.meta.url);
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('DATABASE_URL is not set');
 
-const sql = postgres(databaseUrl, { prepare: false, max: 1 });
+const sql = postgres(databaseUrl, { prepare: false, max: 1, transform: postgres.camel });
 
 try {
   // Fetch all deck cards with fields needed for dedup key
@@ -16,7 +20,8 @@ try {
       dc.text,
       dc.hero_id,
       dc.type,
-      dc.aspect,
+      dc.set_type,
+      dc.quantity,
       dc.pack_name,
       dc.pack_code,
       dc.set_position,
@@ -31,32 +36,10 @@ try {
     ORDER BY hc.name NULLS LAST, dc.set_position NULLS LAST, dc.name
   `;
 
-  // Group by same dedup key as browse.astro / builder-data.ts
-  const groups = new Map();
-  for (const card of deckCards) {
-    const key = [
-      card.name,
-      card.text ?? '',
-      card.hero_id ?? '',
-      card.resource_energy ?? 0,
-      card.resource_mental ?? 0,
-      card.resource_physical ?? 0,
-      card.resource_wild ?? 0,
-    ].join('|||');
-    const group = groups.get(key) ?? [];
-    group.push(card);
-    groups.set(key, group);
-  }
-
-  // Keep groups where NO card in the group has an image
-  const missing = [];
-  for (const group of groups.values()) {
-    const hasImage = group.some((c) => c.image_url);
-    if (!hasImage) {
-      // Emit all rows in the group so every DB record is visible
-      missing.push(...group);
-    }
-  }
+  const byId = new Map(deckCards.map((card) => [card.id, card]));
+  const missing = groupPrintings(deckCards).flatMap((card) =>
+    card.imageUrl ? [] : card.allIds.map((id) => byId.get(id))
+  );
 
   // Hero identities missing images (no dedup — each identity is unique)
   const identities = await sql`
@@ -73,14 +56,14 @@ try {
     '',
     ...missing.map(
       (c) =>
-        `deck_card | ${c.id} | ${c.hero_name ?? 'Basic'} | ${c.type} | ${c.name} | ${c.pack_name ?? ''} | ${c.set_position ?? ''}`
+        `deck_card | ${c.id} | ${c.heroName ?? 'Basic'} | ${c.type} | ${c.name} | ${c.packName ?? ''} | ${c.setPosition ?? ''}`
     ),
     '',
     `# Hero identities missing images (${identities.length})`,
     '# Format: table | id | hero | subtype | name',
     '',
     ...identities.map(
-      (i) => `hero_identity | ${i.id} | ${i.hero_name} | ${i.identity_type} | ${i.name}`
+      (i) => `hero_identity | ${i.id} | ${i.heroName} | ${i.identityType} | ${i.name}`
     ),
   ];
 

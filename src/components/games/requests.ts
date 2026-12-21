@@ -1,9 +1,9 @@
-import { ApiError } from '@/lib/clientFetch';
+import { ApiError, needsSignIn } from '@/lib/clientFetch';
 import { isRecord } from '@/lib/deckInput';
 import { isGameCards } from '@/lib/games';
 
 import type { CampaignDraft } from '@/lib/campaigns';
-import type { GameInput } from '@/lib/games';
+import type { GameFilters, GameHistory, GameInput, GameOptions } from '@/lib/games';
 
 export const gameActions = {
   async cards(id: string, heroId: string) {
@@ -25,6 +25,20 @@ export const gameActions = {
       throw new Error('Campaign not confirmed. Check your campaigns before trying again.');
     return result.id;
   },
+  async history(campaign: string | undefined, filters: GameFilters, cursor?: string) {
+    const params = new URLSearchParams(filters);
+    if (campaign) params.set('campaign', campaign);
+    if (cursor) params.set('cursor', cursor);
+    const data = await request(`/api/games/history?${params}`, { cache: 'no-store' });
+    if (
+      !isRecord(data) ||
+      !Array.isArray(data.items) ||
+      !isRecord(data.totals) ||
+      !isRecord(data.groups)
+    )
+      throw new Error('Could not load your game history. Try again.');
+    return data as GameHistory;
+  },
   async log(input: GameInput) {
     const result = await request('/api/games', {
       method: 'POST',
@@ -34,6 +48,15 @@ export const gameActions = {
     if (!isRecord(result) || typeof result.id !== 'string' || !result.id)
       throw new Error('Game not confirmed. Check your history before trying again.');
   },
+  async options(signal: AbortSignal) {
+    const data = await request('/api/games/options', { cache: 'no-store', signal });
+    if (
+      !isRecord(data) ||
+      !['campaigns', 'decks', 'heroes', 'sessions', 'sets'].every((key) => Array.isArray(data[key]))
+    )
+      throw new Error('Could not load the game options. Try again.');
+    return data as GameOptions;
+  },
   async remove(id: string) {
     const result = await request(`/api/games/${encodeURIComponent(id)}`, { method: 'DELETE' });
     if (result !== null) throw new Error('Removal was not confirmed. Refresh your games.');
@@ -42,8 +65,7 @@ export const gameActions = {
 
 async function request(path: string, init: RequestInit) {
   const response = await fetch(path, { ...init, redirect: 'manual' });
-  if (response.type === 'opaqueredirect' || response.status === 401 || response.status === 302)
-    throw new ApiError(401, 'Your session expired. Sign in again.');
+  if (needsSignIn(response)) throw new ApiError(401, 'Your session expired. Sign in again.');
   if (response.status === 204) return null;
   const data: unknown = response.headers.get('content-type')?.includes('application/json')
     ? await response.json()

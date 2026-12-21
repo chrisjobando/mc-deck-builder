@@ -3,7 +3,7 @@ import { prisma } from '@/lib/db';
 
 import type { Prisma } from '@prisma/client';
 
-import type { Campaign } from '@/lib/campaigns';
+import type { CampaignSummary } from '@/lib/games';
 
 const campaignSelect = {
   id: true,
@@ -13,13 +13,22 @@ const campaignSelect = {
   games: { select: { villainSetCode: true, won: true } },
 } satisfies Prisma.CampaignSelect;
 
-export async function loadCampaigns(ownerId: string): Promise<Campaign[]> {
+export async function loadCampaigns(ownerId: string): Promise<CampaignSummary[]> {
   const rows = await prisma.campaign.findMany({
     where: { ownerId },
     orderBy: { createdAt: 'desc' },
-    select: campaignSelect,
+    select: {
+      ...campaignSelect,
+      games: { ...campaignSelect.games, where: { won: true } },
+      _count: { select: { games: true } },
+    },
   });
-  return rows.map(({ games, ...row }) => ({ ...row, next: nextScenario(row.scenarios, games) }));
+  return rows.map(({ games, _count, ...row }) => ({
+    ...row,
+    next: nextScenario(row.scenarios, games),
+    wins: games.length,
+    losses: _count.games - games.length,
+  }));
 }
 
 // Serialize result changes before reading progress, including submissions from other tabs.

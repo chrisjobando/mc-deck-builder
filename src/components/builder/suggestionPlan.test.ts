@@ -1,5 +1,6 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
+import { readInputs } from '@/components/builder/suggestionInputs';
 import { createSuggestionPlan } from '@/components/builder/suggestionPlan';
 import { EMPTY_RECOMMENDATIONS } from '@/lib/recommendationContext';
 
@@ -59,6 +60,8 @@ it('offers legal additions to a partial Cyclops draft but holds back the last si
   const input = { ...solo, seats: [me], pool };
   const plan = createSuggestionPlan({ ...input, products: { core: 1 } });
   expect(plan.options('', {}, [])).toMatchObject([{ next: [{ cardId: 'ally', quantity: 1 }] }]);
+  expect(plan.compare('other')).toMatchObject({ supply: 1, used: 1 });
+  expect(createSuggestionPlan(input).compare('held')?.supply).toBeNull();
   expect(createSuggestionPlan(input).options('', {}, [])).toHaveLength(2);
   expect(me.cards).toEqual([]);
 });
@@ -139,6 +142,7 @@ it('plans only my share, excludes a teammate’s unique signature, and separates
   ];
   const input = { ...solo, pool, seats, team: true, products: { core: 1 } };
   const plan = createSuggestionPlan(input);
+  expect(plan.compare('ally')).toMatchObject({ uniqueInUse: true, used: 0 });
   expect(plan.swaps).toHaveLength(2);
   expect(plan.proposed).toEqual([{ cardId: plan.own[0].to, quantity: 1 }]);
   expect(plan.options('mine', { one: -2, two: 2 }, []).map(({ card }) => card.id)).toEqual([
@@ -149,4 +153,66 @@ it('plans only my share, excludes a teammate’s unique signature, and separates
     createSuggestionPlan({ ...input, data: { ...solo.data, preferences: { two: 1 } } }).swaps
   ).toEqual(plan.swaps);
   expect(createSuggestionPlan({ ...input, products: {} }).options('mine', {}, [])).toEqual([]);
+});
+
+it('separates unresolved conflicts from my swaps and compares shared supply across printings', () => {
+  const pool = [
+    card('shared', { allIds: ['shared', 'old'], text: 'Deal 3 damage.' }),
+    card('protected', { packQuantities: {} }),
+    card('spare', { text: 'Remove 2 threat.' }),
+  ];
+  const mine = seat('me', {
+    cards: [{ cardId: 'old', quantity: 1 }],
+    sideboard: [{ cardId: 'spare', quantity: 1 }],
+  });
+  const other = seat('peer', {
+    cards: [
+      { cardId: 'shared', quantity: 2 },
+      { cardId: 'protected', quantity: 1 },
+    ],
+    reserved: ['shared', 'protected'],
+  });
+  const input = { ...solo, pool, seats: [mine, other], team: true, products: { core: 2 } };
+  const plan = createSuggestionPlan(input);
+  expect(plan.conflicts).toHaveLength(2);
+  expect(plan.discussion).toMatchObject([{ cardId: 'protected' }]);
+  expect(plan.own).toMatchObject([{ from: 'shared', to: 'spare', seatId: 'me' }]);
+  expect(plan.compare('old')).toMatchObject({ roles: ['damage'], used: 3, supply: 2 });
+  expect(plan.compare('spare')).toMatchObject({ roles: ['thwart'], used: 0, supply: 2 });
+  const privateDraft = createSuggestionPlan({
+    ...input,
+    seats: [{ ...mine, sideboard: [{ cardId: 'unknown', quantity: 1 }] }, other],
+  });
+  expect(privateDraft.swaps).toEqual(plan.swaps);
+  expect(privateDraft.proposed).toBeNull();
+  const reserved = createSuggestionPlan({
+    ...input,
+    seats: [{ ...mine, reserved: ['old'] }, other],
+  });
+  expect(reserved.stamp).not.toBe(plan.stamp);
+  expect(reserved.discussion).toHaveLength(2);
+  expect(reserved.proposed).toBeNull();
+});
+
+it('rejects sign-in redirects and malformed inputs but accepts a fresh private retry', async () => {
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 302 }))
+    .mockResolvedValueOnce(Response.json({ ...EMPTY_RECOMMENDATIONS, sets: { a: null } }))
+    .mockResolvedValueOnce(Response.json(EMPTY_RECOMMENDATIONS));
+  vi.stubGlobal('fetch', request);
+  try {
+    const { signal } = new AbortController();
+    await expect(readInputs('viewer', signal, 'team')).rejects.toMatchObject({ status: 302 });
+    await expect(readInputs('viewer', signal, 'team')).rejects.toThrow('Invalid suggestions');
+    await expect(readInputs('viewer', signal, 'team')).resolves.toEqual(EMPTY_RECOMMENDATIONS);
+    expect(request).toHaveBeenLastCalledWith('/api/builder/recommendations?view=team', {
+      cache: 'no-store',
+      headers: { 'X-Builder-Viewer': 'viewer' },
+      redirect: 'manual',
+      signal,
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

@@ -1,11 +1,12 @@
 import { ChevronRight, Plus, UsersRound } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import EmptyState from '@/components/app/EmptyState';
 import LobbyForm, { LobbyError } from '@/components/sessions/LobbyForm';
 import { joinLobby, seatAction } from '@/components/sessions/requests';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogTrigger } from '@/components/ui/dialog';
+import { ApiError } from '@/lib/clientFetch';
 import { inviteCode, MAX_PLAYERS, STATUS_LABEL } from '@/lib/sessionConstants';
 
 import type { FormEvent } from 'react';
@@ -36,11 +37,32 @@ export default function Sessions({
   userId,
 }: Props) {
   const campaign = campaigns.find((c) => c.id === campaignId);
+  const [setupOpened, setSetupOpened] = useState(!!campaign);
   const [code, setCode] = useState(initialCode);
   const [seats, setSeats] = useState<PreparedSeat[]>([]);
   const pending = seats.find((s) => s.pending);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  const [query, setQuery] = useState('');
+  const searchField = useRef<HTMLInputElement>(null);
+  const [stage, setStage] = useState('');
+  const rooms = useMemo(() => {
+    const villains = new Map(sets.map((s) => [s.setCode, s.setName]));
+    return sessions
+      .map((room) => ({
+        ...room,
+        villain: room.villainSetCode
+          ? (villains.get(room.villainSetCode) ?? room.villainSetCode)
+          : 'No villain selected',
+      }))
+      .sort((a, b) => Number(a.status === 'completed') - Number(b.status === 'completed'));
+  }, [sessions, sets]);
+  const search = query.trim().toLowerCase();
+  const matches = rooms.filter(
+    (room) =>
+      (!stage || room.status === stage) &&
+      `${room.name} ${room.inviteCode} ${room.villain}`.toLowerCase().includes(search)
+  );
   async function join(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -77,7 +99,7 @@ export default function Sessions({
     } catch (cause) {
       if (!(cause instanceof Error)) throw cause;
       setBusy(false);
-      setSeats([]);
+      if (!(cause instanceof ApiError && cause.status === 401)) setSeats([]);
       setError(cause);
     }
   }
@@ -87,11 +109,11 @@ export default function Sessions({
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Multiplayer</h1>
         <Dialog defaultOpen={!!campaign}>
           <DialogTrigger asChild>
-            <Button>
+            <Button onClick={() => setSetupOpened(true)}>
               <Plus aria-hidden className="size-4" /> New session
             </Button>
           </DialogTrigger>
-          <DialogContent className="sm:max-w-lg">
+          {setupOpened && (
             <LobbyForm
               campaign={campaign}
               campaigns={campaigns}
@@ -99,7 +121,7 @@ export default function Sessions({
               sets={sets}
               userId={userId}
             />
-          </DialogContent>
+          )}
         </Dialog>
       </header>
       {campaignId && !campaign && (
@@ -164,16 +186,66 @@ export default function Sessions({
         {error && <LobbyError error={error} />}
       </form>
       <section className="space-y-3">
-        <h2 className="text-xl font-semibold">My sessions</h2>
+        <div className="flex flex-wrap items-center gap-x-3">
+          <h2 className="text-xl font-semibold">My sessions</h2>
+          {!!sessions.length && (
+            <span className="text-sm text-muted-foreground tabular-nums" role="status">
+              {matches.length} of {sessions.length}
+            </span>
+          )}
+          {(query || stage) && (
+            <button
+              className="mc-action ml-auto"
+              onClick={() => {
+                setQuery('');
+                setStage('');
+                searchField.current?.focus();
+              }}
+              type="button"
+            >
+              Reset filters
+            </button>
+          )}
+        </div>
+        {!!sessions.length && (
+          <div className="flex flex-wrap gap-2">
+            <input
+              aria-label="Search sessions by name, code or villain"
+              className="ob-control min-w-0 flex-1 basis-52"
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Name, code or villain"
+              ref={searchField}
+              type="search"
+              value={query}
+            />
+            <select
+              aria-label="Session stage"
+              className="ob-control w-auto grow sm:grow-0"
+              onChange={(event) => setStage(event.target.value)}
+              value={stage}
+            >
+              <option value="">All stages</option>
+              {Object.entries(STATUS_LABEL).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         {!sessions.length ? (
           <EmptyState
             body="Start a game night or join one with an invite code. Your sessions will appear here."
             icon={UsersRound}
             title="No sessions yet"
           />
+        ) : !matches.length ? (
+          <p className="text-sm text-muted-foreground">
+            No matching sessions. Try another name or stage.
+          </p>
         ) : (
           <ul className="divide-y rounded-2xl border bg-card">
-            {sessions.map((room) => (
+            {matches.map((room) => (
               <li key={room.inviteCode}>
                 <a
                   className="group flex items-center gap-3 rounded-lg p-4 hover:bg-muted sm:p-5"
@@ -187,10 +259,7 @@ export default function Sessions({
                       {room.hostId === userId && <span className="mc-badge">Host</span>}
                     </div>
                     <p className="text-sm text-muted-foreground">
-                      {STATUS_LABEL[room.status]} ·{' '}
-                      {sets.find((s) => s.setCode === room.villainSetCode)?.setName ??
-                        room.villainSetCode ??
-                        'No villain selected'}
+                      {STATUS_LABEL[room.status]} · {room.villain}
                     </p>
                   </div>
                   <span className="flex items-center gap-1 text-sm font-semibold tabular-nums">

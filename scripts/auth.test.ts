@@ -4,6 +4,22 @@ import test from 'node:test';
 
 import { dev } from 'astro';
 
+function authForm(html: string, action: string) {
+  const form = [...html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/gi)].find(([tag]) =>
+    tag.includes(`action="${action}"`)
+  );
+  assert.ok(form, `Missing ${action} form`);
+  const fields = new Map<string, string>();
+  for (const [tag] of form[0].matchAll(/<input\b[^>]*>/gi)) {
+    const name = tag.match(/\bname="([^"]+)"/)?.[1];
+    const value = tag.match(/\bvalue="([^"]*)"/)?.[1];
+    if (name && value !== undefined) fields.set(name, value);
+  }
+  const csrfToken = fields.get('csrfToken');
+  assert.ok(csrfToken, `Missing form token for ${action}`);
+  return { callbackUrl: fields.get('callbackUrl'), csrfToken };
+}
+
 test('Astro serves the Auth.js routes without a database connection', async (t) => {
   Object.assign(process.env, {
     AUTH_DISCORD_ID: 'test-discord',
@@ -37,12 +53,15 @@ test('Astro serves the Auth.js routes without a database connection', async (t) 
   const callback = encodeURIComponent(`${origin}/heroes`);
   assert.ok(cookies.some((value) => value.startsWith(`authjs.callback-url=${callback};`)));
   const html = await signIn.text();
-  assert.match(html, /name="callbackUrl"[^>]*value="\/heroes"/);
-  assert.match(html, /name="csrfToken"[^>]*value="[^"]+"/);
   for (const id of ['google', 'discord'])
-    assert.ok(html.includes(`action="/api/auth/signin/${id}"`));
+    assert.equal(authForm(html, `/api/auth/signin/${id}`).callbackUrl, '/heroes');
   const external = await fetch(`${origin}/account/signin?callbackUrl=https://example.org/`);
-  assert.match(await external.text(), /name="callbackUrl"[^>]*value="\/"/);
+  assert.equal(authForm(await external.text(), '/api/auth/signin/google').callbackUrl, '/');
+  const retry = await fetch(`${origin}/account/error?callbackUrl=%2Fbuild%3Fdeck%3Ddemo`);
+  assert.match(
+    await retry.text(),
+    /href="\/api\/auth\/signin\?callbackUrl=%2Fbuild%3Fdeck%3Ddemo"/
+  );
 
   const session = await fetch(`${base}/session`);
   assert.equal(await session.json(), null);
@@ -57,17 +76,21 @@ test('Astro serves the Auth.js routes without a database connection', async (t) 
     ['POST', '/api/sessions/ABC123/seats'],
     ['PATCH', '/api/sessions/ABC123/status'],
     ['POST', '/api/builder/save'],
+    ['GET', '/api/builder/recommendations'],
     ['GET', '/api/builder/import'],
     ['POST', '/api/builder/import'],
     ['POST', '/api/decks/import'],
     ['POST', '/api/campaigns'],
     ['POST', '/api/games'],
+    ['GET', '/api/games/history'],
+    ['GET', '/api/games/options'],
     ['GET', '/api/games/example'],
     ['DELETE', '/api/games/example'],
     ['PUT', '/api/decks/example'],
     ['DELETE', '/api/decks/example'],
     ['PUT', '/api/user/profile'],
     ['PUT', '/api/user/collection'],
+    ['GET', '/api/user/collection-gaps'],
   ]) {
     const response = await fetch(`${origin}${path}`, { method, redirect: 'manual' });
     assert.equal(response.status, 302, `${method} ${path}`);
@@ -95,8 +118,7 @@ test('Astro serves the Auth.js routes without a database connection', async (t) 
   }
 
   const signOut = await fetch(`${base}/signout`);
-  const csrfToken = (await signOut.text()).match(/name="csrfToken"[^>]*value="([^"]+)"/)?.[1];
-  assert.ok(csrfToken);
+  const { csrfToken } = authForm(await signOut.text(), '/api/auth/signout');
   const cookie = signOut.headers
     .getSetCookie()
     .map((item) => item.split(';')[0])

@@ -1,7 +1,7 @@
 import { createContext } from 'astro/middleware';
 import { beforeEach, expect, it, vi } from 'vitest';
 
-import { joinLobby } from '@/components/sessions/requests';
+import { joinLobby, readLobby } from '@/components/sessions/requests';
 import { campaignPlan, nextScenario } from '@/lib/campaigns';
 import { gameSessionVersion } from '@/lib/gameData';
 import { gameDetails, gameStats } from '@/lib/games';
@@ -14,8 +14,8 @@ import {
   recommendedModules,
   villainBoxes,
 } from '@/lib/scenario';
-import { teamAvailability, teamWarnings } from '@/lib/sessionBuild';
-import { computeSessionCollection, joinSession } from '@/lib/sessions';
+import { sharedCopies, teamAvailability, teamWarnings } from '@/lib/sessionBuild';
+import { computeSessionCollection, joinSession, lobbySnapshot } from '@/lib/sessions';
 import { POST as applyImport } from '@/pages/api/builder/import';
 import { POST as createCampaign } from '@/pages/api/campaigns/index';
 import { PUT as editDeck } from '@/pages/api/decks/[id]';
@@ -67,7 +67,7 @@ vi.mock('@/lib/db', () => ({
       updateManyAndReturn: db.replace,
     },
     heroCard: { findFirst: db.hero },
-    game: { create: db.game, deleteMany: db.removeGame },
+    game: { create: db.game, deleteMany: db.removeGame, findFirst: db.findGame },
     gamePlayer: { findFirst: db.gameCards },
     session: db,
     $transaction: (fn: (client: unknown) => unknown) =>
@@ -210,6 +210,12 @@ function importCatalog() {
       ['host', 'guest', 'other'].map((id) => [id, { id, isMultiAspect: false, name: id }])
     ),
   };
+}
+
+function readRoom(query: string) {
+  const ctx = context('GET');
+  ctx.url.search = query;
+  return GET(ctx);
 }
 
 beforeEach(() => {
@@ -580,6 +586,138 @@ it('restricts reads to members, edits to the host and hides individual collectio
   expect(body.productCounts).toEqual({ core: 1, angel: 1, jj: 1 });
   expect(JSON.stringify(body)).not.toContain('ownedPacks');
   expect(response.headers.get('Cache-Control')).toContain('no-store');
+});
+
+it('keeps four-seat lobby summaries private and reconstructs the same state as SSR', async () => {
+  const managed = {
+    ...build.participants[1],
+    id: 'managed',
+    userId: 'host',
+    managedName: 'Sam',
+    requestedBy: { id: 'friend', name: 'Kim' },
+    deckId: 'prepared',
+    deck: { ...draft, heroCardId: 'guest', userId: 'host', updatedAt: new Date() },
+  };
+  const others = ['third', 'fourth'].map((id) => ({
+    ...build.participants[1],
+    id,
+    userId: id,
+    user: { ...participants[1].user, id, name: id },
+    heroCardId: id,
+    heroCard: { ...build.participants[1].heroCard, id, name: id },
+    deckId: id,
+    deck: { ...draft, heroCardId: id, userId: id, updatedAt: new Date() },
+  }));
+  const table = {
+    ...build,
+    collectionMode: 'duplicates',
+    participants: [build.participants[0], { ...managed, user: participants[0].user }, ...others],
+  };
+  db.findUnique.mockResolvedValue(table);
+  db.cards.mockResolvedValue([
+    ...buildCards,
+    ...others.map(({ id }) => ({ ...buildCards[0], allIds: [id], id, heroId: id })),
+  ]);
+  db.user.mockResolvedValue({ id: 'friend' });
+  for (const view of ['lobby', 'builder'])
+    expect((await readRoom(`view=${view}`)).status).toBe(403);
+  expect(db.cards).not.toHaveBeenCalled();
+  db.user.mockResolvedValue({ id: 'third' });
+  for (const view of ['lobby', 'builder']) {
+    const res = await readRoom(`view=${view}`);
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(JSON.stringify(await res.json())).not.toMatch(/Kim|ownedPacks|sideboard/);
+  }
+  db.user.mockResolvedValue({ id: 'host' });
+  const full = await (await readRoom('')).json();
+  expect(full.signatures).toHaveLength(4);
+  expect(full.progress[0].cards).toHaveLength(9);
+  expect(full).not.toHaveProperty('kitVersion');
+  const summary = await (await readRoom('view=lobby')).json();
+  expect(summary.participants[1].request.name).toBe('Kim');
+  expect(summary.productCounts).toEqual({ core: 3, angel: 3, jj: 2 });
+  expect(summary.conflicts).toEqual(full.conflicts);
+  expect(summary.conflicts).toContainEqual(expect.stringContaining('Card 0: unique title'));
+  expect(summary.progress).toEqual(
+    ['seat:managed', 'third', 'fourth'].map((userId) => ({ userId, totalCards: 40, legal: true }))
+  );
+  expect(summary).not.toHaveProperty('signatures');
+  const initial = await lobbySnapshot(await db.findUnique(), 'host', 'lobby');
+  expect(initial.signatures).toEqual([]);
+  expect(initial.progress[0].cards).toEqual([]);
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(summary)));
+  try {
+    const next = await readLobby(room.inviteCode, new AbortController().signal, 'lobby', initial);
+    expect(next).toEqual(initial);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('reuses only matching builder kits, refreshing independent deck edits and catalog corrections', async () => {
+  db.cards.mockResolvedValue(buildCards);
+  db.findUnique.mockResolvedValue(build);
+  const initial = await lobbySnapshot(await db.findUnique(), 'host');
+  const params = new URLSearchParams({ view: 'builder', kitVersion: initial.kitVersion! });
+  for (const heroes of [null, '["guest"]', '["host","guest"]']) {
+    if (heroes) params.set('heroes', heroes);
+    expect((await (await readRoom(params.toString())).json()).signatures).toEqual(
+      initial.signatures
+    );
+  }
+  params.set('heroes', '["guest","host"]');
+  const repeat = await (await readRoom(params.toString())).json();
+  expect(repeat).not.toHaveProperty('signatures');
+  db.findUnique.mockResolvedValue({
+    ...build,
+    participants: [
+      {
+        ...build.participants[0],
+        reserved: ['reprint0'],
+        deckId: 'saved',
+        deck: { ...draft, userId: 'host', updatedAt: new Date() },
+      },
+      build.participants[1],
+    ],
+  });
+  const signal = new AbortController().signal;
+  const fetchRoom = vi.fn((path: string) => readRoom(new URL(path, 'http://localhost').search));
+  vi.stubGlobal('fetch', fetchRoom);
+  try {
+    const refresh = () => readLobby(room.inviteCode, signal, 'builder', initial);
+    const next = await refresh();
+    expect(next.signatures).toBe(initial.signatures);
+    expect(next.participants[0].reserved).toEqual(['reprint0']);
+    expect(next.progress[0].cards).toHaveLength(9);
+    db.cards.mockResolvedValue([{ ...buildCards[0], text: 'Corrected' }, ...buildCards.slice(1)]);
+    const changed = await refresh();
+    expect(changed.kitVersion).not.toBe(initial.kitVersion);
+    expect(changed.signatures[0].text).toBe('Corrected');
+    fetchRoom.mockResolvedValueOnce(Response.json({ ...repeat, kitVersion: changed.kitVersion }));
+    await expect(refresh()).rejects.toThrow(/refresh/);
+    fetchRoom.mockResolvedValueOnce(
+      Response.json({ ...repeat, participants: [repeat.participants[0]] })
+    );
+    await expect(refresh()).rejects.toThrow(/refresh/);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('reveals only whether a completed result belongs to the current viewer', async () => {
+  db.user.mockResolvedValue({ id: 'guest' });
+  db.findUnique.mockResolvedValue({ ...build, status: 'completed' });
+  db.cards.mockResolvedValue(buildCards);
+  db.findGame.mockResolvedValueOnce({ id: 'private-game' }).mockResolvedValue(null);
+  const summary = await (await readRoom('view=lobby')).json();
+  expect(summary.hasResult).toBe(true);
+  expect(JSON.stringify(summary)).not.toContain('private-game');
+  expect(db.findGame).toHaveBeenCalledWith({
+    where: { sessionId: room.id, players: { some: { userId: 'guest' } } },
+    select: { id: true },
+  });
+  const builder = await (await readRoom('view=builder')).json();
+  expect(builder).toMatchObject({ hasResult: false, signatures: [], kitVersion: null });
 });
 
 it('updates only the draft setup, not a competing change of phase', async () => {
@@ -1166,33 +1304,25 @@ it('warns the owner of a unique signature card without counting it against share
   );
 });
 
-it('sums reprints per pack and per owner, excluding paused collections', async () => {
-  const card = {
-    id: 'card',
-    isUnique: false,
-    packCodes: ['core', 'angel', 'jj'],
-    packQuantities: { core: 1, angel: 2, jj: 3 },
-    quantity: 1,
-  };
-  const shared = await computeSessionCollection({ ...room, collectionMode: 'duplicates' }, [card]);
+it('sums reprints per pack and per owner, excluding paused collections', () => {
+  const card = { packQuantities: { core: 1, angel: 2, jj: 3 } };
+  const shared = computeSessionCollection({ ...room, collectionMode: 'duplicates' });
   expect(shared.productCounts).toEqual({ core: 2, angel: 2, jj: 1 });
-  expect(shared.cardQuantities).toEqual({ card: 9 });
-  const single = await computeSessionCollection(
-    { ...room, collectionMode: 'single', collectionOwnerId: 'host' },
-    []
-  );
+  expect(sharedCopies(card, shared.productCounts)).toBe(9);
+  const single = computeSessionCollection({
+    ...room,
+    collectionMode: 'single',
+    collectionOwnerId: 'host',
+  });
   expect(single.productCounts).toEqual({ core: 1, angel: 1 });
-  const paused = await computeSessionCollection(
-    {
-      ...room,
-      collectionMode: 'combined',
-      participants: participants.map((p) => ({
-        ...p,
-        user: { ...p.user, collectionTracking: false },
-      })),
-    },
-    []
-  );
+  const paused = computeSessionCollection({
+    ...room,
+    collectionMode: 'combined',
+    participants: participants.map((p) => ({
+      ...p,
+      user: { ...p.user, collectionTracking: false },
+    })),
+  });
   expect(paused.productCounts).toEqual({ core: 1 });
 });
 

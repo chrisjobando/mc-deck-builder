@@ -71,6 +71,12 @@ export function buildProgress(
   });
 }
 
+export function kitHeroes(
+  participants: Pick<LobbySession['participants'][number], 'heroCardId'>[]
+) {
+  return JSON.stringify(participants.flatMap((p) => (p.heroCardId ? [p.heroCardId] : [])).sort());
+}
+
 export function planningSeats(
   participants: LobbySession['participants'],
   progress: BuildProgress[],

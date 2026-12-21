@@ -10,6 +10,7 @@ import { useCardTransfer } from '@/components/builder/useCardTransfer';
 import { canMoveCopy, saveDeck, useDeckBuilder } from '@/components/builder/useDeckBuilder';
 import HeroHeaderStrip, { AlterEgoPreload } from '@/components/cards/HeroHeaderStrip';
 import { useCardPickup } from '@/components/cards/useCardPickup';
+import { useChangedSeat } from '@/components/sessions/useChangedSeat';
 import {
   Dialog,
   DialogContent,
@@ -25,6 +26,7 @@ import {
   DrawerTitle,
   DrawerTrigger,
 } from '@/components/ui/drawer';
+import { unpackPool } from '@/lib/builderPool';
 import { ApiError, signInWithReturn } from '@/lib/clientFetch';
 import { createDeckCatalog } from '@/lib/deckInput';
 import { consolidateCards, getMaxCopies, validateDeck } from '@/lib/deckRules';
@@ -38,6 +40,7 @@ import type { ComponentProps } from 'react';
 
 import type { Draft, SaveDeck, Target } from '@/components/builder/useDeckBuilder';
 import type { BuilderCard } from '@/lib/builder-data';
+import type { BuilderPool } from '@/lib/builderPool';
 import type { PickSetup } from '@/lib/changePick';
 import type { HeroCard } from '@/lib/db';
 import type { CollectionSettings } from '@/lib/packs';
@@ -54,7 +57,7 @@ export default function DeckBuilder({
   initial,
   onSave = saveDeck,
   openStrategy,
-  pool: originalPool,
+  pool: inputPool,
   precon: originalPrecon,
   recommendations,
   team,
@@ -62,6 +65,7 @@ export default function DeckBuilder({
   viewerId,
 }: Props) {
   const [setup, setSetup] = useState<PickSetup>();
+  const originalPool = useMemo(() => unpackPool(inputPool), [inputPool]);
   const hero = setup?.hero ?? originalHero;
   const precon = setup ? setup.precon : originalPrecon;
   const pool = useMemo(
@@ -93,45 +97,79 @@ export default function DeckBuilder({
   const tracking = !!collection?.collectionTracking && ownedPacks.size > 0;
   const image = primaryHeroImage(hero.identities);
   const sets = useMemo(() => groupHeroSets(pool, hero.id), [hero.id, pool]);
-  const deck = {
-    hero,
-    aspects: draft.aspects,
-    deck: draft.cards,
-    sideboard: draft.sideboard,
-    cardLookup,
-    heroCardCount: sets.signature.count,
-    ownedPacks: tracking && !team ? ownedPacks : undefined,
-  };
-  const validation = validateDeck(deck);
-  if (team)
-    validation.warnings = teamWarnings(
-      draft.cards,
+  const personalPacks = tracking && !team ? ownedPacks : undefined;
+  const availability = team?.availability;
+  const deck = useMemo(
+    () => ({
+      hero,
+      aspects: draft.aspects,
+      deck: draft.cards,
+      sideboard: draft.sideboard,
       cardLookup,
-      team.availability,
-      sets.signature.cards
-    );
-  const canSave = !!draft.name.trim() && validation.canSave && !saving && !pending;
-  const saved = !dirty && !!id && !pending;
+      heroCardCount: sets.signature.count,
+      ownedPacks: personalPacks,
+    }),
+    [
+      hero,
+      draft.aspects,
+      draft.cards,
+      draft.sideboard,
+      cardLookup,
+      sets.signature.count,
+      personalPacks,
+    ]
+  );
+  const pile = useMemo(
+    () => drawPile(draft.cards, cardLookup, sets.signature.cards),
+    [draft.cards, cardLookup, sets.signature.cards]
+  );
+  const validation = useMemo(() => {
+    const result = validateDeck(deck);
+    if (availability)
+      result.warnings = teamWarnings(
+        deck.deck,
+        deck.cardLookup,
+        availability,
+        sets.signature.cards
+      );
+    return result;
+  }, [deck, availability, sets.signature.cards]);
+  const canSave =
+    !!draft.name.trim() && validation.canSave && !saving && !pending && !builder.conflict;
+  const saved = !dirty && !!id && !pending && !builder.conflict;
+  const switching =
+    team &&
+    builder.leaveUrl &&
+    new URL(builder.leaveUrl, location.href).searchParams.get('session') ===
+      team.session.inviteCode;
   const me = team?.userId ?? viewerId;
-  const activeSeat = team?.session.participants.find((p) => p.userId === me);
-  const current: PlanningSeat = {
-    id: me,
-    name: activeSeat?.userName || hero.name,
+  const session = team?.session;
+  const changed = useChangedSeat(session);
+  const activeSeat = session?.participants.find((p) => p.userId === me);
+  const seats = useMemo(() => {
+    const current: PlanningSeat = {
+      id: me,
+      name: activeSeat?.userName || hero.name,
+      hero,
+      aspects: draft.aspects,
+      cards: draft.cards,
+      sideboard: draft.sideboard,
+      signatures: sets.signature.cards,
+      reserved: activeSeat?.reserved ?? [],
+    };
+    return session
+      ? planningSeats(session.participants, session.progress, session.signatures, current)
+      : [current];
+  }, [
+    activeSeat,
+    draft.aspects,
+    draft.cards,
+    draft.sideboard,
     hero,
-    aspects: draft.aspects,
-    cards: draft.cards,
-    sideboard: draft.sideboard,
-    signatures: sets.signature.cards,
-    reserved: activeSeat?.reserved ?? [],
-  };
-  const seats = team
-    ? planningSeats(
-        team.session.participants,
-        team.session.progress,
-        team.session.signatures,
-        current
-      )
-    : [current];
+    me,
+    session,
+    sets.signature.cards,
+  ]);
   const autosave =
     !!team && dirty && canSave && !dialog && !builder.failedCurrent && !builder.leaveUrl;
   const sync = useEffectEvent(() => {
@@ -190,7 +228,7 @@ export default function DeckBuilder({
     aspects: draft.aspects,
     currentId: id,
     dirty,
-    disabled: saving || !!pending,
+    disabled: saving || !!pending || builder.conflict,
     heroId: hero.id,
     onImported: (nextId: string) =>
       builder.leave(
@@ -208,12 +246,14 @@ export default function DeckBuilder({
       {image && (
         <img
           alt=""
-          className="h-16 w-14 rounded-lg border object-cover object-[center_22%]"
+          className="h-11 w-9 rounded-lg border object-cover object-[center_22%] lg:h-16 lg:w-14"
           src={image}
         />
       )}
       <span className="min-w-0">
-        <span className="block font-heading text-2xl font-bold tracking-tight">{hero.name}</span>
+        <span className="block font-heading text-base leading-tight font-bold tracking-tight [overflow-wrap:anywhere] lg:text-2xl">
+          {hero.name}
+        </span>
         <span className="flex items-center gap-1 text-sm font-medium text-ring group-hover:underline">
           View identity <ChevronRight className="size-4" />
         </span>
@@ -228,6 +268,7 @@ export default function DeckBuilder({
       onChange={change}
       onMove={move}
       onStarter={precon && !draft.cards.length ? requestStarter : undefined}
+      pile={pile}
       saving={saving}
       sets={sets}
       validation={validation}
@@ -280,12 +321,12 @@ export default function DeckBuilder({
   );
 
   return (
-    <div className="space-y-3 pb-24 lg:space-y-5 lg:pb-0">
+    <div className="space-y-2 pb-24 lg:space-y-5 lg:pb-0">
       <AlterEgoPreload identities={hero.identities} />
-      <header className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <header className="space-y-2 lg:space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <a
-            className="mc-action min-w-0 gap-1 [overflow-wrap:anywhere]"
+            className="mc-action min-w-0 gap-1 [overflow-wrap:anywhere] sm:max-lg:max-w-1/2"
             href={team ? `/sessions/${team.session.inviteCode}` : '/build'}
           >
             <ArrowLeft aria-hidden className="size-4 shrink-0" />
@@ -298,9 +339,30 @@ export default function DeckBuilder({
               'All heroes'
             )}
           </a>
+          <Drawer>
+            <DrawerTrigger
+              aria-label={`View ${hero.name} identity`}
+              className="group flex min-w-0 flex-1 items-center justify-end gap-2 rounded-lg text-left lg:hidden"
+            >
+              {identityLabel}
+            </DrawerTrigger>
+            <DrawerContent aria-describedby={undefined} className="mx-auto max-w-xl">
+              <DrawerHeader>
+                <DrawerTitle>{hero.name}</DrawerTitle>
+                <DrawerClose
+                  aria-label="Close identity"
+                  className="ob-button mc-icon"
+                  data-variant="secondary"
+                >
+                  <X className="size-4" />
+                </DrawerClose>
+              </DrawerHeader>
+              <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{identity}</div>
+            </DrawerContent>
+          </Drawer>
           <div
             aria-label="Deck actions"
-            className="ml-auto flex flex-wrap items-center gap-2"
+            className="ml-auto grid w-full grid-cols-[auto_auto_minmax(0,1fr)] gap-1 sm:flex sm:flex-wrap sm:justify-end sm:gap-2 lg:w-auto max-sm:[&>button]:min-h-11 max-sm:[&>button]:min-w-0 max-sm:[&>button]:px-1.5 max-sm:[&>button]:text-sm max-sm:[&>button]:leading-tight max-sm:[&>button]:whitespace-normal max-sm:[&>button>svg]:hidden"
             role="group"
           >
             <BuilderImportDialog
@@ -311,7 +373,7 @@ export default function DeckBuilder({
             <StrategyEditor
               deck={{
                 ...deck,
-                pile: drawPile(draft.cards, cardLookup, sets.signature.cards),
+                pile,
                 handSize: openingHandSize(hero.identities),
               }}
               disabled={saving}
@@ -353,8 +415,15 @@ export default function DeckBuilder({
                   ? `Switch deck · ${activeSeat?.managed ? activeSeat.userName : 'You'}`
                   : 'Team progress'}
               </span>
+              {!!validation.warnings.length && (
+                <span className="flex items-center gap-1">
+                  <TriangleAlert aria-hidden className="size-4" />
+                  {validation.warnings.length}
+                  <span className="sr-only"> shared card warnings</span>
+                </span>
+              )}
               <span className="font-normal tabular-nums">
-                {team.session.progress.filter((p) => p.legal).length} / {seats.length} ready
+                {team.session.progress.filter((p) => p.legal).length} / {seats.length} legal
               </span>
               <ChevronDown aria-hidden className="size-4" />
             </summary>
@@ -366,7 +435,11 @@ export default function DeckBuilder({
                   (player.managed && team.session.hostId === viewerId);
                 const savedDeck = team.session.progress.find((p) => p.userId === player.userId);
                 return (
-                  <span className="min-w-0 tabular-nums [overflow-wrap:anywhere]" key={player.id}>
+                  <span
+                    className="min-w-0 tabular-nums [overflow-wrap:anywhere] data-[changed=true]:bg-secondary motion-safe:transition-colors"
+                    data-changed={changed === player.id}
+                    key={player.id}
+                  >
                     {control && !mine ? (
                       <a
                         className="mc-action"
@@ -388,12 +461,13 @@ export default function DeckBuilder({
                       : savedDeck
                         ? `${savedDeck.totalCards} cards${savedDeck.legal ? ' · Legal' : ''}`
                         : 'Not saved'}
+                    {!!player.reserved.length && ` · ${player.reserved.length} protected`}
                   </span>
                 );
               })}
               <p className="w-full text-muted-foreground">
-                Changes autosave. Only main deck cards use shared copies. Warnings don’t block
-                saving.
+                Changes autosave. Only main decks use shared copies. Collection warnings don’t
+                affect deck legality or prevent saving.
               </p>
             </div>
           </details>
@@ -416,27 +490,6 @@ export default function DeckBuilder({
               {identity}
             </DialogContent>
           </Dialog>
-          <Drawer>
-            <DrawerTrigger
-              aria-label={`View ${hero.name} identity`}
-              className="group flex max-w-full items-center gap-3 rounded-lg text-left lg:hidden"
-            >
-              {identityLabel}
-            </DrawerTrigger>
-            <DrawerContent aria-describedby={undefined} className="mx-auto max-w-xl">
-              <DrawerHeader>
-                <DrawerTitle>{hero.name}</DrawerTitle>
-                <DrawerClose
-                  aria-label="Close identity"
-                  className="ob-button mc-icon"
-                  data-variant="secondary"
-                >
-                  <X className="size-4" />
-                </DrawerClose>
-              </DrawerHeader>
-              <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{identity}</div>
-            </DrawerContent>
-          </Drawer>
           <h1 className="sr-only">Build a deck with {hero.name}</h1>
           <div className="ob-field min-w-0 flex-[1_1_18rem] sm:ml-3">
             <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
@@ -477,7 +530,7 @@ export default function DeckBuilder({
         {!draft.name.trim() && (
           <p className="text-sm text-destructive">Enter a deck name to save.</p>
         )}
-        <div className="hidden empty:hidden lg:block">{saveError}</div>
+        <div className="hidden empty:hidden lg:block">{!builder.leaveUrl && saveError}</div>
       </header>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         <CardPool
@@ -519,7 +572,7 @@ export default function DeckBuilder({
       </div>
       <Drawer onOpenChange={setDrawerOpen} open={drawerOpen}>
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-input bg-card px-4 pt-3 pb-[max(.75rem,env(safe-area-inset-bottom))] lg:hidden">
-          {saveError}
+          {!builder.leaveUrl && !drawerOpen && saveError}
           <div className="flex items-center justify-between gap-2 font-semibold">
             <DrawerTrigger className="flex min-h-11 items-center gap-2 text-sm" data-deck-toggle>
               {team && validation.warnings.length ? (
@@ -550,7 +603,7 @@ export default function DeckBuilder({
             {panel}
           </div>
           <div className="mt-auto flex flex-col border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-            {saveError}
+            {!builder.leaveUrl && saveError}
             {viewButton}
           </div>
         </DrawerContent>
@@ -579,21 +632,27 @@ export default function DeckBuilder({
       </Dialog>
       <Dialog
         onOpenChange={(open) => {
-          if (!open) builder.setLeaveUrl(null);
+          if (!open) builder.cancelLeave();
         }}
         open={!!builder.leaveUrl}
       >
         <DialogContent>
-          <DialogTitle>Leave this deck?</DialogTitle>
+          <DialogTitle>{switching ? 'Switch decks?' : 'Leave this deck?'}</DialogTitle>
           <DialogDescription>
             {pending
-              ? 'Waiting for the save to finish…'
-              : dirty
-                ? 'Your unsaved changes will be lost.'
-                : 'Your changes have been saved.'}
+              ? 'Waiting for the save to finish before continuing…'
+              : canSave
+                ? 'Save your changes before continuing, or discard them.'
+                : 'Your changes haven’t been saved. Keep editing to resolve the issue or discard your changes.'}
           </DialogDescription>
+          {saveError}
           <div className="flex flex-wrap gap-2">
-            <button className="ob-button" onClick={() => builder.setLeaveUrl(null)} type="button">
+            <button
+              className="ob-button"
+              data-variant="secondary"
+              onClick={builder.cancelLeave}
+              type="button"
+            >
               Keep editing
             </button>
             <button
@@ -603,8 +662,13 @@ export default function DeckBuilder({
               onClick={() => builder.leave()}
               type="button"
             >
-              {dirty ? 'Discard changes' : 'Leave deck'}
+              Discard changes
             </button>
+            {canSave && (
+              <button className="ob-button" onClick={() => void save()} type="button">
+                {switching ? 'Save & switch' : 'Save & continue'}
+              </button>
+            )}
           </div>
         </DialogContent>
       </Dialog>
@@ -622,9 +686,9 @@ type Props = {
   initial: Draft;
   onSave?: SaveDeck;
   openStrategy?: boolean;
-  pool: BuilderCard[];
+  pool: BuilderPool | BuilderCard[];
   precon?: Pick<Draft, 'aspects' | 'cards'>;
-  recommendations: RecommendationData;
+  recommendations?: RecommendationData;
   team?: {
     availability: Map<string, TeamCard>;
     onReserve: (ids: string[], version?: string) => Promise<void>;

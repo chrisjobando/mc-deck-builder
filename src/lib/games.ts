@@ -11,13 +11,28 @@ import type { Deck } from '@/lib/db';
 import type { EncounterSet } from '@/lib/lobby';
 import type { Aspect } from '@/lib/types';
 
+export const BREAKDOWNS = ['Hero', 'Deck', 'Villain', 'Difficulty', 'Month'] as const;
+export type Breakdown = (typeof BREAKDOWNS)[number];
+export type CampaignSummary = Campaign & { losses: number; wins: number };
 export type GameCard = { cardId: string; name: string; quantity: number; signature: boolean };
 export type GameDeck = Pick<Deck, 'aspects' | 'heroCardId' | 'id' | 'name'> & { version: string };
+export type GameFilters = Partial<Record<Breakdown, string>>;
+export type GameGroup = { id: string; label: string; losses: number; wins: number };
 export type GameHero = {
   id: string;
   isMultiAspect: boolean;
   name: string;
   packName: string | null;
+};
+export type GameHistory = {
+  campaign: (CampaignSummary & { steps: GameGroup[] }) | null;
+  filters: GameFilters;
+  groups: Record<Breakdown, GameGroup[]>;
+  items: GameItem[];
+  nextCursor: string | null;
+  previousCursor: string | null;
+  start: number;
+  totals: ReturnType<typeof gameStats>;
 };
 export type GameInput = {
   campaignId?: string;
@@ -32,6 +47,7 @@ export type GameInput = {
   villainSetCode: string;
   won: boolean;
 };
+export type GameItem = GameRecord & { campaignName: string | null; moduleNames: string[] };
 export type GameOptions = {
   campaigns: Campaign[];
   decks: GameDeck[];
@@ -61,6 +77,10 @@ export type GameRecord = {
   villainSetCode: string;
   won: boolean;
 };
+export type GameRematch = Pick<
+  GameInput,
+  'expert' | 'modularSetCodes' | 'players' | 'villainSetCode'
+>;
 export type GameSession = {
   campaignId: string | null;
   code: string;
@@ -127,6 +147,17 @@ export function gameLineup(input: unknown, heroes: GameHero[]) {
   return players;
 }
 
+export function gameRematch(game: GameRecord): GameRematch {
+  return {
+    expert: game.expert,
+    modularSetCodes: game.modularSetCodes,
+    players: game.players
+      .toSorted((a, b) => Number(b.mine) - Number(a.mine))
+      .map(({ aspects, heroCardId }) => ({ aspects, heroCardId })),
+    villainSetCode: game.villainSetCode,
+  };
+}
+
 export function gameSnapshot(heroId: string, cards: unknown, pool: BuilderCard[]) {
   if (!isDeckJson(cards)) return null;
   const lookup = new Map(pool.flatMap((card) => card.allIds.map((id) => [id, card] as const)));
@@ -140,6 +171,19 @@ export function gameSnapshot(heroId: string, cards: unknown, pool: BuilderCard[]
     result.push({ cardId, name: card.name, quantity, signature: false });
   }
   return result;
+}
+
+export function gameSource(drafts: Record<string, string>, deck?: GameDeck, session?: GameSession) {
+  const audience = session ? `session:${session.code}` : 'private';
+  return {
+    audience,
+    input: {
+      notes: drafts[audience] ?? '',
+      deckId: session ? undefined : deck?.id,
+      sessionCode: session?.code,
+      version: session?.version ?? deck?.version,
+    },
+  };
 }
 
 export function gameStats(games: Pick<GameRecord, 'won'>[]) {

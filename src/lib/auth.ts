@@ -7,7 +7,55 @@ import { activePacks } from '@/lib/packs';
 import type { Session } from '@auth/core/types';
 import type { APIContext } from 'astro';
 
-export async function getUser({ request }: APIContext) {
+export function getUser({ request }: APIContext) {
+  let pending = sessions.get(request);
+  if (!pending) {
+    pending = readSession(request);
+    sessions.set(request, pending);
+  }
+  return pending;
+}
+
+export async function getUserCollection(context: APIContext) {
+  const profile = await getUserWithAdmin(context);
+  if (!profile) return null;
+  const { collectionTracking, ownedPacks } = profile;
+  return { collectionTracking, ownedPacks };
+}
+
+export async function getUserOwnedPacks(context: APIContext): Promise<string[]> {
+  return activePacks(await getUserCollection(context));
+}
+
+export function getUserWithAdmin(context: APIContext) {
+  let pending = profiles.get(context.request);
+  if (!pending) {
+    pending = readProfile(context);
+    profiles.set(context.request, pending);
+  }
+  return pending;
+}
+
+// Share in-flight work between the page and its header, never between requests.
+const profiles = new WeakMap<Request, ReturnType<typeof readProfile>>();
+
+async function readProfile(context: APIContext) {
+  const user = await getUser(context);
+  if (!user?.id) return null;
+  return prisma.user.findUnique({
+    where: { id: user.id },
+    select: {
+      email: true,
+      name: true,
+      image: true,
+      isAdmin: true,
+      collectionTracking: true,
+      ownedPacks: true,
+    },
+  });
+}
+
+async function readSession(request: Request) {
   const url = new URL(`${authConfig.basePath}/session`, request.url);
   const headers = { cookie: request.headers.get('cookie') ?? '' };
   const response = await Auth(new Request(url, { headers }), authConfig);
@@ -17,41 +65,9 @@ export async function getUser({ request }: APIContext) {
   return session?.user ?? null;
 }
 
-export async function getUserCollection(userId: string) {
-  return prisma.user.findUnique({
-    where: { id: userId },
-    select: { collectionTracking: true, ownedPacks: true },
-  });
-}
-
-export async function getUserOwnedPacks(userId: string): Promise<string[]> {
-  return activePacks(await getUserCollection(userId));
-}
-
-/**
- * Use saved profile fields rather than the provider defaults in the session.
- * Used by `<AppHeader />` to decide whether to render the Admin link.
- */
-export async function getUserWithAdmin(context: APIContext) {
-  const sessionUser = await getUser(context);
-  if (!sessionUser?.id) return null;
-  const dbUser = await prisma.user.findUnique({
-    where: { id: sessionUser.id },
-    select: { id: true, email: true, name: true, image: true, isAdmin: true },
-  });
-  return dbUser;
-}
-
 export async function requireAdmin(context: APIContext) {
-  const user = await getUser(context);
-  if (!user?.id) return null;
-
-  const dbUser = await prisma.user.findUnique({
-    where: { id: user.id },
-    select: { isAdmin: true },
-  });
-
-  return dbUser?.isAdmin ? user : null;
+  const profile = await getUserWithAdmin(context);
+  return profile?.isAdmin ? getUser(context) : null;
 }
 
 export async function requireAuth(context: APIContext) {
@@ -61,3 +77,5 @@ export async function requireAuth(context: APIContext) {
   }
   return user;
 }
+
+const sessions = new WeakMap<Request, ReturnType<typeof readSession>>();

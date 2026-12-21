@@ -5,7 +5,7 @@ import ErrorAlert from '@/components/app/ErrorAlert';
 import CampaignFields, { CampaignSelect, EMPTY_CAMPAIGN } from '@/components/games/CampaignFields';
 import { saveLobby } from '@/components/sessions/requests';
 import { Button } from '@/components/ui/button';
-import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { campaignPlan } from '@/lib/campaigns';
 import { ApiError, signInWithReturn } from '@/lib/clientFetch';
 import { isMode } from '@/lib/lobby';
@@ -34,9 +34,17 @@ export function LobbyError({ error }: { error: Error }) {
       description={
         error instanceof ApiError &&
         error.status === 401 && (
-          <a className="underline" href={signInWithReturn(location.pathname + location.search)}>
-            Sign in
-          </a>
+          <>
+            <a
+              className="underline"
+              href={signInWithReturn(location.pathname + location.search)}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              Sign in (new tab)
+            </a>
+            , then retry here.
+          </>
         )
       }
       title={error.message}
@@ -112,12 +120,13 @@ export default function LobbyForm({
       );
       location.assign(`/sessions/${code}`);
     } catch (cause) {
-      if (!(cause instanceof Error)) throw cause;
-      setError(cause);
+      setError(
+        cause instanceof Error ? cause : new Error('Save not confirmed. Check My sessions.')
+      );
       setBusy(false);
     }
   }
-  return (
+  const form = (
     <form className="min-w-0 space-y-4" onSubmit={submit}>
       <div className="space-y-1">
         <DialogTitle className="outline-none" ref={title} tabIndex={-1}>
@@ -252,6 +261,20 @@ export default function LobbyForm({
         </Button>
       </div>
     </form>
+  );
+  return (
+    <DialogContent
+      className="sm:max-w-lg"
+      onEscapeKeyDown={(event) => {
+        if (busy) event.preventDefault();
+      }}
+      onInteractOutside={(event) => {
+        if (busy) event.preventDefault();
+      }}
+      showCloseButton={!busy}
+    >
+      {form}
+    </DialogContent>
   );
 }
 

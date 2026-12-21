@@ -5,18 +5,14 @@ import ProfileEditor from '@/components/account/ProfileEditor';
 import ThemePicker from '@/components/app/ThemePicker.astro';
 import { Progress } from '@/components/ui/progress';
 import PageShell from '@/layouts/PageShell.astro';
-import { getUser } from '@/lib/auth';
+import { getUser, getUserWithAdmin } from '@/lib/auth';
 import { signInWithReturn } from '@/lib/clientFetch';
-import { prisma } from '@/lib/db';
 import { ALL_PACKS, ALWAYS_OWNED_CODES } from '@/lib/packs';
 
 Astro.response.headers.set('Cache-Control', 'private, no-store');
 const user = await getUser(Astro);
 if (!user?.id) return Astro.redirect(signInWithReturn('/profile'));
-const profile = await prisma.user.findUnique({
-  where: { id: user.id },
-  select: { collectionTracking: true, email: true, image: true, name: true, ownedPacks: true },
-});
+const profile = await getUserWithAdmin(Astro);
 if (!profile) return Astro.rewrite('/404');
 const owned = ALL_PACKS.filter(
   ({ code }) => ALWAYS_OWNED_CODES.has(code) || profile.ownedPacks.includes(code)
@@ -40,7 +36,7 @@ const collectionLabel = !profile.collectionTracking
         />
       </section>
       <section class="grid gap-3 py-5">
-        <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <div class="flex flex-col items-baseline justify-between gap-x-4 gap-y-1 sm:flex-row sm:flex-wrap">
           <h2 class="text-xl font-semibold">Appearance</h2>
           <p class="text-sm text-muted-foreground">Applies instantly in this browser.</p>
         </div>
@@ -59,6 +55,14 @@ const collectionLabel = !profile.collectionTracking
           <ChevronRight aria-hidden className="size-5 shrink-0 text-ring" />
         </a>
       </section>
+      <section class="flex flex-wrap items-center justify-between gap-3 py-5">
+        <div class="min-w-0 flex-1 basis-64 space-y-1">
+          <h2 class="text-xl font-semibold">Card suggestions</h2>
+          <p class="text-sm text-muted-foreground">Clear accepted and dismissed cards for this account in this browser. Your games and decks won’t change.</p>
+          <p class="text-sm empty:hidden" id="feedback-status" role="status"></p>
+        </div>
+        <button class="ob-button" data-variant="secondary" data-viewer={user.id} id="reset-feedback" type="button">Reset preferences</button>
+      </section>
       <section class="flex flex-wrap items-center justify-between gap-x-5 gap-y-1 py-4">
         <div class="min-w-0 space-y-1">
           <h2 class="text-xl font-semibold">Account</h2>
@@ -69,3 +73,19 @@ const collectionLabel = !profile.collectionTracking
     </div>
   </div>
 </PageShell>
+
+<script>
+  import { feedbackKey } from '@/lib/profile';
+
+  const reset = document.querySelector<HTMLButtonElement>('#reset-feedback');
+  const status = document.querySelector<HTMLElement>('#feedback-status');
+  reset?.addEventListener('click', () => {
+    if (!status || !reset.dataset.viewer) return;
+    try {
+      localStorage.removeItem(feedbackKey(reset.dataset.viewer));
+      status.textContent = 'Suggestion preferences reset.';
+    } catch {
+      status.textContent = 'This browser could not clear your suggestion preferences.';
+    }
+  });
+</script>

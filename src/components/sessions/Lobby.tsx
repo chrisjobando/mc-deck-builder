@@ -14,10 +14,11 @@ import AspectChip from '@/components/cards/AspectChip';
 import HeroDraft from '@/components/sessions/HeroDraft';
 import LobbyForm, { LobbyError } from '@/components/sessions/LobbyForm';
 import { readLobby, seatAction } from '@/components/sessions/requests';
+import { useChangedSeat } from '@/components/sessions/useChangedSeat';
 import { useLobby } from '@/components/sessions/useLobby';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogTrigger } from '@/components/ui/dialog';
 import { ApiError } from '@/lib/clientFetch';
 import { claimedBy, draftHeroName } from '@/lib/heroDraft';
 import { ALL_PACKS } from '@/lib/packs';
@@ -95,19 +96,29 @@ export default function Lobby({
   sets,
   userId,
 }: Props) {
-  const { error, refresh, refreshing, session } = useLobby(initial, onRead);
+  const { error, recap, refresh, refreshing, session } = useLobby(initial, onRead);
+  const changed = useChangedSeat(session);
   const code = initial.inviteCode;
   const host = session.hostId === userId;
   const [name, setName] = useState('');
+  const [setupOpened, setSetupOpened] = useState(false);
   const [busy, setBusy] = useState(false);
   const [seatError, setSeatError] = useState<Error | null>(null);
+  const [handoff, setHandoff] = useState('');
   async function manage(action: Parameters<typeof seatAction>[1]) {
     if (busy) return;
     setBusy(true);
     setSeatError(null);
+    setHandoff('');
     try {
       await seatAction(code, action);
       if (action.action === 'add') setName('');
+      if (action.action === 'approve' || action.action === 'decline') {
+        const player = session.participants.find((p) => p.id === action.seatId);
+        setHandoff(
+          `${player?.request?.name ?? 'Player'}’s request ${action.action === 'approve' ? 'approved' : 'declined'}.`
+        );
+      }
     } catch (cause) {
       if (!(cause instanceof Error)) throw cause;
       setSeatError(cause);
@@ -148,21 +159,26 @@ export default function Lobby({
         </button>
       </div>
       {error && <LobbyError error={error} />}
-      {!unavailable && (
-        <>
+      {error && !unavailable && (
+        <p className="text-sm text-muted-foreground" role="status">
+          Reconnecting. Showing the last confirmed lineup.
+        </p>
+      )}
+      {!error && recap && (
+        <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]" role="status">
+          Last update: {recap}
+        </p>
+      )}
+      <Dialog>
+        {!unavailable && (
           <header className="ob-surface mc-panel p-4 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="mc-badge">{STATUS_LABEL[session.status]}</span>
-              {session.hostId === userId && session.status === 'draft' && (
-                <Dialog>
-                  <DialogTrigger className="mc-action">
-                    <Pencil aria-hidden className="size-4" />
-                    Edit setup
-                  </DialogTrigger>
-                  <DialogContent className="sm:max-w-lg">
-                    <LobbyForm initial={session} onSave={onSave} sets={sets} userId={userId} />
-                  </DialogContent>
-                </Dialog>
+              {host && session.status === 'draft' && (
+                <DialogTrigger className="mc-action" onClick={() => setSetupOpened(true)}>
+                  <Pencil aria-hidden className="size-4" />
+                  Edit setup
+                </DialogTrigger>
               )}
             </div>
             <h1 className="mt-2 text-3xl font-bold tracking-tight [overflow-wrap:anywhere] sm:text-4xl">
@@ -178,6 +194,16 @@ export default function Lobby({
               </p>
             )}
           </header>
+        )}
+        {setupOpened &&
+          host &&
+          session.status === 'draft' &&
+          (!unavailable || error.status === 401) && (
+            <LobbyForm initial={session} onSave={onSave} sets={sets} userId={userId} />
+          )}
+      </Dialog>
+      {!unavailable && (
+        <>
           <div className="grid items-start gap-5 md:grid-cols-2">
             <div className={session.status === 'drafting' ? 'min-w-0' : 'md:col-span-2'}>
               <HeroDraft
@@ -202,7 +228,11 @@ export default function Lobby({
                 const progress = session.progress.find((p) => p.userId === player.userId);
                 const request = player.request;
                 return (
-                  <div className="flex min-h-16 flex-wrap items-center gap-3 py-2" key={player.id}>
+                  <div
+                    className="flex min-h-16 flex-wrap items-center gap-3 py-2 data-[changed=true]:bg-secondary motion-safe:transition-colors"
+                    data-changed={changed === player.id}
+                    key={player.id}
+                  >
                     <Avatar className="size-10">
                       {(player.heroImageUrl || player.userImage) && (
                         <AvatarImage
@@ -243,6 +273,7 @@ export default function Lobby({
                               {progress
                                 ? `${player.deckName} · ${progress.totalCards} cards · ${progress.legal ? 'Legal' : 'Needs edits'}`
                                 : 'No saved deck'}
+                              {!!player.reserved.length && ` · ${player.reserved.length} protected`}
                             </span>
                           )}
                         </span>
@@ -313,6 +344,11 @@ export default function Lobby({
                   </div>
                 );
               })}
+              {handoff && (
+                <p className="py-3 text-sm [overflow-wrap:anywhere]" role="status">
+                  {handoff}
+                </p>
+              )}
               {seatError && <LobbyError error={seatError} />}
               {host && accepting && !full ? (
                 <form

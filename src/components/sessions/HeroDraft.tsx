@@ -17,6 +17,7 @@ import {
 import { getAvailableAspects, getMaxAspects } from '@/lib/deckRules';
 import { claimedBy, draftHeroName, pickError } from '@/lib/heroDraft';
 import { heroSearchKey } from '@/lib/heroForms';
+import { sessionBuildUrl } from '@/lib/sessionConstants';
 import { cn } from '@/lib/utils';
 
 import type { Aspect } from '@/lib/db';
@@ -208,13 +209,19 @@ export default function HeroDraft({
   if (session.status === 'building' || session.status === 'completed') {
     const complete = session.status === 'completed';
     const legal = session.progress.filter((p) => p.legal).length;
+    const unfinished = session.participants.filter(
+      (p) => !session.progress.some((entry) => entry.userId === p.userId && entry.legal)
+    );
+    const next = seats.find((p) => p.isLocked && unfinished.includes(p));
+    const request = host && seats.find((p) => p.managed && p.request);
+    const buildUrl = sessionBuildUrl(session.inviteCode);
     return (
       <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-semibold" role="status">
             {complete
               ? 'Session complete'
-              : `${legal} of ${session.participants.length} decks ready`}
+              : `${legal} of ${session.participants.length} decks legal`}
           </h2>
           <div className="flex flex-wrap items-center gap-3">
             {host && (
@@ -227,13 +234,13 @@ export default function HeroDraft({
               </Button>
             )}
             {!complete && player?.isLocked && (
-              <a className="ob-button" href={`/build?session=${session.inviteCode}`}>
+              <a className="ob-button" href={buildUrl}>
                 {player.deckId ? 'Continue building' : 'Build my deck'}
               </a>
             )}
-            {complete && host && (
+            {complete && (host || session.hasResult) && (
               <a className="ob-button" href={`/games?session=${session.inviteCode}`}>
-                Log game
+                {session.hasResult ? 'View game result' : 'Log game'}
               </a>
             )}
             {complete && player?.deckId && (
@@ -247,11 +254,37 @@ export default function HeroDraft({
             )}
           </div>
         </div>
-        {!complete && (
-          <p className="text-sm text-muted-foreground">
-            Your deck autosaves. Teammates see your main deck choices, not your sideboard or notes.
-            Everyone needs a legal saved deck to finish.
-          </p>
+        {complete ? (
+          !host &&
+          !session.hasResult && (
+            <p className="text-sm text-muted-foreground">The host can log the game result.</p>
+          )
+        ) : (
+          <>
+            <p className="text-sm font-medium [overflow-wrap:anywhere]" role="status">
+              {request ? (
+                <>Review the handoff request for {request.userName} in the team lineup.</>
+              ) : next?.managed ? (
+                <a className="mc-action" href={sessionBuildUrl(session.inviteCode, next.id)}>
+                  Finish {next.userName}’s deck
+                </a>
+              ) : next ? (
+                'Finish your deck and save it to the team.'
+              ) : unfinished.length ? (
+                `Waiting for legal decks from ${unfinished.map((p) => p.userName || 'a teammate').join(', ')}.`
+              ) : host ? (
+                'All decks are legal. You can complete the session.'
+              ) : (
+                'All decks are legal. The host can complete the session.'
+              )}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              Decks autosave. Sideboards and notes stay private.{' '}
+              {session.conflicts.length
+                ? 'Even legal decks can need the same physical copy. Shared card warnings don’t block completion.'
+                : 'No shared-copy or unique-card warnings for the current lineup.'}
+            </p>
+          </>
         )}
         {!complete && !!session.conflicts.length && (
           <details className="mc-disclosure border-t text-sm">
@@ -260,15 +293,16 @@ export default function HeroDraft({
               <span className="flex-1">Shared card warnings ({session.conflicts.length})</span>
               <ChevronRight aria-hidden className="size-4" />
             </summary>
+            {player?.isLocked && (
+              <a className="mc-action" href={`${buildUrl}&teamPlan=1`}>
+                Review my team plan
+              </a>
+            )}
             <ul className="list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">
               {session.conflicts.map((message, i) => (
                 <li key={i}>{message}</li>
               ))}
             </ul>
-            <p className="mt-2 text-muted-foreground">
-              Open Team &amp; suggestions in the builder to review swaps. Warnings don’t block
-              completion.
-            </p>
           </details>
         )}
         {error && <LobbyError error={error} />}
@@ -280,10 +314,15 @@ export default function HeroDraft({
       <div className="space-y-3">
         {error && <LobbyError error={error} />}
         {host ? (
-          <Button disabled={busy} onClick={() => void change({ status: 'drafting' })}>
-            {busy ? 'Starting…' : 'Start draft'}
-            <ChevronRight aria-hidden className="size-4" />
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button disabled={busy} onClick={() => void change({ status: 'drafting' })}>
+              {busy ? 'Starting…' : 'Start draft'}
+              <ChevronRight aria-hidden className="size-4" />
+            </Button>
+            <p className="text-sm text-muted-foreground">
+              Start the draft when you’re ready to choose heroes.
+            </p>
+          </div>
         ) : (
           <p className="text-sm text-muted-foreground" role="status">
             Waiting for the host to start the draft.
@@ -292,6 +331,8 @@ export default function HeroDraft({
       </div>
     );
   if (!player) return null;
+  const nextPick = seats.find((seat) => !seat.isLocked);
+  const waiting = session.participants.filter((p) => !p.isLocked);
   return (
     <section className="space-y-4 rounded-2xl border bg-card p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -423,10 +464,33 @@ export default function HeroDraft({
         </>
       )}
       {player.isLocked && (
-        <p className="flex items-center gap-2 font-semibold text-(--ob-success)">
-          <Lock aria-hidden className="size-4" />
-          Locked in · {aspects.join(' / ')}
-        </p>
+        <>
+          <p className="flex items-center gap-2 font-semibold text-(--ob-success)">
+            <Lock aria-hidden className="size-4" />
+            Locked in · {aspects.join(' / ')}
+          </p>
+          {nextPick ? (
+            <button
+              className="mc-action [overflow-wrap:anywhere]"
+              disabled={busy}
+              onClick={() => {
+                setSelected(nextPick.userId);
+                setError(null);
+              }}
+              type="button"
+            >
+              {nextPick.managed ? `Pick for ${nextPick.userName}` : 'Make my pick'}
+            </button>
+          ) : (
+            <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]" role="status">
+              {waiting.length
+                ? `Waiting for ${waiting.map((p) => p.userName || 'a teammate').join(', ')} to lock in.`
+                : host
+                  ? 'All picks are locked. You can start building.'
+                  : 'Waiting for the host to start building.'}
+            </p>
+          )}
+        </>
       )}
       {error && <LobbyError error={error} />}
       {host && (

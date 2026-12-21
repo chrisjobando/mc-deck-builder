@@ -1,20 +1,20 @@
 import { ChartColumn, ChevronDown } from 'lucide-react';
+import { memo, useState } from 'react';
 
+import { getDeckStats } from '@/components/builder/deckAnalysis';
 import OpeningHand from '@/components/builder/OpeningHand';
 import AspectBreakdown from '@/components/cards/AspectBreakdown';
 import CostCurveChart from '@/components/cards/CostCurveChart';
 import ResourceChart from '@/components/cards/ResourceChart';
 import { formatType } from '@/lib/cardFormatting';
-import { deckStats } from '@/lib/deckStats';
-import { drawPile } from '@/lib/openingHand';
 
 import type { BuilderCard } from '@/lib/builder-data';
 import type { DeckJson } from '@/lib/types';
 
-export default function DeckBreakdown({ cards, handSize, kit, lookup }: Props) {
-  const stats = getDeckStats(cards, lookup, kit);
+export default memo(function DeckBreakdown({ cards, handSize, kit, lookup, pile }: Props) {
+  const stats = getDeckStats(cards, lookup, kit, pile);
   return <DeckStatistics handSize={handSize} stats={stats} />;
-}
+});
 
 export function DeckStatistics({
   expandOnDesktop,
@@ -25,8 +25,15 @@ export function DeckStatistics({
   handSize: number | null;
   stats: ReturnType<typeof getDeckStats>;
 }) {
+  const [mounted, setMounted] = useState(false);
   return (
-    <details className="mc-disclosure" ref={expandOnDesktop ? openOnDesktop : undefined}>
+    <details
+      className="mc-disclosure"
+      onToggle={(event) => {
+        if (event.currentTarget.open) setMounted(true);
+      }}
+      ref={expandOnDesktop ? openOnDesktop : undefined}
+    >
       <summary>
         <ChartColumn aria-hidden className="size-4 text-muted-foreground" />
         <span className="flex-1">Deck statistics</span>
@@ -37,7 +44,7 @@ export function DeckStatistics({
         )}
         <ChevronDown aria-hidden className="size-4" />
       </summary>
-      {!stats ? (
+      {!mounted ? null : !stats ? (
         <p className="ob-notice" data-kind="error">
           Statistics unavailable because the deck contains unknown cards.
         </p>
@@ -76,12 +83,10 @@ type Props = {
   handSize: number | null;
   kit: BuilderCard[];
   lookup: ReadonlyMap<string, BuilderCard>;
+  pile?: BuilderCard[] | null;
 };
 
-export function getDeckStats(cards: DeckJson, lookup: Props['lookup'], kit: BuilderCard[]) {
-  if (!cards.every(({ cardId }) => lookup.has(cardId))) return null;
-  return { ...deckStats(cards, lookup, kit), pile: drawPile(cards, lookup, kit) };
-}
+export { getDeckStats };
 
 function openOnDesktop(element: HTMLDetailsElement | null) {
   if (element) element.open = window.matchMedia('(min-width: 64rem)').matches;

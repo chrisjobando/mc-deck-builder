@@ -1,11 +1,3 @@
-/**
- * Browser-side fetch helper. Throws `ApiError` on non-2xx responses so callers
- * can `try/catch` instead of inspecting `res.ok` everywhere.
- *
- * - 204 returns `undefined as T`.
- * - JSON responses are parsed.
- * - Plain-text errors are surfaced in `ApiError.message`.
- */
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -16,19 +8,13 @@ export class ApiError extends Error {
   }
 }
 
-export async function safeFetch<T = unknown>(
-  input: RequestInfo | URL,
-  init?: RequestInit
-): Promise<T> {
-  const res = await fetch(input, init);
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new ApiError(res.status, text || res.statusText);
-  }
-  if (res.status === 204) return undefined as T;
-  const ct = res.headers.get('content-type') ?? '';
-  if (ct.includes('application/json')) return (await res.json()) as T;
-  return (await res.text()) as unknown as T;
+export function needsSignIn(response: Response) {
+  return (
+    response.type === 'opaqueredirect' ||
+    response.redirected ||
+    response.status === 302 ||
+    response.status === 401
+  );
 }
 
 /**

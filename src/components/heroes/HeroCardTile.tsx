@@ -1,4 +1,5 @@
 import { Layers } from 'lucide-react';
+import { useState } from 'react';
 
 import { cn } from '@/lib/utils';
 
@@ -24,15 +25,26 @@ type Props = {
  * and a multi-aspect badge when applicable.
  */
 export default function HeroCardTile({ className, hero, href }: Props) {
+  const [failed, setFailed] = useState<string>();
+  const image = hero.imageUrl !== failed ? hero.imageUrl : null;
   return (
     <a
       className={cn('group flex min-w-0 flex-col gap-2 rounded-lg', className)}
       href={href ?? `/heroes/${hero.slug}`}
     >
-      <div className={cn('aspect-[5/7] rounded-lg', hero.imageUrl && 'mc-tilt')}>
+      <div className={cn('aspect-[5/7] rounded-lg', image && 'mc-tilt')}>
         <div className="mc-art relative size-full overflow-hidden">
-          {hero.imageUrl ? (
-            <img alt="" className="size-full object-contain" loading="lazy" src={hero.imageUrl} />
+          {image ? (
+            <img
+              alt=""
+              className="size-full object-contain"
+              loading="lazy"
+              onError={() => setFailed(image)}
+              ref={(art) => {
+                if (art?.complete && !art.naturalWidth) setFailed(image);
+              }}
+              src={image}
+            />
           ) : (
             <div className="grid size-full place-items-center text-sm text-muted-foreground">
               {hero.name}

@@ -1,3 +1,4 @@
+import { needsSignIn } from '@/lib/clientFetch';
 import { DeckInputError, isRecord } from '@/lib/deckInput';
 import { isAspect, isDeckJson } from '@/lib/deckRules';
 
@@ -145,12 +146,7 @@ export async function setDeckVisibility(id: string, isPublic: boolean) {
 
 async function request(url: string, init: RequestInit) {
   const response = await fetch(url, { ...init, redirect: 'manual' });
-  if (
-    response.type === 'opaqueredirect' ||
-    response.redirected ||
-    response.status === 302 ||
-    response.status === 401
-  ) {
+  if (needsSignIn(response)) {
     throw new DeckInputError(
       'Your session expired. Sign in in another tab, then retry here.',
       {},

@@ -1,67 +1,38 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { watchLobby } from '@/components/sessions/lobbyRefresh';
 import { readLobby } from '@/components/sessions/requests';
-import { EVENTS, getPusherClient, sessionChannel } from '@/lib/pusherClient';
 
+import type { LobbyView } from '@/components/sessions/requests';
 import type { LobbySnapshot } from '@/lib/sessions';
 
-export function useLobby(initial: LobbySnapshot, onRead = readLobby) {
+export function useLobby(initial: LobbySnapshot, onRead = readLobby, view: LobbyView = 'lobby') {
   const [session, setSession] = useState(initial);
+  const [recap, setRecap] = useState<string | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const current = useRef<AbortController | null>(null);
-  const code = initial.inviteCode;
+  const current = useRef<ReturnType<typeof watchLobby> | null>(null);
   const refresh = useCallback(
-    async (manual = false) => {
-      current.current?.abort();
-      const controller = new AbortController();
-      current.current = controller;
-      if (manual) setRefreshing(true);
-      try {
-        const next = await onRead(code, controller.signal);
-        if (!controller.signal.aborted) {
-          setSession(next);
-          setError(null);
-        }
-      } catch (cause) {
-        if (controller.signal.aborted) return;
-        if (!(cause instanceof Error)) throw cause;
-        setError(cause);
-      } finally {
-        if (!controller.signal.aborted) {
-          current.current = null;
-          setRefreshing(false);
-        }
-      }
-    },
-    [code, onRead]
+    (manual = false) => current.current?.refresh(manual) ?? Promise.resolve(),
+    []
   );
   useEffect(() => {
-    const client = getPusherClient();
-    const channel = client?.subscribe(sessionChannel(code));
-    const update = () => {
-      if (!document.hidden) void refresh();
-    };
-    for (const event of Object.values(EVENTS)) channel?.bind(event, update);
-    channel?.bind('pusher:subscription_succeeded', update);
-    const active = session.status === 'drafting' || session.status === 'building';
-    const timer = window.setInterval(
-      () => {
-        if (!current.current) update();
+    const watcher = watchLobby(initial, view, onRead, {
+      change: (next, summary) => {
+        setSession(next);
+        setRecap(summary);
       },
-      client ? 30000 : active ? 4000 : 10000
-    );
-    window.addEventListener('pageshow', update);
-    document.addEventListener('visibilitychange', update);
+      error: (cause) => {
+        if (cause) setRecap(null);
+        setError(cause);
+      },
+      refreshing: setRefreshing,
+    });
+    current.current = watcher;
     return () => {
-      current.current?.abort();
       current.current = null;
-      window.clearInterval(timer);
-      window.removeEventListener('pageshow', update);
-      document.removeEventListener('visibilitychange', update);
-      channel?.unbind_all();
-      client?.unsubscribe(sessionChannel(code));
+      watcher.stop();
     };
-  }, [code, refresh, session.status]);
-  return { error, refresh, refreshing, session };
+  }, [initial, onRead, view]);
+  return { error, recap, refresh, refreshing, session };
 }

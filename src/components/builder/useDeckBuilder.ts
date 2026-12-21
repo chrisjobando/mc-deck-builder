@@ -1,8 +1,8 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 
 import { builderImports } from '@/components/decks/deckActions';
-import { ApiError } from '@/lib/clientFetch';
-import { isRecord } from '@/lib/deckInput';
+import { ApiError, needsSignIn } from '@/lib/clientFetch';
+import { DeckInputError, isRecord } from '@/lib/deckInput';
 import { MAX_SIDEBOARD } from '@/lib/deckRules';
 
 import type { PickChange } from '@/lib/changePick';
@@ -10,6 +10,7 @@ import type { Guide } from '@/lib/deckStrategy';
 import type { Aspect, DeckJson } from '@/lib/types';
 
 type Action =
+  | { snapshot: Draft; type: 'trim-name' }
   | { cards: DeckJson; type: 'suggestion' }
   | { pick: PickChange; type: 'switch' }
   | { guide: Guide; type: 'strategy' }
@@ -18,6 +19,8 @@ type Action =
   | { precon: Pick<Draft, 'aspects' | 'cards'>; type: 'precon' }
   | { cardId: string; from: Target; max: number; type: 'move' }
   | { cardId: string; delta: 1 | -1; max: number; target: Target; type: 'quantity' };
+
+type Destination = { url: string } | 'view' | null;
 
 export type Draft = Guide & {
   aspects: Aspect[];
@@ -47,8 +50,29 @@ export function canMoveCopy(draft: Draft, cardId: string, from: Target, max: num
   );
 }
 
+export function deckNavigation(
+  destination: Destination,
+  { dirty, error, id, pending }: { dirty: boolean; error?: Error; id?: string; pending: boolean }
+) {
+  const conflict = error instanceof ApiError && [409, 412].includes(error.status);
+  const confirmed = !!id && !pending && !error;
+  const url =
+    destination === 'view'
+      ? confirmed
+        ? `/decks/${encodeURIComponent(id)}`
+        : null
+      : (destination?.url ?? null);
+  return confirmed && !dirty
+    ? { conflict, followUrl: url, leaveUrl: null }
+    : { conflict, followUrl: null, leaveUrl: url };
+}
+
 export function editDeck(draft: Draft, action: Action): Draft {
   switch (action.type) {
+    case 'trim-name':
+      return draft === action.snapshot && draft.name !== draft.name.trim()
+        ? { ...draft, name: draft.name.trim() }
+        : draft;
     case 'suggestion':
       return { ...draft, cards: action.cards };
     case 'switch': {
@@ -122,13 +146,18 @@ export const saveDeck: SaveDeck = async (draft, id, version, switchHero) => {
   if (id && !version) throw new Error('Reload this deck before saving. Its version is missing.');
   if (id && switchHero) {
     const { description, strategy, ...deck } = draft;
-    return builderImports.apply({
-      currentId: id,
-      deck,
-      guide: { description, strategy },
-      mode: 'switch',
-      version,
-    });
+    try {
+      return await builderImports.apply({
+        currentId: id,
+        deck,
+        guide: { description, strategy },
+        mode: 'switch',
+        version,
+      });
+    } catch (error) {
+      if (error instanceof DeckInputError) throw new ApiError(error.status, error.message);
+      throw error;
+    }
   }
   const response = await fetch(id ? `/api/decks/${encodeURIComponent(id)}` : '/api/builder/save', {
     method: id ? 'PUT' : 'POST',
@@ -136,12 +165,7 @@ export const saveDeck: SaveDeck = async (draft, id, version, switchHero) => {
     body: JSON.stringify({ ...draft, version }),
     redirect: 'manual',
   });
-  if (
-    response.type === 'opaqueredirect' ||
-    response.redirected ||
-    response.status === 401 ||
-    response.status === 302
-  ) {
+  if (needsSignIn(response)) {
     throw new ApiError(401, 'Your session expired. Sign in in another tab, then retry here.');
   }
   const updated = response.headers.get('X-Deck-Version');
@@ -184,10 +208,16 @@ export function useDeckBuilder(
   const [target, setTarget] = useState<Target>('cards');
   const [pending, setPending] = useState<'manual' | 'auto' | null>(null);
   const [failure, setFailure] = useState<{ draft: Draft; error: Error } | null>(null);
-  const inFlight = useRef(false);
-  const [leaveUrl, setLeaveUrl] = useState<string | null>(null);
+  const inFlight = useRef<Promise<boolean> | null>(null);
+  const [destination, setDestination] = useState<Destination>(null);
   const leaving = useRef(false);
   const dirty = heroId !== savedHeroId || !sameDeck(draft, saved);
+  const { conflict, followUrl, leaveUrl } = deckNavigation(destination, {
+    dirty,
+    error: failure?.error,
+    id,
+    pending: !!pending,
+  });
 
   useEffect(() => {
     if (!dirty && !pending) {
@@ -219,11 +249,11 @@ export function useDeckBuilder(
       )
         return;
       event.preventDefault();
-      if (pending !== 'manual') setLeaveUrl(link.href);
+      setDestination({ url: link.href });
     }
     function restore() {
       leaving.current = false;
-      setLeaveUrl(null);
+      setDestination(null);
     }
     window.addEventListener('pageshow', restore);
     window.addEventListener('beforeunload', beforeUnload);
@@ -235,15 +265,33 @@ export function useDeckBuilder(
     };
   }, [dirty, pending]);
 
+  // A link clicked mid-save joins that write. Check the latest committed draft,
+  // not the one captured when the request started, before following it.
+  useEffect(() => {
+    if (!followUrl || leaving.current) return;
+    leaving.current = true;
+    setDestination(null);
+    window.location.assign(followUrl);
+  }, [followUrl]);
+
   function leave(url = leaveUrl) {
-    if (!url) return;
+    if (!url || inFlight.current) return;
     leaving.current = true;
     window.location.assign(url);
   }
 
-  async function save(afterSave?: 'view' | 'auto') {
-    if (inFlight.current) return false;
-    inFlight.current = true;
+  function save(afterSave?: 'view' | 'auto') {
+    if (inFlight.current) return inFlight.current;
+    if (conflict) return Promise.resolve(false);
+    if (afterSave === 'view') setDestination('view');
+    inFlight.current = persist(afterSave).finally(() => {
+      inFlight.current = null;
+      setPending(null);
+    });
+    return inFlight.current;
+  }
+
+  async function persist(afterSave?: 'view' | 'auto') {
     setPending(afterSave === 'auto' ? 'auto' : 'manual');
     setFailure(null);
     const snapshot = { ...draft, name: draft.name.trim() };
@@ -258,31 +306,29 @@ export function useDeckBuilder(
       setSavedHeroId(heroId);
       setVersion(nextVersion);
       setSaved(afterSave === 'auto' ? draft : snapshot);
-      if (afterSave !== 'auto') dispatch({ type: 'name', name: snapshot.name });
+      if (afterSave !== 'auto') dispatch({ type: 'trim-name', snapshot: draft });
       if (!id && !sessionMode)
         history.replaceState(history.state, '', `/build?deck=${encodeURIComponent(nextId)}`);
-      if (afterSave === 'view') {
-        leaving.current = true;
-        window.location.assign(`/decks/${encodeURIComponent(nextId)}`);
-      }
       return true;
     } catch (cause) {
-      if (!(cause instanceof Error)) throw cause;
-      setFailure({ draft, error: cause });
+      setDestination((current) => (current === 'view' ? null : current));
+      setFailure({
+        draft,
+        error: cause instanceof Error ? cause : new Error('Save not confirmed.'),
+      });
       return false;
-    } finally {
-      inFlight.current = false;
-      setPending(null);
     }
   }
 
   function switchPick(pick: PickChange) {
     dispatch({ type: 'switch', pick });
-    setFailure(null);
+    if (!conflict) setFailure(null);
     setTarget('cards');
   }
 
   return {
+    cancelLeave: () => setDestination(null),
+    conflict,
     dirty,
     dispatch,
     draft,
@@ -294,7 +340,6 @@ export function useDeckBuilder(
     save,
     pending,
     saving: pending === 'manual',
-    setLeaveUrl,
     setTarget,
     switchPick,
     target,

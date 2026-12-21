@@ -1,5 +1,5 @@
 import { compareCardNames } from '@/lib/cardFormatting';
-import { cardRoles, createRanker, similarity } from '@/lib/cardIntelligence';
+import { cardRoles, createRanker, ROLES, similarity } from '@/lib/cardIntelligence';
 import { countOwned } from '@/lib/cardPool';
 import { createDeckCatalog } from '@/lib/deckInput';
 import { consolidateCards, isCardLegalForDeck, MAX_DECK_SIZE, validateDeck } from '@/lib/deckRules';
@@ -9,13 +9,14 @@ import { applySwaps, optimizeTeam, playableFor } from '@/lib/teamOptimizer';
 
 import type { SuggestionsProps } from '@/components/builder/Suggestions';
 import type { BuilderCard } from '@/lib/builder-data';
-import type { Feedback } from '@/lib/recommendationContext';
+import type { Feedback, RecommendationData } from '@/lib/recommendationContext';
 import type { TeamSwap } from '@/lib/teamOptimizer';
 
 type Input = Pick<
   SuggestionsProps,
-  'data' | 'me' | 'modules' | 'pool' | 'products' | 'seats' | 'villain'
+  'me' | 'modules' | 'pool' | 'products' | 'seats' | 'villain'
 > & {
+  data: RecommendationData;
   team: boolean;
 };
 
@@ -102,6 +103,24 @@ export function createSuggestionPlan({
     ...seats.flatMap((s) => s.hero.identities?.map((face) => face.name) ?? []),
   ]);
 
+  function supply(card: BuilderCard) {
+    if (products === null) return null;
+    return team ? sharedCopies(card, products) : countOwned(card, packs);
+  }
+
+  function compare(id: string) {
+    const card = cardLookup.get(id);
+    if (!card) return null;
+    const scores = cardRoles(card);
+    return {
+      card,
+      roles: ROLES.filter((role) => scores[role] >= 0.5),
+      supply: supply(card),
+      uniqueInUse: card.isUnique && unique.has(card.name),
+      used: used.get(card.id) ?? 0,
+    };
+  }
+
   function fit(id: string, card: BuilderCard, replacing?: BuilderCard, feedback?: Feedback) {
     const base = rankers.get(id)!(card);
     const extra = context.adjust(id, card, feedback);
@@ -127,10 +146,8 @@ export function createSuggestionPlan({
       if (delta <= 0) continue;
       const card = cardLookup.get(cardId)!;
       if (card.isUnique && unique.has(card.name)) return null;
-      if (products !== null) {
-        const available = team ? sharedCopies(card, products) : countOwned(card, packs);
-        if ((used.get(cardId) ?? 0) + delta > available) return null;
-      }
+      const available = supply(card);
+      if (available !== null && (used.get(cardId) ?? 0) + delta > available) return null;
     }
     return next;
   }
@@ -161,12 +178,17 @@ export function createSuggestionPlan({
 
   const plan =
     team && products
-      ? optimizeTeam(seats, pool, products, (id, card, replacing) => fit(id, card, replacing).score)
+      ? optimizeTeam(
+          seats.map(({ sideboard: _sideboard, ...shared }) => shared),
+          pool,
+          products,
+          (id, card, replacing) => fit(id, card, replacing).score
+        )
       : { conflicts: [], swaps: [] };
   const swaps = plan.swaps.map((swap) => {
     const to = cardLookup.get(swap.to)!;
     const match = fit(swap.seatId, to, cardLookup.get(swap.from));
-    return { ...swap, reason: match.reason };
+    return { ...swap, conflict: swap.reason, reason: match.reason };
   });
   const own = swaps.filter(({ seatId }) => seatId === me);
   const stamp = JSON.stringify([
@@ -185,9 +207,11 @@ export function createSuggestionPlan({
   return {
     byName,
     cardLookup,
+    compare,
     conflicts: plan.conflicts,
     coverage,
     current,
+    discussion: plan.conflicts.filter(({ resolved }) => !resolved),
     insights: context.insights,
     mine,
     name,

@@ -32,7 +32,8 @@ export function CardDetails({
   children,
   count,
   countLabel = 'deck',
-}: Pick<Props, 'card' | 'count' | 'countLabel'> & { children?: ReactNode }) {
+  stacked,
+}: Pick<Props, 'card' | 'count' | 'countLabel'> & { children?: ReactNode; stacked?: boolean }) {
   const landscape = card.type === 'player_side_scheme';
   const traits = formatTraits(card.traits);
   return (
@@ -57,7 +58,7 @@ export function CardDetails({
           </span>
         )}
       </div>
-      <div className={cn('grid gap-4', !landscape && 'sm:grid-cols-[1fr_1.4fr]')}>
+      <div className={cn('grid gap-4', !landscape && !stacked && 'sm:grid-cols-[1fr_1.4fr]')}>
         <div className={cn('mx-auto w-full space-y-3', !landscape && 'max-w-64')}>
           <CardImage card={card} className="w-full" loading="eager" />
           {children}
@@ -146,6 +147,7 @@ function CopySelector({
 }
 
 type Props = {
+  action?: ReactNode;
   card: CardTileCard;
   /** A compact trigger can share the tile's hover preview and details dialog. */
   children?: ReactNode;
@@ -177,6 +179,7 @@ type Props = {
  *  - Add is a separate button, never nested inside the details trigger.
  */
 export default function CardTile({
+  action,
   card,
   children,
   className,
@@ -202,9 +205,8 @@ export default function CardTile({
   const [preview, setPreview] = useState(false);
   const [index, setIndex] = useState(0);
   const { destination, trigger } = useCardPickup();
-  const aspect = displayAspect(card);
-  const formattedText = card.text ? formatCardText(card.text) : '';
-  const traits = formatTraits(card.traits);
+  const formattedText = preview && card.text ? formatCardText(card.text) : '';
+  const traits = preview ? formatTraits(card.traits) : [];
   const canAdd = !!onAdd && !disabled;
   const inDeck = count && count > 0 ? count : 0;
   const stackSize = copies?.length ?? card.quantity;
@@ -326,7 +328,7 @@ export default function CardTile({
               side={children ? 'left' : 'right'}
             >
               <div className="flex flex-wrap items-center gap-1.5">
-                <AspectChip aspect={aspect} size="xs" />
+                <AspectChip aspect={displayAspect(card)} size="xs" />
                 <TypeChip size="xs" type={card.type} />
                 {card.isUnique ? (
                   <span className="mc-badge" data-size="xs">
@@ -365,6 +367,7 @@ export default function CardTile({
             <Plus className="size-4" />
           </button>
         )}
+        {action}
       </Wrapper>
 
       <Dialog onOpenChange={setOpen} open={open}>

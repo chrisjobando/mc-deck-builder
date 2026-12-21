@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-import { ApiError } from '@/lib/clientFetch';
+import { ApiError, needsSignIn } from '@/lib/clientFetch';
 import { isRecord } from '@/lib/deckInput';
 
 import type { CollectionSettings } from '@/lib/packs';
@@ -33,12 +33,7 @@ async function update(url: string, data: ProfileEdit | CollectionSettings) {
     body: JSON.stringify(data),
     redirect: 'manual',
   });
-  if (
-    response.type === 'opaqueredirect' ||
-    response.redirected ||
-    response.status === 302 ||
-    response.status === 401
-  ) {
+  if (needsSignIn(response)) {
     throw new ApiError(401, 'Your session expired. Sign in in another tab and retry here.');
   }
   const result: unknown = response.headers.get('content-type')?.includes('application/json')

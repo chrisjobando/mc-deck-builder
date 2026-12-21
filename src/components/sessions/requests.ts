@@ -1,7 +1,8 @@
-import { ApiError } from '@/lib/clientFetch';
+import { ApiError, needsSignIn } from '@/lib/clientFetch';
 import { isRecord } from '@/lib/deckInput';
 import { isDeckJson } from '@/lib/deckRules';
 import { isMode } from '@/lib/lobby';
+import { kitHeroes } from '@/lib/sessionBuild';
 import { inviteCode, STATUS_LABEL } from '@/lib/sessionConstants';
 
 import type { SaveDeck } from '@/components/builder/useDeckBuilder';
@@ -10,6 +11,8 @@ import type { SessionStatus } from '@/lib/db';
 import type { DraftPick } from '@/lib/heroDraft';
 import type { LobbySettings } from '@/lib/lobby';
 import type { LobbySnapshot } from '@/lib/sessions';
+
+export type LobbyView = 'builder' | 'lobby';
 
 export type PreparedSeat = {
   hero: string;
@@ -68,16 +71,50 @@ export async function joinLobby(code: string): Promise<string | PreparedSeat[]> 
   return code;
 }
 
-export async function readLobby(code: string, signal: AbortSignal): Promise<LobbySnapshot> {
-  const result = await request(`/api/sessions/${code}`, { signal, cache: 'no-store' });
-  if (!snapshot(result, code)) throw new Error('Could not refresh the lobby.');
+export async function readLobby(
+  code: string,
+  signal: AbortSignal,
+  view: LobbyView = 'lobby',
+  previous?: LobbySnapshot
+): Promise<LobbySnapshot> {
+  const params = new URLSearchParams({ view });
+  if (
+    view === 'builder' &&
+    previous?.inviteCode === code &&
+    previous.kitVersion &&
+    previous.signatures.length
+  ) {
+    params.set('kitVersion', previous.kitVersion);
+    params.set('heroes', kitHeroes(previous.participants));
+  }
+  const result = await request(`/api/sessions/${code}?${params}`, { signal, cache: 'no-store' });
+  const reuse = view === 'builder' && result.signatures === undefined;
+  if (view === 'lobby') {
+    result.signatures = [];
+    result.kitVersion = null;
+    if (Array.isArray(result.progress)) {
+      result.progress = result.progress.map((p) =>
+        isRecord(p) ? { ...p, cards: [], uniqueNames: [] } : p
+      );
+    }
+  } else if (reuse) {
+    result.signatures = previous?.signatures;
+  }
+  if (
+    !snapshot(result, code) ||
+    (previous && result.id !== previous.id) ||
+    (reuse &&
+      (!result.kitVersion ||
+        result.kitVersion !== params.get('kitVersion') ||
+        kitHeroes(result.participants) !== params.get('heroes')))
+  )
+    throw new Error('Could not refresh the lobby.');
   return result;
 }
 
 async function request(path: string, init: RequestInit) {
   const res = await fetch(path, { ...init, redirect: 'manual' });
-  if (res.type === 'opaqueredirect' || res.redirected || res.status === 401 || res.status === 302)
-    throw new ApiError(401, 'Your session expired. Sign in to continue.');
+  if (needsSignIn(res)) throw new ApiError(401, 'Your session expired. Sign in to continue.');
   const body: unknown = res.headers.get('content-type')?.includes('application/json')
     ? await res.json()
     : null;
@@ -141,6 +178,8 @@ export async function seatAction(code: string, action: SeatAction) {
 function snapshot(data: Record<string, unknown>, code: string): data is LobbySnapshot {
   return (
     data.inviteCode === code &&
+    typeof data.hasResult === 'boolean' &&
+    (data.kitVersion === null || typeof data.kitVersion === 'string') &&
     typeof data.name === 'string' &&
     typeof data.hostId === 'string' &&
     typeof data.status === 'string' &&
@@ -167,6 +206,7 @@ function snapshot(data: Record<string, unknown>, code: string): data is LobbySna
       (p) =>
         isRecord(p) &&
         typeof p.userId === 'string' &&
+        (p.heroCardId === null || typeof p.heroCardId === 'string') &&
         Array.isArray(p.reserved) &&
         Array.isArray(p.aspects) &&
         typeof p.isLocked === 'boolean'

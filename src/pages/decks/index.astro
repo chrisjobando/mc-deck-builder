@@ -12,7 +12,7 @@ Astro.response.headers.set('Cache-Control', 'private, no-store');
 const user = await getUser(Astro);
 if (!user?.id) return Astro.redirect(signInWithReturn(Astro.url.pathname + Astro.url.search));
 
-const [library, collection] = await Promise.all([loadDeckLibrary(user.id), getUserCollection(user.id)]);
+const [library, collection] = await Promise.all([loadDeckLibrary(user.id), getUserCollection(Astro)]);
 const heroes = library.heroes.map(({ id, name, isMultiAspect, packName }) => ({
   id, name, isMultiAspect, packName,
 }));

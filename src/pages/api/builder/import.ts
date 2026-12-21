@@ -168,7 +168,7 @@ export const POST: APIRoute = async (context) => {
         )
       )
         throw new DeckInputError('A teammate has already locked this hero.', {}, 409);
-      const { collectionCodes } = await computeSessionCollection(session, []);
+      const { collectionCodes } = computeSessionCollection(session);
       const issue = pickError(hero, aspects, true, new Set(collectionCodes));
       if (issue) throw new DeckInputError(issue);
       const saved = await save(tx);

@@ -15,7 +15,7 @@ A deck builder for the Marvel Champions LCG. Browse heroes and player cards and 
 Use Node.js 22.23.4 or later in the 22.x line, or Node.js 24+. For a new database, [enable the `vector` extension](prisma/enable-pgvector.sql) before running `pnpm exec prisma db push`. The schema retains the `vector(768)` column on `document_chunks` to preserve existing rules data.
 
 ```sh
-pnpm install
+pnpm install --frozen-lockfile
 cp .env.example .env   # fill in your credentials
 pnpm exec prisma generate
 pnpm dev
@@ -36,16 +36,22 @@ Check the following at desktop and phone widths. A local demo with browser stora
 3. **Build:** Start from scratch and from a starter. Check Spider-Woman’s aspect balance and Adam Warlock’s one-copy limit. Move a card to the sideboard and back; deck size and printed resources should return to their original values.
 4. **Import and save:** Try a MarvelCDB URL, a decklist ID and a text list. Correct a missing card without losing the list. Reopen the private deck after saving. With unsaved changes, choose **Keep editing** when leaving. If sign-in expires, the failed save should keep the edits for retry.
 5. **Share:** Check the deck link in a separate signed-out browser before publishing, while public and after making it private again. Only the public view should load. A second account must not be able to edit the deck.
+6. **Multiplayer:** Switch seats before and during autosave. A failed save must keep the draft. Reconnect after another player changes a pick or protects a card and check that the team plan reflects it.
+7. **Games:** Enter private notes, go back and select a completed session. Its shared notes should start blank. Return to the private game and check that your notes are still there.
 
 ## Environment Variables
 
-| Variable                                  | Description                               |
-| ----------------------------------------- | ----------------------------------------- |
-| `DATABASE_URL`                            | Supabase PostgreSQL connection string     |
-| `AUTH_SECRET`                             | Random secret for Auth.js session signing |
-| `AUTH_TRUST_HOST`                         | Set to `true`                             |
-| `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET`   | Google OAuth credentials                  |
-| `AUTH_DISCORD_ID` / `AUTH_DISCORD_SECRET` | Discord OAuth credentials                 |
+| Variable                                      | Description                               |
+| --------------------------------------------- | ----------------------------------------- |
+| `DATABASE_URL`                                | Supabase PostgreSQL connection string     |
+| `AUTH_SECRET`                                 | Random secret for Auth.js session signing |
+| `AUTH_TRUST_HOST`                             | Set to `true`                             |
+| `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET`       | Google OAuth credentials                  |
+| `AUTH_DISCORD_ID` / `AUTH_DISCORD_SECRET`     | Discord OAuth credentials                 |
+| `PUSHER_APP_ID` / `PUSHER_SECRET`             | Optional server-only Pusher credentials   |
+| `PUBLIC_PUSHER_KEY` / `PUBLIC_PUSHER_CLUSTER` | Optional browser channel configuration    |
+
+For live session updates, set all four Pusher values for the same app, or omit all four to use polling. Never expose the server secret to the browser. Channel messages are invalidations, not deck lists.
 
 ## Commands
 
@@ -67,6 +73,8 @@ Open the account menu (on phones, **Menu**) and choose **Profile & settings** (`
 
 In **My collection** (`/collection`), search by product, cycle, hero or alter-ego. Select individual products or a whole cycle. **Select shown** and **Clear shown** affect only visible results. Open the missing player card list to see which products contain a card.
 
+With tracking enabled, choose **Check a saved deck** to see which packs would cover the most missing copies in its main deck. The comparison uses your current product selections, even before saving. Each pack is evaluated separately; overlapping counts don’t add up. The hero kit and sideboard are excluded.
+
 The Core Set is always included. With **Track my collection** on, saving even just the Core Set turns on **Owned only** by default in the builder. Turn tracking off and save to hide ownership filters, counts and deck checks without losing your product selections. The Deadpool pack still unlocks the Pool aspect when tracking is off. Player card totals count distinct cards, not copies.
 
 **My decks** and individual deck pages compare the hero kit, main deck and sideboard with your own collection, even when viewing someone else's public deck. Select **Missing** to see the shortfall and which products supply each card. Matching reprints count together. Missing copies do not affect deck legality.
@@ -81,6 +89,10 @@ For a completed multiplayer session, the host logs one result for everyone. The 
 
 Use **Filters** to narrow history and **Performance → Group by** to compare records by your hero, saved deck, villain, difficulty or month. Win rate is wins divided by games in the selection. Manual games without a deck are excluded from the deck breakdown.
 
+**Older** and **Newer** page through 20 results at a time. Totals cover all matching games, not just the page. The private `GET /api/games/history` endpoint supplies these pages; `GET /api/games/options` loads logging choices when the form opens. Going back within the form keeps private notes separate from each session’s shared notes. Closing the form discards the draft.
+
+Expand a result and choose **Log rematch** to start a manual entry with the same heroes, aspects and encounter setup. It starts with today’s date, no result and empty notes. It does not reuse the previous session or copy anyone’s saved deck.
+
 Database setup: review the Prisma schema diff and apply the `games` and `game_players` tables with approval. After `pnpm exec prisma db push`, run `pnpm exec prisma db execute --file prisma/enable-game-rls.sql` and `pnpm exec prisma generate` before deployment. The app uses authenticated server routes, not direct Supabase client policies. The server database role must own these tables or have permission to bypass row-level security.
 
 ### Campaigns
@@ -88,6 +100,8 @@ Database setup: review the Prisma schema diff and apply the `games` and `game_pl
 Open **Games → Campaigns → New campaign** and choose a box. Name the run to distinguish it from other plays of the same box. For **Fear No Evil**, select villains in play order; select a villain again to remove it. Kingpin is always last.
 
 Choose **Log attempt** to record the current scenario. A loss counts as an attempt and keeps the same scenario open. A win unlocks the next one. Expand a game to read its notes. To undo a win, remove any results from later scenarios first.
+
+**Archive** hides a campaign from the list for this account in this browser. Use **Show archived → Restore** to bring it back. Archiving never deletes games or changes campaign progress.
 
 For group play, choose **New multiplayer session** from a campaign, or start or resume a campaign in **Multiplayer → New session**. The host logs the completed session once. Only the owner sees the campaign; teammates see the shared game and notes. If another game has already advanced the campaign, the older session can still be logged separately.
 
@@ -105,13 +119,13 @@ Picking a villain fills in the main scheme’s recommended modular sets, not fix
 
 The host can **Edit setup** while the session is in the lobby. **Combined** includes each owned product once. **Count duplicates** counts one copy per owner. **One collection** starts with the host’s products and can switch to a participant after they join. Players without an active collection contribute only the Core Set. Expand the shared collection to see product totals.
 
-Players, picks and setup refresh automatically via Pusher when configured, with periodic refresh as a fallback.
+Search sessions by name, invite code or villain, or filter by stage. The lobby summarizes recent changes after a refresh. Connected rooms still check periodically, and switch to more frequent polling when the subscription drops. The session API keeps its default response; `?view=lobby` omits card lists and `?view=builder` can reuse signature cards when both the selected heroes and kit version match.
 
 ### Prepare a table on one account
 
 As host, use **Add seat** in the lobby or draft to name each extra player. The limit is four seats including yours. Extra seats don’t multiply your collection. In the draft, use **Picking for** to choose and lock each hero and its aspects. Start building when all picks are locked.
 
-Use **Build deck** in the lineup or **Switch deck** in the builder. Each seat has its own deck in your library. You can import a list, use a starter or build from scratch. Wait for **Saved** before switching. Nobody else needs an account if you manage all the decks.
+Use **Build deck** in the lineup or **Switch deck** in the builder. Each seat has its own deck in your library. You can import a list, use a starter or build from scratch. Choose **Save & switch** to keep pending changes. If a save is already running, switching waits for it. Nobody else needs an account if you manage all the decks.
 
 To hand off a saved seat during building, give your friend the invite code. Even at a full table they can sign in, choose **Join**, select the seat and **Request seat**. Review their display name and the deck in the lobby, then approve or decline. They choose **Check approval** to enter. Approval gives them a private copy of the main deck, not your sideboard or strategy. Your original stays in your library and is no longer linked to that seat. The new player contributes their own collection according to the session settings.
 
@@ -135,17 +149,21 @@ Use the session name to return to the lobby. The host can **Complete session** o
 
 ### Suggestions and shared card conflicts
 
-Open **Team & suggestions → Team plan** to see which decks need the same cards. Expand a deck to see its main list. **Protect** keeps a saved card out of proposed cuts. It doesn’t create more copies or prevent a player from editing their own list.
+Open **Team & suggestions → Team plan**. **My actions** shows swaps for the current seat, **Needs discussion** shows conflicts the planner couldn't resolve, and **All** includes every warning. Choose **Compare** to see the cost, resources, roles and available copies for a swap. Expand **Team decks & protection** to see main lists. **Protect** keeps a saved card out of proposed cuts. It doesn’t create more copies or prevent a player from editing their own list.
 
 The planner considers the whole table at once, including equivalent printings, remaining copies, protected cards and fixed signatures. It favors resolving more conflicts, then retaining cards where a replacement would be a worse fit. Unique titles and matching identity names are conservative warnings, not automatic legality failures. Check subtitles and conditional effects yourself. Some shortages may need discussion, especially with multiple aspect restrictions. **Review my swaps** only changes the active deck after confirmation. Other seats review their own suggestions. Recheck the plan after saves; it uses teammates’ latest synced lists.
 
 In **My suggestions** (or **Suggestions** when building solo), choose an addition or a one-copy replacement. Solo builders can choose a villain; sessions use the shared setup. Role estimates and scenario priorities come from printed stats, text cues and selected encounter sets. Expert mode adds defensive weight even when the difficulty cards aren’t synced. This is not a game simulator or a win predictor.
 
-The browser ranks cards locally. It uses the signed-in player’s repeated choices from up to 50 recent saved game lists and remembers accepted and dismissed suggestions per account in this browser. **Reset preferences** clears browser feedback, not game history. Neither personal signal influences the shared plan.
+The browser ranks cards locally. The private `/api/builder/recommendations` read starts on demand, not when the editor loads. Personal suggestions use repeated choices from up to 50 recent saved game lists and remember accepted and dismissed suggestions per account in this browser. **Reset preferences** in suggestions or **Profile & settings** clears browser feedback, not game history. The team plan doesn’t request personal history or use either personal signal.
 
 To retrain after catalog or starter updates, run `pnpm exec tsx scripts/train-recommendations.ts` against a synced database. This reads only the catalog and curated starters, reports held-out comparisons by product and rewrites `src/lib/recommendationModel.ts`. Review the generated weights before publishing. The score measures how well the model ranks omitted starter cards against alternatives, not gameplay outcomes. No external inference service is required.
 
 ## Deck data
+
+In **Browse**, choose **Compare** and select two cards to inspect them side by side. **Include hero cards** fetches the hero sets on demand. In **Heroes** and the builder’s hero picker, **Starter available** and **Owned only** narrow the list without changing deck rules.
+
+Filter **My decks** by name, hero or legality. On a deck page, **Copy card list** provides separate main-deck and sideboard lists using card codes. Import one pile at a time with the matching hero and aspects. Signature cards are added automatically.
 
 Sign in at `/build` to choose a hero, or use `/build?hero=01001a` to start with Spider-Man. Choose the required aspects or load a starter when available. Selecting a card opens its details; use the separate plus and minus buttons to change quantities. The deck panel stays alongside the pool on desktop and opens from **View deck** on mobile.
 
@@ -213,7 +231,9 @@ Hero set grids and Browse stack matching hero cards in printed order. Select a n
 
 In Browse, **All packs** shows the total printed copies of a card across products, not a deck limit or your owned quantity. Open **All packs** (on phones, **Filters → Packs**) to search and select multiple packs. Cards from any selected pack appear once, with the badge showing the combined quantity from those packs. **Available in** highlights the selected packs in the full breakdown. **Clear packs** restores all products without clearing your other filters. Identical reprints share one representative stack; hero-set copies keep their individual artwork and resources.
 
-Sync cards before starter decks. For databases synced before the Spider-Woman fix, preview `pnpm db:sync --pack trors --only deck --dry-run`, then run it without `--dry-run` after confirming the target. This links her four aspect-colored events to her signature kit. To add a starter, map its hero code to a published MarvelCDB decklist ID in `scripts/sync-precons.ts`. The preview checks the hero, signature quantities and deck rules. Invalid lists are reported and skipped without replacing saved starters.
+Sync cards before starter decks. **`--pack` is additive:** explicitly named packs are revisited alongside any new or changed products. A partial `--only` run never marks a whole pack current. Previously skipped data isn't repaired automatically. Review the printed pack and phase list, confirm the target and get approval before writing. Corrected encounter names, pack labels and art are picked up on a revisit. Use `pnpm db:sync --images-only --dry-run` to check the mode without applying artwork. An approved images-only run updates differing overrides without fetching MarvelCDB.
+
+For databases synced before the Spider-Woman fix, preview `pnpm db:sync --pack trors --only deck --dry-run`. This targets the links between her four aspect-colored events and her signature kit. To add a starter, map its hero code to a published MarvelCDB decklist ID in `scripts/sync-precons.ts`. The preview checks the hero, signature quantities and deck rules. Missing lists (404/410) are reported together in dry runs, with a nonzero exit. Write mode still stops on fetch failures before replacing any starters.
 
 For an existing catalog missing SP//dr, preview `pnpm db:sync --pack spdr --dry-run` and apply the approved sync. The pack feed omits Peni Parker, so the script also fetches her individual card and its permanent upgrade. Preview just that hero’s starter with `pnpm db:sync-precons --hero 31001a --dry-run` before running the same command without `--dry-run`.
 

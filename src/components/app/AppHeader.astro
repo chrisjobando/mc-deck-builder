@@ -5,8 +5,10 @@ import MobileNav from '@/components/app/MobileNav';
 import ThemePicker from '@/components/app/ThemePicker.astro';
 import UserMenu from '@/components/app/UserMenu';
 import { getUserWithAdmin } from '@/lib/auth';
+import { signInWithReturn } from '@/lib/clientFetch';
 
 const user = await getUserWithAdmin(Astro);
+const menu = user && { name: user.name, email: user.email, image: user.image, isAdmin: user.isAdmin };
 const currentPath = Astro.url.pathname + Astro.url.search;
 
 const navItems = [
@@ -47,10 +49,12 @@ function isActive(href: string) {
     <div class="ml-auto flex items-center gap-1 @5xl:gap-5">
       {!user && <ThemePicker />}
       <div class="hidden @5xl:block">
-        <UserMenu client:load currentPath={currentPath} user={user} />
+        {menu ? (Astro.url.pathname === '/profile' ? <UserMenu client:load user={menu} /> : <UserMenu client:visible user={menu} />) : (
+          <a class="ob-button px-5" href={signInWithReturn(currentPath)}><span>Sign in</span></a>
+        )}
       </div>
       <div class="@5xl:hidden">
-        <MobileNav client:load currentPath={currentPath} navItems={navItems.map(({href,label})=>({href,label}))} user={user} />
+        <MobileNav client:visible currentPath={currentPath} navItems={navItems.map(({href,label})=>({href,label}))} user={user && { isAdmin: user.isAdmin }} />
       </div>
     </div>
   </div>

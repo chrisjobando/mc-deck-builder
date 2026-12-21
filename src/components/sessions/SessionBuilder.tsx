@@ -4,16 +4,19 @@ import DeckBuilder from '@/components/builder/DeckBuilder';
 import { LobbyError } from '@/components/sessions/LobbyForm';
 import { saveSessionDeck, seatAction } from '@/components/sessions/requests';
 import { useLobby } from '@/components/sessions/useLobby';
+import { unpackPool } from '@/lib/builderPool';
 import { sameAspects, teamAvailability } from '@/lib/sessionBuild';
 
 import type { ComponentProps } from 'react';
 
 import type { readLobby } from '@/components/sessions/requests';
+import type { BuilderPool } from '@/lib/builderPool';
 import type { LobbySnapshot } from '@/lib/sessions';
 
-type Props = Omit<ComponentProps<typeof DeckBuilder>, 'collection' | 'team' | 'onSave'> & {
+type Props = Omit<ComponentProps<typeof DeckBuilder>, 'collection' | 'team' | 'onSave' | 'pool'> & {
   onRead?: typeof readLobby;
   onSave?: typeof saveSessionDeck;
+  pool: BuilderPool;
   room: LobbySnapshot;
   seatId?: string;
   userId: string;
@@ -22,13 +25,15 @@ type Props = Omit<ComponentProps<typeof DeckBuilder>, 'collection' | 'team' | 'o
 export default function SessionBuilder({
   onRead,
   onSave = saveSessionDeck,
+  pool: packed,
   room,
   seatId,
   userId,
   ...builder
 }: Props) {
-  const { session, error, refresh } = useLobby(room, onRead);
-  const { initial, pool, precon } = builder;
+  const { session, error, recap, refresh } = useLobby(room, onRead, 'builder');
+  const { initial, precon } = builder;
+  const pool = useMemo(() => unpackPool(packed), [packed]);
   const availability = useMemo(
     () =>
       teamAvailability(
@@ -71,6 +76,11 @@ export default function SessionBuilder({
   return (
     <div className="space-y-3">
       {error && <LobbyError error={error} />}
+      {recap && !closed && !error && (
+        <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]" role="status">
+          {recap}
+        </p>
+      )}
       {closed && (
         <p className="ob-notice" role="status">
           Building is closed. New changes can’t be saved until the host reopens it.{' '}
@@ -83,6 +93,7 @@ export default function SessionBuilder({
         {...builder}
         collection={{ collectionTracking: true, ownedPacks: Object.keys(session.productCounts) }}
         onSave={(draft, id, version) => onSave(session.inviteCode, draft, id, version, seatId)}
+        pool={pool}
         precon={precon && sameAspects(initial.aspects, precon.aspects) ? precon : undefined}
         team={{
           availability,

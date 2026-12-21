@@ -131,6 +131,8 @@ export function useCardPickup<T extends HTMLElement = HTMLButtonElement>(returnT
     (dialog: HTMLDivElement | null) => {
       if (!dialog) return;
       returning.current?.();
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+      if (reduced.matches || !dialog.animate) return;
       const source = sourceImage(trigger.current);
       const target = dialog.querySelector<HTMLImageElement>('.mc-tilt img');
       if (!target) return;
@@ -143,6 +145,7 @@ export function useCardPickup<T extends HTMLElement = HTMLButtonElement>(returnT
         if (dialog.dataset.state !== 'closed') return;
         observer.disconnect();
         finish?.();
+        if (reduced.matches) return;
         const art = dialog.querySelector<HTMLImageElement>('.mc-tilt img');
         const home = sourceImage(returnTo ?? trigger.current);
         if (!art?.naturalWidth || !home || !visible(art, dialog) || !visible(home)) return;

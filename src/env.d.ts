@@ -10,9 +10,10 @@ interface ImportMetaEnv {
   readonly AUTH_SECRET: string;
   readonly AUTH_TRUST_HOST: string;
   readonly DATABASE_URL: string;
-  readonly SUPABASE_PUBLISHABLE_KEY: string;
-  readonly SUPABASE_SECRET_KEY: string;
-  readonly SUPABASE_URL: string;
+  readonly PUBLIC_PUSHER_CLUSTER?: string;
+  readonly PUBLIC_PUSHER_KEY?: string;
+  readonly PUSHER_APP_ID?: string;
+  readonly PUSHER_SECRET?: string;
 }
 
 interface ImportMeta {

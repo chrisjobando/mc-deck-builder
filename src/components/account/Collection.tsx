@@ -1,6 +1,7 @@
 import { ArrowLeft, Check, ChevronDown, Lock, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
+import DeckGaps from '@/components/account/DeckGaps';
 import { saveCollection, useUnsavedSettings } from '@/components/account/settings';
 import SettingsActions from '@/components/account/SettingsActions';
 import {
@@ -41,10 +42,7 @@ export default function Collection({ cards, heroes, initial, onSave = saveCollec
   useUnsavedSettings(dirty || busy);
 
   const missing = useMemo(
-    () =>
-      cards
-        .filter((card) => !card.packCodes.some((code) => owned.has(code)))
-        .sort((a, b) => compareCardNames(a.name, b.name)),
+    () => cards.filter((card) => !card.packCodes.some((code) => owned.has(code))),
     [cards, owned]
   );
   const heroCount = heroes.filter((hero) => hero.packCode && owned.has(hero.packCode)).length;
@@ -113,7 +111,13 @@ export default function Collection({ cards, heroes, initial, onSave = saveCollec
           <div className="flex items-baseline justify-between gap-2">
             <h2 className="text-lg font-semibold">Owned products</h2>
             <strong className="tabular-nums" role="status">
-              {selected.length} / {ALL_PACKS.length}
+              <span
+                className="inline-block motion-safe:animate-[mc-appear_var(--ob-select)_ease-out]"
+                key={selected.length}
+              >
+                {selected.length}
+              </span>{' '}
+              / {ALL_PACKS.length}
             </strong>
           </div>
           <Progress
@@ -135,7 +139,10 @@ export default function Collection({ cards, heroes, initial, onSave = saveCollec
               </dd>
             </div>
           </dl>
-          <MissingCards cards={missing} />
+          <div className="flex flex-col items-start gap-x-4 sm:flex-row sm:flex-wrap lg:flex-col">
+            <MissingCards cards={missing} />
+            {tracking && <DeckGaps owned={owned} />}
+          </div>
           <div className="border-t pt-2">
             <label className="ob-choice">
               <input
@@ -320,18 +327,8 @@ export default function Collection({ cards, heroes, initial, onSave = saveCollec
 }
 
 function MissingCards({ cards }: { cards: Card[] }) {
-  const [query, setQuery] = useState('');
-  const [limit, setLimit] = useState(20);
-  const matches = cards.filter((card) =>
-    card.name.toLowerCase().includes(query.trim().toLowerCase())
-  );
   return (
-    <Dialog
-      onOpenChange={() => {
-        setQuery('');
-        setLimit(20);
-      }}
-    >
+    <Dialog>
       <DialogTrigger className="mc-action" disabled={!cards.length}>
         {cards.length ? (
           <>
@@ -348,43 +345,56 @@ function MissingCards({ cards }: { cards: Card[] }) {
         <DialogDescription>
           Cards not in your selection. Owning any listed pack adds that card. Reprints count once.
         </DialogDescription>
-        <input
-          aria-label="Search missing cards"
-          className="ob-control shrink-0"
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setLimit(20);
-          }}
-          placeholder="Search by card name"
-          type="search"
-          value={query}
-        />
-        <div className="min-h-0 overflow-y-auto overscroll-contain">
-          <ul className="divide-y">
-            {matches.slice(0, limit).map((card) => (
-              <li className="py-2" key={card.id}>
-                <strong className="block text-sm">{card.name}</strong>
-                <span className="text-sm text-muted-foreground">
-                  {card.packCodes
-                    .map((code) => ALL_PACKS.find((p) => p.code === code)?.name ?? code)
-                    .join(' · ')}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {!matches.length && (
-            <p className="py-4" role="status">
-              No matching cards.
-            </p>
-          )}
-          {matches.length > limit && (
-            <button className="mc-action" onClick={() => setLimit(limit + 20)} type="button">
-              Show more ({matches.length - limit} remaining)
-            </button>
-          )}
-        </div>
+        <MissingList cards={cards} />
       </DialogContent>
     </Dialog>
+  );
+}
+
+function MissingList({ cards }: { cards: Card[] }) {
+  const [query, setQuery] = useState('');
+  const [limit, setLimit] = useState(20);
+  const sorted = useMemo(() => cards.toSorted((a, b) => compareCardNames(a.name, b.name)), [cards]);
+  const term = query.trim().toLowerCase();
+  const matches = term ? sorted.filter((card) => card.name.toLowerCase().includes(term)) : sorted;
+  return (
+    <>
+      <input
+        aria-label="Search missing cards"
+        className="ob-control shrink-0"
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setLimit(20);
+        }}
+        placeholder="Search by card name"
+        type="search"
+        value={query}
+      />
+      <div className="min-h-0 overflow-y-auto overscroll-contain">
+        <ul className="divide-y">
+          {matches.slice(0, limit).map((card) => (
+            <li className="py-2" key={card.id}>
+              <strong className="block text-sm">{card.name}</strong>
+              <span className="text-sm text-muted-foreground">
+                {card.packCodes
+                  .map((code) => ALL_PACKS.find((p) => p.code === code)?.name ?? code)
+                  .join(' · ')}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {!matches.length && (
+          <p className="py-4" role="status">
+            No matching cards.
+          </p>
+        )}
+        {matches.length > limit && (
+          <button className="mc-action" onClick={() => setLimit(limit + 20)} type="button">
+            Show more ({matches.length - limit} remaining)
+          </button>
+        )}
+      </div>
+    </>
   );
 }
 

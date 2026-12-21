@@ -6,6 +6,7 @@ import CardGrid from '@/components/cards/CardGrid';
 import HeroHeaderStrip from '@/components/cards/HeroHeaderStrip';
 import PageShell from '@/layouts/PageShell.astro';
 import { getUser } from '@/lib/auth';
+import { loadHeroCards } from '@/lib/builder-data';
 import { signInWithReturn } from '@/lib/clientFetch';
 import { prisma } from '@/lib/db';
 import { displayHeroName } from '@/lib/heroForms';
@@ -16,13 +17,23 @@ const { slug } = Astro.params;
 const id = slug?.split('-').pop();
 
 const record = id
-  ? await prisma.heroCard.findUnique({ where: { id }, include: { identities: true } })
+  ? await prisma.heroCard.findUnique({
+      where: { id },
+      select: {
+        health: true,
+        id: true,
+        name: true,
+        packName: true,
+        identities: { omit: { dataHash: true, heroId: true } },
+      },
+    })
   : null;
 
 if (!record) {
   return Astro.rewrite('/404');
 }
-const hero = { ...record, name: displayHeroName(record) };
+const { identities, ...summary } = record;
+const hero = { ...summary, name: displayHeroName(summary) };
 
 // Redirect to the canonical slug if the name portion differs.
 const canonical = heroSlug(hero.name, hero.id);
@@ -30,13 +41,7 @@ if (canonical !== slug) {
   return Astro.redirect(`/heroes/${canonical}`, 301);
 }
 
-const [user, heroCards] = await Promise.all([
-  getUser(Astro),
-  prisma.deckCard.findMany({
-    where: { heroId: hero.id },
-    orderBy: [{ setPosition: 'asc' }, { name: 'asc' }],
-  }),
-]);
+const [user, heroCards] = await Promise.all([getUser(Astro), loadHeroCards(hero.id)]);
 
 const { extras, signature } = groupHeroSets(heroCards, hero.id);
 
@@ -57,7 +62,7 @@ const buildLabel = user ? 'Build a deck with this hero' : 'Sign in to build';
         <span>{buildLabel}</span>
       </a>
     </div>
-    <HeroHeaderStrip client:load hero={hero} identities={hero.identities} />
+    <HeroHeaderStrip client:load hero={hero} identities={identities} />
 
     {extras.length > 0 && (
       <nav aria-label="Hero card sets" class="ob-cluster">

@@ -2,10 +2,14 @@ import { expect, it, vi } from 'vitest';
 
 import { EMPTY_RECOMMENDATIONS, recommendationContext } from '@/lib/recommendationContext';
 import { loadRecommendationData } from '@/lib/recommendationData';
+import { GET } from '@/pages/api/builder/recommendations';
+
+import type { APIContext } from 'astro';
 
 import type { BuilderCard } from '@/lib/builder-data';
 
 const { encounter, history } = vi.hoisted(() => ({ encounter: vi.fn(), history: vi.fn() }));
+vi.mock('@/lib/auth', () => ({ requireAuth: async () => ({ id: 'viewer' }) }));
 vi.mock('@/lib/db', () => ({
   prisma: { encounterCard: { findMany: encounter }, gamePlayer: { findMany: history } },
 }));
@@ -16,6 +20,13 @@ function card(text: string, id = 'pick') {
 
 const damage = card('Deal 4 damage to an enemy.');
 const defense = card('Prevent 2 damage.');
+
+async function read(query = '', viewer = 'viewer') {
+  const url = new URL(`https://example.test/api/builder/recommendations${query}`);
+  const request = new Request(url, { headers: { 'X-Builder-Viewer': viewer } });
+  return GET({ request, url } as APIContext);
+}
+
 const seats = [{ id: 'me', cards: [] }];
 const thwart = card('Remove 2 threat from a scheme.');
 
@@ -146,4 +157,49 @@ it('shares catalog reads but learns only repeat, non-signature choices for the c
   expect(adjust('me', candidate, { pick: 1 }).bonus).toBeGreaterThan(learned);
   expect(adjust('me', candidate, { pick: 99999 }).bonus).toBeLessThan(0.1);
   expect(adjust('me', candidate, { pick: NaN }).bonus).toBe(learned);
+});
+
+it('loads the team catalog without history and requests only the authenticated viewer’s picks on demand', async () => {
+  encounter
+    .mockClear()
+    .mockResolvedValue([
+      { setType: 'villain', setCode: 'a', setName: 'Alpha', type: 'villain', quantity: 1 },
+    ]);
+  const cards = [{ cardId: 'repeat', quantity: 1, signature: false, name: 'Private choice' }];
+  history.mockClear().mockResolvedValue([{ cards }, { cards }]);
+  const team = await read('?view=team');
+  expect(team.headers.get('Cache-Control')).toBe('private, no-store');
+  expect(await team.json()).toMatchObject({ preferences: {}, villains: [{ code: 'a' }] });
+  expect(history).not.toHaveBeenCalled();
+  expect((await read('?view=preferences', 'previous-viewer')).status).toBe(409);
+  expect(history).not.toHaveBeenCalled();
+  const personal = await read('?view=preferences&userId=other');
+  expect(personal.headers.get('Cache-Control')).toBe('private, no-store');
+  expect(await personal.json()).toEqual({ preferences: { repeat: 2 / 8 }, sets: {}, villains: [] });
+  expect(history).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      where: { userId: 'viewer', deckId: { not: null } },
+    })
+  );
+  expect(encounter).toHaveBeenCalledTimes(1);
+});
+
+it('returns a private, retryable failure and does not pin stale catalog reads', async () => {
+  history.mockResolvedValue([]);
+  encounter.mockRejectedValueOnce(new Error('sensitive backend detail')).mockResolvedValueOnce([]);
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const failed = await read();
+    expect(failed.status).toBe(503);
+    expect(failed.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(await failed.text()).not.toContain('sensitive backend detail');
+    expect(log).toHaveBeenCalledExactlyOnceWith('Recommendation read failed:', 'Error');
+  } finally {
+    log.mockRestore();
+  }
+  expect(await (await read()).json()).toEqual(EMPTY_RECOMMENDATIONS);
+  encounter.mockResolvedValueOnce([
+    { setType: 'villain', setCode: 'b', setName: 'Beta', type: 'villain', quantity: 1 },
+  ]);
+  expect(await (await read()).json()).toMatchObject({ villains: [{ code: 'b' }] });
 });

@@ -1,4 +1,4 @@
-import { Component } from 'react';
+import { Component, isValidElement } from 'react';
 
 import type { ReactNode } from 'react';
 
@@ -13,7 +13,8 @@ export default class FilterResults extends Component<Props, unknown, Bounds | nu
     if (
       previous.results === this.props.results ||
       !Element.prototype.animate ||
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      sameVisibleKeys(previous.children, this.props.children)
     )
       return null;
     return visibleBounds(this.list);
@@ -23,6 +24,7 @@ export default class FilterResults extends Component<Props, unknown, Bounds | nu
     if (!before) return;
     this.stop?.();
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (reduced.matches) return;
     const after = visibleBounds(this.list);
     const animations: Animation[] = [];
     const exits = document.createElement(this.props.as ?? 'div');
@@ -113,6 +115,21 @@ type Props = {
   label?: string;
   results: readonly unknown[];
 };
+
+function sameVisibleKeys(before: ReactNode, after: ReactNode) {
+  if (!Array.isArray(before) || !Array.isArray(after) || before.length !== after.length)
+    return false;
+  return before.every((child, index) => {
+    const next = after[index];
+    return (
+      isValidElement(child) &&
+      isValidElement(next) &&
+      child.key !== null &&
+      child.key === next.key &&
+      child.type === next.type
+    );
+  });
+}
 
 function visibleBounds(list: HTMLElement | null) {
   const bounds: Bounds = new Map();

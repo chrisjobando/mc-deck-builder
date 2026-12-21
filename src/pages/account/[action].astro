@@ -3,6 +3,7 @@ import { Auth } from '@auth/core';
 
 import Layout from '@/layouts/Layout.astro';
 import { authConfig } from '@/lib/authConfig';
+import { signInWithReturn } from '@/lib/clientFetch';
 
 const { action } = Astro.params;
 if (action !== 'signin' && action !== 'signout' && action !== 'error') {
@@ -13,7 +14,7 @@ const signingIn = action === 'signin';
 const title = signingIn ? 'Sign in' : action === 'signout' ? 'Sign out' : 'Sign-in problem';
 const requested = Astro.url.searchParams.get('callbackUrl');
 const destination = requested && URL.canParse(requested, Astro.url) ? new URL(requested, Astro.url) : null;
-const callbackUrl = signingIn && destination?.origin === Astro.url.origin && !destination.pathname.startsWith('//')
+const callbackUrl = action !== 'signout' && destination?.origin === Astro.url.origin && !destination.pathname.startsWith('//')
   ? destination.pathname + destination.search + destination.hash
   : '/';
 const { basePath, providers } = authConfig;
@@ -45,7 +46,7 @@ const error = Astro.url.searchParams.get('error');
           <p class="ob-notice" data-kind="error" role="alert">
             {action === 'error' ? 'We couldn’t sign you in. Try again or choose another provider.' : 'We couldn’t load the account form. Try again in a moment.'}
           </p>
-          <a class="ob-button" href={action === 'error' ? `${basePath}/signin` : Astro.url.pathname + Astro.url.search}>Try again</a>
+          <a class="ob-button" href={action === 'error' ? signInWithReturn(callbackUrl) : Astro.url.pathname + Astro.url.search}>Try again</a>
         </>
       ) : (
         <>
@@ -76,3 +77,24 @@ const error = Astro.url.searchParams.get('error');
     </section>
   </main>
 </Layout>
+
+<script>
+  const forms = document.querySelectorAll<HTMLFormElement>('main form');
+  for (const form of forms) {
+    form.addEventListener('submit', () => {
+      for (const button of document.querySelectorAll<HTMLButtonElement>('main form button')) {
+        button.disabled = true;
+        if (button.form === form) {
+          button.dataset.label = button.textContent;
+          button.textContent = form.action.endsWith('/signout') ? 'Signing out…' : 'Signing in…';
+        }
+      }
+    });
+  }
+  window.addEventListener('pageshow', () => {
+    for (const button of document.querySelectorAll<HTMLButtonElement>('main form button')) {
+      button.disabled = false;
+      if (button.dataset.label) button.textContent = button.dataset.label;
+    }
+  });
+</script>

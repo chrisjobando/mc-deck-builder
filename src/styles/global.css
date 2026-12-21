@@ -545,12 +545,10 @@
     }
   }
   @media (hover: hover) {
-    a.ob-button:hover,
-    a.ob-row:hover {
+    a.ob-button:hover {
       box-shadow: 2px 2px var(--ob-lift);
     }
-    a.ob-button:active,
-    a.ob-row:active {
+    a.ob-button:active {
       box-shadow: inset 3px 3px color-mix(in srgb, var(--ob-focus) 36%, transparent);
     }
   }

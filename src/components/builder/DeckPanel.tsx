@@ -8,8 +8,9 @@ import {
   Layers,
   TriangleAlert,
 } from 'lucide-react';
-import { useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 
+import { deckSwap, highlightChanges } from '@/components/builder/deckAnalysis';
 import DeckBreakdown from '@/components/builder/DeckBreakdown';
 import HeroSets from '@/components/builder/HeroSets';
 import { canMoveCopy } from '@/components/builder/useDeckBuilder';
@@ -39,6 +40,7 @@ export default function DeckPanel({
   onChange,
   onMove,
   onStarter,
+  pile,
   saving,
   sets,
   validation,
@@ -46,9 +48,20 @@ export default function DeckPanel({
   const { totalCards } = validation;
   const chosenHeading = useRef<HTMLHeadingElement>(null);
   const sideHeading = useRef<HTMLHeadingElement>(null);
+  const feedback = useRef<HTMLSpanElement>(null);
+  const previous = useRef(draft.cards);
+  const removal = useRef<{
+    message: string;
+    next: HTMLElement | null;
+    row: Element;
+    target: Target;
+  } | null>(null);
   const sideCount = draft.sideboard.reduce((sum, entry) => sum + entry.quantity, 0);
   const chosenCount = totalCards - sets.signature.count;
-  const groups = groupDeckEntries(draft.cards, cardLookup);
+  const groups = useMemo(
+    () => groupDeckEntries(draft.cards, cardLookup),
+    [draft.cards, cardLookup]
+  );
   const blocking = validation.errors.filter(
     ({ code }) => code !== 'TOO_FEW_CARDS' && code !== 'TOO_MANY_CARDS'
   );
@@ -57,6 +70,35 @@ export default function DeckPanel({
   );
   const choosing =
     !chosenCount && !sideCount && blocking.length === 1 && blocking[0].code === 'TOO_FEW_ASPECTS';
+
+  useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = draft.cards;
+    const pending = removal.current;
+    removal.current = null;
+    if (!feedback.current) return;
+    if (pending && !pending.row.isConnected) {
+      const heading = pending.target === 'cards' ? chosenHeading : sideHeading;
+      (pending.next?.isConnected ? pending.next : heading.current)?.focus();
+      feedback.current.textContent = pending.message;
+      return;
+    }
+    if (before === draft.cards) return;
+    const swap = deckSwap(before, draft.cards);
+    feedback.current.textContent = swap
+      ? `Replaced ${cardLookup.get(swap.from)?.name ?? swap.from} with ${cardLookup.get(swap.to)?.name ?? swap.to}.`
+      : '';
+    if (!swap) return;
+    const panel = chosenHeading.current?.closest('[data-deck-panel]');
+    const row = panel?.querySelector(
+      `[data-pile="cards"] [data-deck-card="${CSS.escape(swap.to)}"]`
+    );
+    const highlight =
+      row?.closest('details:not([open])')?.querySelector('summary') ??
+      row?.closest('.mc-deck-entry') ??
+      chosenHeading.current;
+    if (highlight) return highlightChanges([highlight]);
+  }, [cardLookup, draft.cards, draft.sideboard]);
 
   function jumpTo(heading: HTMLHeadingElement | null) {
     if (!heading) return;
@@ -69,18 +111,32 @@ export default function DeckPanel({
   function entries(target: Target, rows: DeckCardEntry[]) {
     return rows.map(({ cardId, quantity }) => {
       const card = cardLookup.get(cardId);
+      function remove(move = false) {
+        if (quantity === 1) {
+          const row = document.activeElement?.closest('.mc-deck-entry');
+          if (row) {
+            const next = row.nextElementSibling ?? row.previousElementSibling;
+            const name = card?.name ?? cardId;
+            removal.current = {
+              row,
+              target,
+              next: next?.querySelector<HTMLElement>('button:not(:disabled)') ?? null,
+              message: move
+                ? `Moved ${name} to the ${target === 'cards' ? 'sideboard' : 'deck'}.`
+                : `Removed ${name} from the ${target === 'cards' ? 'deck' : 'sideboard'}.`,
+            };
+          }
+        }
+        if (move && card) onMove(card, target);
+        else onChange(cardId, -1, target);
+      }
       if (!card)
         return (
-          <div className="flex items-center justify-between gap-2 py-2" key={cardId}>
+          <div className="mc-deck-entry flex items-center justify-between gap-2 py-2" key={cardId}>
             <span className="break-all">
               Unknown card {cardId} ×{quantity}
             </span>
-            <button
-              className="ob-button"
-              disabled={saving}
-              onClick={() => onChange(cardId, -1, target)}
-              type="button"
-            >
+            <button className="ob-button" disabled={saving} onClick={() => remove()} type="button">
               Remove one
             </button>
           </div>
@@ -93,6 +149,7 @@ export default function DeckPanel({
       return (
         <CardListItem
           card={card}
+          className="mc-deck-entry"
           count={quantity}
           disabled={saving}
           disableInc={
@@ -101,10 +158,10 @@ export default function DeckPanel({
           key={cardId}
           move={{
             disabled: !legal || !canMoveCopy(draft, cardId, target, max),
-            onClick: () => onMove(card, target),
+            onClick: () => remove(true),
             to: target === 'cards' ? 'sideboard' : 'deck',
           }}
-          onDec={() => onChange(cardId, -1, target)}
+          onDec={() => remove()}
           onInc={() => onChange(cardId, 1, target)}
           resources={card}
         />
@@ -114,6 +171,7 @@ export default function DeckPanel({
 
   return (
     <div className="[&>.ob-notice]:mb-3">
+      <span className="sr-only" ref={feedback} role="status" />
       <div className="pb-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-xl font-semibold tracking-tight">Your deck</h2>
@@ -174,6 +232,7 @@ export default function DeckPanel({
         handSize={openingHandSize(hero.identities)}
         kit={sets.signature.cards}
         lookup={cardLookup}
+        pile={pile}
       />
       <div className="flex flex-wrap items-center justify-between gap-x-2 border-t">
         <h3
@@ -306,6 +365,7 @@ type Props = {
   onChange: (cardId: string, delta: 1 | -1, target: Target) => void;
   onMove: (card: BuilderCard, from: Target) => void;
   onStarter?: () => void;
+  pile?: BuilderCard[] | null;
   saving: boolean;
   sets: { extras: HeroSet<BuilderCard>[]; signature: HeroSet<BuilderCard> };
   validation: ValidationResult;

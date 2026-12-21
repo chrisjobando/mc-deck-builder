@@ -14,7 +14,7 @@ export const DELETE: APIRoute = async (context) => {
   const { id } = context.params;
   if (!id) return new Response(null, { status: 400 });
 
-  const deck = await prisma.deck.findUnique({ where: { id } });
+  const deck = await prisma.deck.findUnique({ where: { id }, select: { userId: true } });
   if (!deck) return new Response(null, { status: 404 });
   if (deck.userId !== user.id) return new Response(null, { status: 403 });
 
@@ -41,7 +41,9 @@ export const PUT: APIRoute = async (context) => {
         { error: 'This deck changed elsewhere. Reload before saving.' },
         { status: 409 }
       );
-    const data = await prepareDeckUpdate(deck, body, loadDeckCatalog);
+    const data = await prepareDeckUpdate(deck, body, (heroId) =>
+      loadDeckCatalog(heroId, { ...deck, ...body })
+    );
     const [saved] = await prisma.deck.updateManyAndReturn({
       where: {
         id,

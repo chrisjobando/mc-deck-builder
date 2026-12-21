@@ -8,7 +8,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import EmptyState from '@/components/app/EmptyState';
 import ErrorAlert from '@/components/app/ErrorAlert';
@@ -28,19 +28,61 @@ import {
 } from '@/components/ui/dialog';
 import { signInWithReturn } from '@/lib/clientFetch';
 import { DeckInputError } from '@/lib/deckInput';
+import { filterDecks } from '@/lib/deckLibrary';
 import { cn } from '@/lib/utils';
 
 import type { ComponentProps } from 'react';
 
-import type { DeckSummary } from '@/lib/deckLibrary';
+import type { DeckFilters, DeckSummary } from '@/lib/deckLibrary';
 
 export default function DeckLibrary({ decks, onDelete = deleteDeck, ...importProps }: Props) {
   const [items, setItems] = useState(decks);
   const [importing, setImporting] = useState(false);
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [deleted, setDeleted] = useState('');
+  const heading = useRef<HTMLHeadingElement>(null);
+  const importer = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const focusIndex = useRef<number | null>(null);
+  const heroes = useMemo(
+    () => [...new Set(items.map(({ hero }) => hero))].sort((a, b) => a.localeCompare(b, 'en')),
+    [items]
+  );
+  const matches = filterDecks(items, filters);
+
+  useLayoutEffect(() => {
+    if (importing) importer.current?.querySelector('textarea')?.focus();
+  }, [importing]);
+
+  useLayoutEffect(() => {
+    const index = focusIndex.current;
+    if (index === null) return;
+    focusIndex.current = null;
+    const links = list.current?.querySelectorAll<HTMLAnchorElement>('h2 a');
+    (links?.[index] ?? links?.[index - 1] ?? heading.current)?.focus();
+  }, [items]);
+
+  function updateFilters(patch: Partial<DeckFilters>) {
+    setDeleted('');
+    setFilters({ ...filters, ...patch });
+  }
+
+  async function remove(deck: DeckSummary, index: number) {
+    await onDelete(deck.id);
+    const reset = matches.length === 1 && items.length > 1;
+    if (reset) setFilters(EMPTY_FILTERS);
+    focusIndex.current = reset ? 0 : index;
+    setDeleted(`Deleted “${deck.name}”.${reset ? ' Filters cleared.' : ''}`);
+    setItems((current) => current.filter(({ id }) => id !== deck.id));
+  }
+
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">My decks</h1>
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl" ref={heading} tabIndex={-1}>
+          My decks
+        </h1>
         <div className="flex flex-wrap items-center gap-2">
           <Button
             aria-controls="deck-import"
@@ -57,12 +99,82 @@ export default function DeckLibrary({ decks, onDelete = deleteDeck, ...importPro
           </a>
         </div>
       </header>
-      <div hidden={!importing} id="deck-import">
+      <div hidden={!importing} id="deck-import" ref={importer}>
         <ImportDeck {...importProps} />
       </div>
-      {items.length ? (
-        <ul aria-label="Saved decks" className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {items.map((deck) => (
+      {items.length > 0 && (
+        <div
+          aria-label="Saved deck filters"
+          className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[2fr_1fr_1fr_auto]"
+          role="search"
+        >
+          <label className="ob-field col-span-2 min-w-0 sm:col-span-1">
+            <span>Deck name</span>
+            <input
+              className="ob-control"
+              onChange={(event) => updateFilters({ query: event.target.value })}
+              placeholder="Search decks…"
+              ref={search}
+              type="search"
+              value={filters.query}
+            />
+          </label>
+          <label className="ob-field min-w-0">
+            <span>Hero</span>
+            <select
+              className="ob-control"
+              onChange={(event) => updateFilters({ hero: event.target.value })}
+              value={filters.hero}
+            >
+              <option value="">All heroes</option>
+              {heroes.map((hero) => (
+                <option key={hero}>{hero}</option>
+              ))}
+            </select>
+          </label>
+          <label className="ob-field min-w-0">
+            <span>Legality</span>
+            <select
+              className="ob-control"
+              onChange={(event) => updateFilters({ status: event.target.value })}
+              value={filters.status}
+            >
+              <option value="">All statuses</option>
+              {['Legal', 'Draft', 'Needs edits', 'Unavailable'].map((status) => (
+                <option key={status}>{status}</option>
+              ))}
+            </select>
+          </label>
+          <button
+            className="mc-action col-span-2 justify-self-start sm:col-span-1"
+            disabled={!filters.hero && !filters.query && !filters.status}
+            onClick={() => {
+              updateFilters(EMPTY_FILTERS);
+              search.current?.focus();
+            }}
+            type="button"
+          >
+            Clear filters
+          </button>
+        </div>
+      )}
+      <p
+        className="text-sm text-muted-foreground [overflow-wrap:anywhere] empty:sr-only"
+        role="status"
+      >
+        {deleted && `${deleted} `}
+        {items.length > 0 &&
+          (matches.length
+            ? `${matches.length} of ${items.length} ${items.length === 1 ? 'deck' : 'decks'}`
+            : 'No matching decks. Try a different name or clear the filters.')}
+      </p>
+      {matches.length ? (
+        <ul
+          aria-label="Saved decks"
+          className="grid gap-4 md:grid-cols-2 lg:grid-cols-3"
+          ref={list}
+        >
+          {matches.map((deck, index) => (
             <li className="ob-surface relative flex min-w-0 flex-col p-4" key={deck.id}>
               <div className="flex flex-1 items-start gap-4">
                 <div className="mc-art relative aspect-[5/7] w-20 shrink-0 overflow-hidden">
@@ -141,18 +253,13 @@ export default function DeckLibrary({ decks, onDelete = deleteDeck, ...importPro
                     Edit
                   </a>
                 )}
-                <DeleteDeck
-                  deck={deck}
-                  onDelete={async () => {
-                    await onDelete(deck.id);
-                    setItems((current) => current.filter(({ id }) => id !== deck.id));
-                  }}
-                />
+                <DeleteDeck deck={deck} onDelete={() => remove(deck, index)} />
               </div>
             </li>
           ))}
         </ul>
       ) : (
+        !items.length &&
         !importing && (
           <EmptyState
             body="Choose a hero to build a new deck, or import one from MarvelCDB or a card list."
@@ -197,7 +304,12 @@ function DeleteDeck({ deck, onDelete }: { deck: DeckSummary; onDelete: () => Pro
       >
         <Trash2 aria-hidden className="size-4" />
       </DialogTrigger>
-      <DialogContent showCloseButton={!busy}>
+      <DialogContent
+        onCloseAutoFocus={(event) => {
+          if (busy) event.preventDefault();
+        }}
+        showCloseButton={!busy}
+      >
         <DialogTitle>Delete this deck?</DialogTitle>
         <DialogDescription className="[overflow-wrap:anywhere]">
           This permanently deletes “{deck.name}” and its sideboard. This can’t be undone.
@@ -239,6 +351,8 @@ function DeleteDeck({ deck, onDelete }: { deck: DeckSummary; onDelete: () => Pro
     </Dialog>
   );
 }
+
+const EMPTY_FILTERS: DeckFilters = { hero: '', query: '', status: '' };
 
 type Props = ComponentProps<typeof ImportDeck> & {
   decks: DeckSummary[];

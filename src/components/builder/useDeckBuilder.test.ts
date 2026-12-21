@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { canMoveCopy, editDeck, sameDeck, saveDeck } from '@/components/builder/useDeckBuilder';
+import {
+  canMoveCopy,
+  deckNavigation,
+  editDeck,
+  sameDeck,
+  saveDeck,
+} from '@/components/builder/useDeckBuilder';
+import { ApiError } from '@/lib/clientFetch';
 import { parseStrategy } from '@/lib/deckInput';
 
 import type { Draft } from '@/components/builder/useDeckBuilder';
@@ -93,6 +100,45 @@ describe('builder edits', () => {
 
 describe('builder saves', () => {
   const body = { ...draft, heroCardId: '01001a' };
+
+  it('keeps the switch destination during a save, expiry, and newer edits until confirmed', () => {
+    const target = { url: '/build?session=ABC123&seat=2' };
+    const confirmed = { dirty: false, id: 'saved', pending: false };
+    for (const state of [
+      { ...confirmed, pending: true },
+      { ...confirmed, error: new ApiError(401, 'Sign in') },
+      { ...confirmed, dirty: true },
+      { ...confirmed, id: undefined },
+    ]) {
+      expect(deckNavigation(target, state)).toEqual({
+        conflict: false,
+        followUrl: null,
+        leaveUrl: target.url,
+      });
+    }
+    expect(deckNavigation(target, confirmed).followUrl).toBe(target.url);
+    expect(deckNavigation(null, confirmed).followUrl).toBeNull();
+    expect(deckNavigation('view', confirmed).followUrl).toBe('/decks/saved');
+  });
+
+  it.each([false, true])('halts stale revisions (hero switch: %s)', async (switchHero) => {
+    const request = vi
+      .fn()
+      .mockResolvedValue(Response.json({ error: 'Stale deck' }, { status: 409 }));
+    vi.stubGlobal('fetch', request);
+    const error = await saveDeck(body, 'saved', 'old', switchHero).catch((cause: Error) => cause);
+    if (!(error instanceof ApiError)) throw new Error('Expected a revision conflict');
+    expect(
+      deckNavigation({ url: '/sessions' }, { dirty: true, error, id: 'saved', pending: false })
+    ).toEqual({ conflict: true, followUrl: null, leaveUrl: '/sessions' });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('trims only a confirmed name without overwriting a newer edit', () => {
+    const editing = { ...draft, name: 'More edits ' };
+    expect(editDeck(editing, { type: 'trim-name', snapshot: draft })).toBe(editing);
+    expect(editDeck(editing, { type: 'trim-name', snapshot: editing }).name).toBe('More edits');
+  });
 
   it('saves an explicitly switched solo draft to its existing deck ID and revision', async () => {
     const version = new Date().toISOString();

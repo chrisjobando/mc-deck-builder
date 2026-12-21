@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Plus, X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import AspectChip from '@/components/cards/AspectChip';
 import { HeroAspectFields } from '@/components/decks/ImportDeck';
@@ -8,14 +8,14 @@ import { LobbyError, useScenario } from '@/components/sessions/LobbyForm';
 import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { SELECTABLE_ASPECTS } from '@/lib/deckRules';
-import { gameLineup } from '@/lib/games';
+import { gameLineup, gameSource } from '@/lib/games';
 import { difficultyOptions, EXPERT_SETS, recommendedModules } from '@/lib/scenario';
 import { MAX_PLAYERS } from '@/lib/sessionConstants';
 
 import type { FormEvent } from 'react';
 
 import type { Campaign } from '@/lib/campaigns';
-import type { GameInput, GameOptions, GamePick } from '@/lib/games';
+import type { GameInput, GameOptions, GamePick, GameRematch } from '@/lib/games';
 
 export default function GameForm({
   busy,
@@ -24,6 +24,7 @@ export default function GameForm({
   onBusy,
   options,
   onLog,
+  rematch,
 }: {
   busy: boolean;
   campaign?: Campaign;
@@ -31,6 +32,7 @@ export default function GameForm({
   onBusy: (value: boolean) => void;
   onLog: (input: GameInput) => Promise<void>;
   options: GameOptions;
+  rematch?: GameRematch;
 }) {
   const { campaigns, decks, heroes } = options;
   const sessions = options.sessions.filter(
@@ -43,12 +45,17 @@ export default function GameForm({
   const [selection, setSelection] = useState('');
   const [next, setNext] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  const [picks, setPicks] = useState<GamePick[]>([{ heroCardId: '', aspects: [] }]);
+  const [picks, setPicks] = useState<GamePick[]>(
+    rematch?.players ?? [{ heroCardId: '', aspects: [] }]
+  );
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [date, setDate] = useState(today);
   const [won, setWon] = useState<boolean>();
   const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => title.current?.focus(), []);
   const deck = decks.find((d) => source === `deck:${d.id}`);
   const session = sessions.find((s) => source === `session:${s.code}`);
+  const { audience, input } = gameSource(drafts, deck, session);
   const linked = campaigns.find((c) => c.id === session?.campaignId);
   const current =
     campaign ??
@@ -81,19 +88,15 @@ export default function GameForm({
       step(true);
       return;
     }
-    const notes = String(new FormData(event.currentTarget).get('notes') ?? '');
     onBusy(true);
     setError(null);
     try {
       await onLog({
         ...scenario,
+        ...input,
         won,
-        notes,
         playedOn: date,
         campaignId: current?.id,
-        deckId: deck?.id,
-        sessionCode: session?.code,
-        version: deck?.version ?? session?.version,
         players: lineup,
       });
       location.assign(current ? `/games?campaign=${encodeURIComponent(current.id)}` : '/games');
@@ -107,7 +110,7 @@ export default function GameForm({
     <>
       <div className="space-y-1">
         <DialogTitle className="outline-none" ref={title} tabIndex={-1}>
-          {next ? 'Scenario & notes' : 'Log game'}
+          {next ? 'Scenario & notes' : rematch ? 'Log rematch' : 'Log game'}
         </DialogTitle>
         <DialogDescription>
           {next
@@ -119,12 +122,17 @@ export default function GameForm({
         busy={busy}
         campaign={current}
         error={error}
-        key={`${session?.code ?? 'personal'}:${current?.id ?? ''}`}
+        key={`${audience}:${current?.id ?? ''}`}
         next={next}
+        notes={input.notes}
         onBack={() => step(false)}
+        onNotes={(value) => setDrafts((drafts) => ({ ...drafts, [audience]: value }))}
         onSubmit={submit}
         options={options}
         ready={!!date && won !== undefined && typeof issue !== 'string'}
+        rematch={
+          !session && (!current || current.next === rematch?.villainSetCode) ? rematch : undefined
+        }
         session={session}
       >
         <label className="ob-field">
@@ -267,7 +275,9 @@ export default function GameForm({
           <p className="text-sm text-muted-foreground">
             {deck
               ? 'Your saved deck list will be captured as it is now.'
-              : 'Manual entries track heroes and aspects without a deck list.'}{' '}
+              : rematch
+                ? 'This rematch uses the same heroes and setup without sharing a result or copying saved lists.'
+                : 'Manual entries track heroes and aspects without a deck list.'}{' '}
             Only you will see this game.
           </p>
         )}
@@ -287,10 +297,13 @@ function ScenarioForm({
   children,
   error,
   next,
+  notes,
   onBack,
+  onNotes,
   onSubmit,
   options,
   ready,
+  rematch,
   session,
 }: {
   busy: boolean;
@@ -298,26 +311,30 @@ function ScenarioForm({
   children: React.ReactNode;
   error: Error | null;
   next: boolean;
+  notes: string;
   onBack: () => void;
+  onNotes: (value: string) => void;
   onSubmit: (
     event: FormEvent<HTMLFormElement>,
     scenario: Pick<GameInput, 'villainSetCode' | 'modularSetCodes' | 'expert'>
   ) => Promise<void>;
   options: GameOptions;
   ready: boolean;
+  rematch?: GameRematch;
   session?: GameOptions['sessions'][number];
 }) {
   const initial =
-    campaign?.next && !session?.villainSetCode
+    rematch ??
+    (campaign?.next && !session?.villainSetCode
       ? {
           villainSetCode: campaign.next,
           modularSetCodes: session?.modularSetCodes.length
             ? session.modularSetCodes
             : recommendedModules(options.sets, campaign.next),
         }
-      : session;
+      : session);
   const { fields, value } = useScenario(options.sets, initial, !!campaign);
-  const [expert, setExpert] = useState(false);
+  const [expert, setExpert] = useState(rematch?.expert ?? false);
   const usesExpertSet = difficultyOptions(options.sets, value.villainSetCode).expert;
   return (
     <form
@@ -343,13 +360,15 @@ function ScenarioForm({
           </label>
         )}
         <label className="ob-field">
-          <span>{session ? 'Notes for the group' : 'Notes'} (optional)</span>
+          <span>{session ? `Notes for the group · ${session.code}` : 'Notes'} (optional)</span>
           <textarea
             className="ob-control"
             maxLength={4000}
             name="notes"
+            onChange={(e) => onNotes(e.target.value)}
             placeholder="What worked? What would you change?"
             rows={3}
+            value={notes}
           />
         </label>
       </fieldset>

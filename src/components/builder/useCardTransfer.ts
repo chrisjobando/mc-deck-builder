@@ -7,7 +7,19 @@ import type { BuilderCard } from '@/lib/builder-data';
 
 type Location = Target | 'pool';
 type Point = { x: number; y: number };
-type Transfer = { card: BuilderCard; from: Point; target: Location };
+type Transfer = {
+  card: BuilderCard;
+  from?: Point;
+  quantity: number;
+  source: Location;
+  target: Location;
+};
+
+function canAnimate() {
+  return (
+    !!Element.prototype.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
 
 function center(element: Element | null, top = 0, bottom = innerHeight): Point | null {
   if (!element) return null;
@@ -38,7 +50,7 @@ function deckPoint(id: string, target: Target) {
   );
 }
 
-function fly({ card, from }: Transfer, to: Point) {
+function fly(card: BuilderCard, from: Point, to: Point) {
   const copy = document.createElement('div');
   copy.className =
     'grid h-28 w-20 place-items-center overflow-hidden rounded-md border border-input bg-card text-center text-xs font-semibold shadow-lg';
@@ -89,6 +101,10 @@ function fly({ card, from }: Transfer, to: Point) {
   );
 }
 
+function point(id: string, location: Location) {
+  return location === 'pool' ? poolPoint(id) : deckPoint(id, location);
+}
+
 function poolPoint(id: string) {
   const back = center(document.querySelector('[data-pool-return]'));
   if (back) return back;
@@ -107,19 +123,36 @@ function poolPoint(id: string) {
 
 export function useCardTransfer({ cards, sideboard }: Draft) {
   const pending = useRef<Transfer | null>(null);
+  const piles = useRef({ cards, sideboard });
 
-  // Capture the source before a last copy disappears; measure new rows after React commits.
   useLayoutEffect(() => {
+    piles.current = { cards, sideboard };
     const transfer = pending.current;
     pending.current = null;
-    if (!transfer) return;
-    const { card, target } = transfer;
-    const to = target === 'pool' ? poolPoint(card.id) : deckPoint(card.id, target);
-    if (to) return fly(transfer, to);
+    if (!transfer || !canAnimate()) return;
+    const { card, quantity, source, target } = transfer;
+    const pile = source === 'pool' ? target : source;
+    if (pile === 'pool') return;
+    const count = piles.current[pile].find((entry) => entry.cardId === card.id)?.quantity ?? 0;
+    if (count !== quantity + (source === 'pool' ? 1 : -1)) return;
+    const from = transfer.from ?? point(card.id, source);
+    if (!from) return;
+    const to = point(card.id, target);
+    if (to && (to.x !== from.x || to.y !== from.y)) return fly(card, from, to);
   }, [cards, sideboard]);
 
   return useCallback((card: BuilderCard, source: Location, target: Location) => {
-    const from = source === 'pool' ? poolPoint(card.id) : deckPoint(card.id, source);
-    pending.current = from ? { card, from, target } : null;
+    pending.current = null;
+    const pile = source === 'pool' ? target : source;
+    if (source === target || pile === 'pool' || !canAnimate()) return;
+    const quantity = piles.current[pile].find((entry) => entry.cardId === card.id)?.quantity ?? 0;
+    if (source !== 'pool' && !quantity) return;
+    // Only a disappearing source needs a layout read before the change is confirmed.
+    if (source !== 'pool' && quantity === 1) {
+      const from = deckPoint(card.id, source);
+      if (from) pending.current = { card, from, quantity, source, target };
+    } else {
+      pending.current = { card, quantity, source, target };
+    }
   }, []);
 }

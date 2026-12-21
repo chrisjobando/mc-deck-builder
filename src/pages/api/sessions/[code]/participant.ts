@@ -65,7 +65,7 @@ export const PATCH: APIRoute = async (context) => {
           })
         : null;
       if (nextId && !hero) return invalid('Hero not found.', 404);
-      const { collectionCodes } = await computeSessionCollection(session, []);
+      const { collectionCodes } = computeSessionCollection(session);
       const issue = pickError(hero, nextAspects, !!isLocked, new Set(collectionCodes));
       if (issue) return invalid(issue);
     }

@@ -281,7 +281,7 @@ const sampleIdentities = [
         id="components"
         title="Components"
       >
-        <ComponentsShowcase client:load />
+        <ComponentsShowcase client:visible />
       </Section>
 
       <Section
@@ -357,11 +357,11 @@ const sampleIdentities = [
         </Subsection>
 
         <Subsection description="Hover a tile to preview, click to open the detail dialog. The Add button updates the deck pane on the right." title="CardTile pool + DeckPane (interactive)">
-          <CardsShowcase client:load samples={sampleCards} />
+          <CardsShowcase client:visible samples={sampleCards} />
         </Subsection>
 
         <Subsection description="Single identity preview with a side flip (hero ⟷ alter-ego) and a mode switcher when a side has multiple forms. Click the preview for the detail modal." title="HeroHeaderStrip">
-          <HeroHeaderStrip client:load hero={sampleHero} identities={sampleIdentities} />
+          <HeroHeaderStrip client:visible hero={sampleHero} identities={sampleIdentities} />
         </Subsection>
 
         <Subsection description="Used for 'no decks yet' / 'no results' on browse, decks, and search." title="EmptyState">
@@ -392,12 +392,32 @@ const sampleIdentities = [
           <button class="ob-button" disabled type="button">Saving…</button>
           <a class="mc-action" href="https://chrisjobando.github.io/obando-ui/">Obando UI reference</a>
         </div>
+        <Subsection description="Check a long card name at phone width. Enable reduced motion on your device to compare the static loading state." title="Loading and motion">
+          <div class="flex items-start gap-4">
+            <div aria-hidden="true" class="mc-art aspect-[5/7] w-24 shrink-0" id="art-preview"></div>
+            <div class="min-w-0 space-y-2">
+              <strong class="block max-w-52 [overflow-wrap:anywhere]">An Unexpected Turn of Events at the End of the Night</strong>
+              <p class="text-sm motion-reduce:hidden">Motion enabled</p>
+              <p class="hidden text-sm motion-reduce:block">Reduced motion</p>
+              <button aria-pressed="false" class="ob-button" data-variant="secondary" id="toggle-preview" type="button">Preview slow artwork</button>
+            </div>
+          </div>
+        </Subsection>
       </Section>
     </div>
   </div>
 </PageShell>
 
 <script>
+  const preview = document.querySelector<HTMLButtonElement>('#toggle-preview');
+  const artwork = document.querySelector<HTMLElement>('#art-preview');
+  preview?.addEventListener('click', () => {
+    if (!artwork) return;
+    const loading = preview.getAttribute('aria-pressed') !== 'true';
+    preview.setAttribute('aria-pressed', String(loading));
+    artwork.dataset.loading = String(loading);
+  });
+
   // Scroll-spy: toggles `.is-active` on the left-nav link whose section is
   // currently in view, and mirrors the choice into `aria-current`.
   // Regular <script> tag — processed by Vite, supports TS/modules.

@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, Globe, Link2, Lock, Pencil, Trophy } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Globe, Link2, Lock, Pencil, Trophy } from 'lucide-react';
 import { useState } from 'react';
 
 import ErrorAlert from '@/components/app/ErrorAlert';
@@ -15,11 +15,51 @@ import {
 } from '@/components/ui/dialog';
 import { signInWithReturn } from '@/lib/clientFetch';
 import { DeckInputError } from '@/lib/deckInput';
+import { deckCardList } from '@/lib/deckLibrary';
+
+import type { DeckJson } from '@/lib/types';
+
+function CopyList({ entries, label }: { entries: DeckJson; label: string }) {
+  const [status, setStatus] = useState('');
+  const text = deckCardList(entries);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus(`${label} copied.`);
+    } catch {
+      setStatus('Couldn’t copy automatically. Select and copy the list above.');
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <label className="ob-field">
+        <span>{label}</span>
+        <textarea
+          className="ob-control resize-y font-mono text-sm"
+          onFocus={(event) => event.target.select()}
+          readOnly
+          rows={Math.min(5, entries.length)}
+          value={text}
+        />
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button onClick={copy} variant="secondary">
+          Copy {label.toLowerCase()}
+        </Button>
+        <span className="text-sm" role="status">
+          {status}
+        </span>
+      </div>
+    </div>
+  );
+}
 
 export default function DeckToolbar({
   editable,
   id,
   isPublic,
+  lists,
   onVisibility = setDeckVisibility,
   owner,
 }: Props) {
@@ -68,7 +108,34 @@ export default function DeckToolbar({
           <ArrowLeft aria-hidden className="size-4" />
           {owner ? 'My decks' : 'All heroes'}
         </a>
-        <div className="flex flex-wrap items-center gap-2">
+        {owner && editable && (
+          <a className="ob-button sm:order-last" href={`/build?deck=${encodeURIComponent(id)}`}>
+            <Pencil aria-hidden className="size-4" />
+            <span>Edit deck</span>
+          </a>
+        )}
+        <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
+          {lists && (lists.cards.length > 0 || lists.sideboard.length > 0) && (
+            <Dialog>
+              <DialogTrigger className="mc-action">
+                <Copy aria-hidden className="size-4" /> Copy card list
+              </DialogTrigger>
+              <DialogContent>
+                <DialogTitle>Copy card list</DialogTitle>
+                <DialogDescription>
+                  {lists.cards.length
+                    ? `Paste the main deck codes into Import and choose ${lists.hero} (${lists.aspects.join(' / ')}). Signature cards are included automatically.`
+                    : 'This deck has no chosen main deck cards.'}
+                  {lists.sideboard.length > 0 &&
+                    ' Keep the sideboard separate. Import treats every pasted card as a main deck card.'}
+                </DialogDescription>
+                {lists.cards.length > 0 && <CopyList entries={lists.cards} label="Main deck" />}
+                {lists.sideboard.length > 0 && (
+                  <CopyList entries={lists.sideboard} label="Sideboard" />
+                )}
+              </DialogContent>
+            </Dialog>
+          )}
           {published && editable && (
             <Button onClick={copyLink} variant="secondary">
               {copied ? (
@@ -141,12 +208,6 @@ export default function DeckToolbar({
                   </DialogFooter>
                 </DialogContent>
               </Dialog>
-              {editable && (
-                <a className="ob-button" href={`/build?deck=${encodeURIComponent(id)}`}>
-                  <Pencil aria-hidden className="size-4" />
-                  <span>Edit deck</span>
-                </a>
-              )}
             </>
           )}
         </div>
@@ -170,6 +231,7 @@ type Props = {
   editable: boolean;
   id: string;
   isPublic: boolean;
+  lists?: { aspects: string[]; cards: DeckJson; hero: string; sideboard: DeckJson };
   onVisibility?: typeof setDeckVisibility;
   owner: boolean;
 };

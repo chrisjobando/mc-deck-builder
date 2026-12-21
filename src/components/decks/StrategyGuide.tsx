@@ -1,4 +1,5 @@
 import { ArrowRight } from 'lucide-react';
+import { useMemo } from 'react';
 
 import OpeningHand from '@/components/builder/OpeningHand';
 import CardTile from '@/components/cards/CardTile';
@@ -53,7 +54,7 @@ export function HandOdds({
   ids: string[];
   mode: 'all' | 'any';
 }) {
-  const chance = strategyOdds(deck, ids, mode);
+  const chance = useMemo(() => strategyOdds(deck, ids, mode), [deck, ids, mode]);
   return (
     <span className="block text-sm text-muted-foreground">
       {chance === null ? (
@@ -199,8 +200,21 @@ export function StrategyText({ deck, text }: { deck: GuideDeck; text: string }) 
   );
 }
 
-export function SwapStatus({ deck, from, to }: { deck: GuideDeck; from: string; to: string }) {
-  const status = substitutionStatus(deck, from, to);
+export function SwapStatus({
+  deck,
+  from,
+  status: preview,
+  to,
+}: {
+  deck: GuideDeck;
+  from: string;
+  status?: ReturnType<typeof substitutionStatus>;
+  to: string;
+}) {
+  const status = useMemo(
+    () => preview ?? substitutionStatus(deck, from, to),
+    [deck, from, preview, to]
+  );
   return (
     <p className="text-sm text-muted-foreground">
       {status.error ? <span className="text-destructive">{status.error}</span> : 'Fits deck rules'}

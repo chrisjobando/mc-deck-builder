@@ -4,7 +4,7 @@ import { parseMarvelDeck, resolveImport } from '@/lib/deckImport';
 import { DeckInputError } from '@/lib/deckInput';
 import { isSignatureCard } from '@/lib/deckRules';
 
-import { fetchJson, MARVELCDB_BASE } from './marvelcdb';
+import { fetchJson, MARVELCDB_BASE, MarvelCDBHttpError } from './marvelcdb';
 
 // Published starter lists, keyed by the primary MarvelCDB hero code.
 const STARTERS = {
@@ -51,8 +51,8 @@ async function syncPrecons() {
   for (const [heroId, sourceDecklistId] of Object.entries(STARTERS)) {
     if (selectedHero && heroId !== selectedHero) continue;
     const url = `${MARVELCDB_BASE}/api/public/decklist/${sourceDecklistId}`;
-    const payload = await fetchJson<unknown>(url);
     try {
+      const payload = await fetchJson<unknown>(url);
       const list = parseMarvelDeck(payload, sourceDecklistId);
       if (list.heroCardId !== heroId) throw new DeckInputError(`Expected hero ${heroId}.`);
       const kit = catalog.cards.filter((card) => card.heroId === heroId && isSignatureCard(card));
@@ -68,8 +68,17 @@ async function syncPrecons() {
       rows.push({ heroId, sourceDecklistId, aspects: data.aspects, cards: data.cards });
       console.log(`${data.name}: ${validation.totalCards} cards`);
     } catch (error) {
-      if (!(error instanceof DeckInputError)) throw error;
-      console.error(`Skipping ${sourceDecklistId}: ${error.message}`, error.details);
+      if (error instanceof DeckInputError) {
+        console.error(`Skipping ${sourceDecklistId}: ${error.message}`, error.details);
+      } else if (
+        dryRun &&
+        error instanceof MarvelCDBHttpError &&
+        (error.status === 404 || error.status === 410)
+      ) {
+        console.error(`Skipping missing starter ${sourceDecklistId} (${heroId}): ${error.message}`);
+      } else {
+        throw error;
+      }
       skipped++;
     }
   }

@@ -3,6 +3,7 @@ import { loadEncounterSets } from '@/lib/builder-data';
 import { prisma } from '@/lib/db';
 import { lobbySettings } from '@/lib/lobby';
 import { EVENTS, notifySession } from '@/lib/pusher';
+import { kitHeroes } from '@/lib/sessionBuild';
 import { inviteCode } from '@/lib/sessionConstants';
 import { getSessionByCode, lobbySnapshot } from '@/lib/sessions';
 
@@ -22,9 +23,33 @@ export const DELETE: APIRoute = async (context) => {
 export const GET: APIRoute = async (context) => {
   const session = await authorizedSession(context, false);
   if (session instanceof Response) return session;
-  return Response.json(await lobbySnapshot(session, session.viewerId), {
-    headers: { 'Cache-Control': 'private, no-store' },
-  });
+  const params = context.url.searchParams;
+  const view = params.get('view');
+  const { hasResult, kitVersion, ...full } = await lobbySnapshot(
+    session,
+    session.viewerId,
+    view === 'lobby' || view === 'builder' ? view : 'full'
+  );
+  const headers = { 'Cache-Control': 'private, no-store' };
+  if (view === 'lobby') {
+    const progress = full.progress.map(({ userId, totalCards, legal }) => ({
+      userId,
+      totalCards,
+      legal,
+    }));
+    return Response.json({ ...full, hasResult, signatures: undefined, progress }, { headers });
+  }
+  if (view === 'builder') {
+    const reuse =
+      kitVersion &&
+      params.get('kitVersion') === kitVersion &&
+      params.get('heroes') === kitHeroes(full.participants);
+    return Response.json(
+      { ...full, hasResult, kitVersion, signatures: reuse ? undefined : full.signatures },
+      { headers }
+    );
+  }
+  return Response.json(full, { headers });
 };
 
 export const PATCH: APIRoute = async (context) => {

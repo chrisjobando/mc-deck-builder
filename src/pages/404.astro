@@ -1,5 +1,8 @@
 ---
 import PageShell from '@/layouts/PageShell.astro';
+import { getUser } from '@/lib/auth';
+
+const user = await getUser(Astro);
 ---
 
 <PageShell title="Not found · MC Deckbuilder">
@@ -11,7 +14,8 @@ import PageShell from '@/layouts/PageShell.astro';
         The page you&rsquo;re looking for doesn&rsquo;t exist, or you don&rsquo;t have access to it.
       </p>
       <div class="ob-cluster mt-2">
-        <a class="ob-button" href="/">Back to home</a>
+        {user?.id && <a class="ob-button" href="/decks">My decks</a>}
+        <a class="ob-button" data-variant={user?.id ? 'secondary' : undefined} href="/">Back to home</a>
         <a class="ob-button" data-variant="secondary" href="/browse">Browse cards</a>
       </div>
     </section>

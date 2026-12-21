@@ -7,6 +7,7 @@ type Face = { landscape: boolean; src: string };
 
 export default function IdentityArt({ alt, className, src }: Props) {
   const [face, setFace] = useState<Face>({ src, landscape: false });
+  const [failed, setFailed] = useState<string>();
   const image = useRef<HTMLImageElement>(null);
   const previous = useRef<PlacedFace | null>(null);
 
@@ -28,12 +29,46 @@ export default function IdentityArt({ alt, className, src }: Props) {
   }, [face]);
 
   function show(next: HTMLImageElement) {
+    if (!next.naturalWidth) {
+      setFailed(src);
+      return;
+    }
     const landscape = next.naturalWidth > next.naturalHeight;
     if (src === face.src && landscape === face.landscape) return;
-    if (image.current?.naturalWidth && src !== face.src && next.naturalWidth) {
+    if (
+      image.current?.naturalWidth &&
+      src !== face.src &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
       previous.current = { ...face, box: image.current.getBoundingClientRect() };
     }
     setFace({ src, landscape });
+  }
+
+  const replacement = src !== face.src && failed !== src && (
+    <img
+      alt=""
+      hidden
+      key={src}
+      onError={() => setFailed(src)}
+      onLoad={(event) => show(event.currentTarget)}
+      src={src}
+    />
+  );
+
+  if (failed === src || failed === face.src) {
+    return (
+      <span
+        className={cn(
+          'grid aspect-[5/7] w-full place-items-center rounded-lg bg-muted p-4 text-center text-sm text-muted-foreground',
+          className
+        )}
+      >
+        {alt ? `${alt} · ` : ''}
+        {failed === src ? 'Artwork unavailable' : 'Loading artwork…'}
+        {replacement}
+      </span>
+    );
   }
 
   return (
@@ -45,22 +80,17 @@ export default function IdentityArt({ alt, className, src }: Props) {
           'max-h-[inherit] rounded-[inherit] object-contain'
         )}
         loading="lazy"
+        onError={() => setFailed(face.src)}
         onLoad={(event) => {
           if (src === face.src) show(event.currentTarget);
         }}
-        ref={image}
+        ref={(art) => {
+          image.current = art;
+          if (art?.complete && src === face.src) show(art);
+        }}
         src={face.src}
       />
-      {src !== face.src && (
-        <img
-          alt=""
-          hidden
-          key={src}
-          onError={(event) => show(event.currentTarget)}
-          onLoad={(event) => show(event.currentTarget)}
-          src={src}
-        />
-      )}
+      {replacement}
     </span>
   );
 }

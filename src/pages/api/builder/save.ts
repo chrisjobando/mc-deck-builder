@@ -15,7 +15,7 @@ export const POST: APIRoute = async (context) => {
   return handleDeckRequest(context.request, async (body) => {
     if (typeof body.heroCardId !== 'string' || !body.heroCardId)
       throw new DeckInputError('Choose a hero.');
-    const { data } = prepareDeck(body, await loadDeckCatalog(body.heroCardId));
+    const { data } = prepareDeck(body, await loadDeckCatalog(body.heroCardId, body));
     const deck = await prisma.deck.create({
       data: { ...data, userId },
       select: { id: true, updatedAt: true },

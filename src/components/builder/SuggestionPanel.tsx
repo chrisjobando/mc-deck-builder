@@ -1,19 +1,20 @@
 import { ChevronDown } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { createSuggestionPlan } from '@/components/builder/suggestionPlan';
 import AspectChip from '@/components/cards/AspectChip';
 import CardTile from '@/components/cards/CardTile';
+import ResourcePips from '@/components/cards/ResourcePips';
 import { Button } from '@/components/ui/button';
 import { displayAspect, formatCost, formatType } from '@/lib/cardFormatting';
 import { isRecord } from '@/lib/deckInput';
 import { MAX_DECK_SIZE } from '@/lib/deckRules';
+import { feedbackKey } from '@/lib/profile';
 
 import type { SuggestionPlan } from '@/components/builder/suggestionPlan';
 import type { SuggestionsProps } from '@/components/builder/Suggestions';
 import type { BuilderCard } from '@/lib/builder-data';
-import type { Feedback } from '@/lib/recommendationContext';
-import type { TeamSwap } from '@/lib/teamOptimizer';
+import type { Feedback, RecommendationData } from '@/lib/recommendationContext';
 
 function CardName({ card }: { card: BuilderCard }) {
   return (
@@ -27,7 +28,43 @@ function CardName({ card }: { card: BuilderCard }) {
   );
 }
 
+function Comparison({ from, plan, to }: { from: string; plan: SuggestionPlan; to: string }) {
+  return (
+    <div className={from ? 'grid grid-cols-2 gap-3' : undefined}>
+      {[from, to].map((id) => {
+        const details = plan.compare(id);
+        if (!details) return null;
+        const { card, roles, supply, uniqueInUse, used } = details;
+        return (
+          <section className="min-w-0 space-y-1" key={id}>
+            <h4 className="font-semibold">{id === from ? 'Before' : 'After'}</h4>
+            <CardName card={card} />
+            <p>
+              {formatType(card.type)} · Cost {formatCost(card.cost) ?? '—'}
+            </p>
+            <p className="flex flex-wrap gap-1">
+              <ResourcePips card={card} showLabels />
+            </p>
+            <p>Role: {roles.join(', ') || 'Other'}</p>
+            <p className="text-muted-foreground">
+              {supply === null
+                ? 'Collection not tracked'
+                : `${used} in use · ${supply} total supply`}
+              {card.isUnique && (uniqueInUse ? ' · Unique title in use' : ' · Unique')}
+            </p>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
 type Preview = { id?: string; stamp: string };
+
+type Props = SuggestionsProps & {
+  data: RecommendationData;
+  personal?: { error?: string; start: () => void; value?: RecommendationData };
+};
 
 export default function SuggestionPanel({
   data,
@@ -36,17 +73,19 @@ export default function SuggestionPanel({
   modules,
   onChange,
   onReserve,
+  personal,
   pool,
   products,
   seats,
   viewerId,
   villain,
-}: SuggestionsProps) {
+}: Props) {
   const team = !!onReserve;
-  const key = `mc:suggestions:${viewerId}`;
+  const key = feedbackKey(viewerId);
   const [feedback, setFeedback] = useState(() => loadFeedback(key));
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [showTeam, setShowTeam] = useState(team);
+  const [filter, setFilter] = useState<TeamFilter>('mine');
   const [scenario, setScenario] = useState(villain);
   const [source, setFrom] = useState('');
   const [preview, setPreview] = useState<Preview>();
@@ -74,9 +113,10 @@ export default function SuggestionPanel({
     mine.cards.some(({ cardId }) => cardId === source) && !mine.reserved.includes(source)
       ? source
       : '';
+  const waiting = !!personal && !personal.value;
   const options = useMemo(
-    () => (showTeam ? [] : plan.options(from, feedback, dismissed)),
-    [showTeam, plan, from, feedback, dismissed]
+    () => (showTeam || waiting ? [] : plan.options(from, feedback, dismissed)),
+    [showTeam, waiting, plan, from, feedback, dismissed]
   );
   const pick = options.find(({ card }) => card.id === preview?.id);
   const next =
@@ -115,7 +155,10 @@ export default function SuggestionPanel({
       );
       setFrom('');
     } else {
-      setMessage('Applied your swaps. Teammates’ decks haven’t changed.');
+      setFilter('mine');
+      setMessage(
+        `Applied ${own.length} ${own.length === 1 ? 'swap' : 'swaps'} to ${mine.name}. Teammates’ decks haven’t changed.`
+      );
     }
   }
 
@@ -150,7 +193,14 @@ export default function SuggestionPanel({
           <button aria-pressed={showTeam} onClick={() => setShowTeam(true)} type="button">
             Team plan{plan.conflicts.length > 0 && ` (${plan.conflicts.length})`}
           </button>
-          <button aria-pressed={!showTeam} onClick={() => setShowTeam(false)} type="button">
+          <button
+            aria-pressed={!showTeam}
+            onClick={() => {
+              setShowTeam(false);
+              if (!personal?.error) personal?.start();
+            }}
+            type="button"
+          >
             My suggestions
           </button>
         </div>
@@ -160,18 +210,27 @@ export default function SuggestionPanel({
           {error}
         </p>
       )}
-      <p className="text-sm empty:hidden" role="status">
-        {pending ? 'Updating protected cards…' : message}
+      <p className="text-sm [overflow-wrap:anywhere] empty:hidden" role="status">
+        {pending
+          ? 'Updating protected cards…'
+          : message && (
+              <span
+                className="motion-safe:animate-[mc-appear_var(--ob-select)_var(--ob-ease)]"
+                key={message}
+              >
+                {message}
+              </span>
+            )}
       </p>
       <div
-        className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-1.5 pb-2 text-sm [overflow-wrap:anywhere]"
+        className="min-h-24 space-y-3 overflow-y-auto overscroll-contain px-1.5 pb-2 text-sm [overflow-wrap:anywhere]"
         key={preview ? 'preview' : showTeam ? 'team' : 'personal'}
       >
         <h3 className="text-base font-semibold" ref={heading} tabIndex={-1}>
           {preview
             ? 'Review your changes'
             : showTeam
-              ? 'Shared copies'
+              ? `Shared copies · ${current.valid ? 'Your deck is legal' : 'Your deck isn’t legal yet'}`
               : `Your deck · ${current.totalCards} cards`}
         </h3>
         {preview ? (
@@ -182,18 +241,45 @@ export default function SuggestionPanel({
           ) : (
             <>
               {pick ? (
-                <p>
-                  {from ? `Replace one ${name(from)} with ` : 'Add one '}
-                  <CardName card={pick.card} />.
-                </p>
+                <>
+                  <p>
+                    {from ? 'Replace one copy.' : 'Add one copy.'} {pick.reason}
+                  </p>
+                  <Comparison from={from} plan={plan} to={pick.card.id} />
+                </>
               ) : (
-                <Swaps plan={plan} swaps={own} />
+                <>
+                  <p>
+                    Review all {own.length} swaps together for {mine.name}. Each replaces one copy.
+                  </p>
+                  <Swaps plan={plan} review swaps={own} />
+                </>
               )}
               <p className="text-muted-foreground">
                 {current.totalCards} → {current.totalCards + (pick && !from ? 1 : 0)} cards ·
                 Sideboard unchanged
               </p>
             </>
+          )
+        ) : showTeam ? (
+          <TeamPlan
+            blocked={blocked}
+            filter={filter}
+            onFilter={setFilter}
+            onReserve={reserve}
+            plan={plan}
+            scenario={scenarioName}
+          />
+        ) : waiting ? (
+          personal.error ? (
+            <>
+              <p role="alert">{personal.error} The team plan is still available.</p>
+              <Button onClick={personal.start} variant="secondary">
+                Retry
+              </Button>
+            </>
+          ) : (
+            <p role="status">Checking your deck…</p>
           )
         ) : (
           <>
@@ -223,70 +309,56 @@ export default function SuggestionPanel({
                 ))}
               </ul>
             )}
-            {showTeam ? (
-              <TeamPlan blocked={blocked} onReserve={reserve} plan={plan} />
-            ) : (
-              <>
-                <p className="text-muted-foreground">Estimated card roles: {plan.coverage}</p>
-                <label className="ob-field">
-                  <span className="font-semibold">Main deck change</span>
-                  <select
-                    className="ob-control"
-                    onChange={(e) => setFrom(e.target.value)}
-                    value={from}
-                  >
-                    <option value="">Add one card</option>
-                    <optgroup label="Replace one copy">
-                      {plan.byName(mine).map(({ cardId }) => (
-                        <option
-                          disabled={mine.reserved.includes(cardId)}
-                          key={cardId}
-                          value={cardId}
-                        >
-                          Replace {name(cardId)}
-                          {mine.reserved.includes(cardId) ? ' (protected)' : ''}
-                        </option>
-                      ))}
-                    </optgroup>
-                  </select>
-                </label>
-                {!options.length && (
-                  <p role="status">
-                    {!from && current.totalCards >= MAX_DECK_SIZE
-                      ? 'Your deck is full. Choose a card to replace.'
-                      : (current.errors.find(({ code }) => code !== 'TOO_FEW_CARDS')?.message ??
-                        'No matching cards available. Try another change or check your collection.')}
-                  </p>
-                )}
-                <SuggestionRows
-                  blocked={blocked}
-                  dismiss={(id) => {
-                    remember(id, -1);
-                    setDismissed([...dismissed, id]);
-                    setMessage(`Dismissed ${name(id)}.`);
-                  }}
-                  options={options}
-                  preview={(id) => review({ id, stamp })}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Accepting or dismissing a card tunes your suggestions in this browser
-                  {team ? ', not the team plan' : ''}.{' '}
-                  {!!(dismissed.length || Object.keys(feedback).length) && (
-                    <button
-                      className="mc-action"
-                      onClick={() => {
-                        remember();
-                        setDismissed([]);
-                        setMessage('Reset personal suggestions.');
-                      }}
-                      type="button"
-                    >
-                      Reset preferences
-                    </button>
-                  )}
-                </p>
-              </>
+            <p className="text-muted-foreground">Estimated card roles: {plan.coverage}</p>
+            <label className="ob-field">
+              <span className="font-semibold">Main deck change</span>
+              <select className="ob-control" onChange={(e) => setFrom(e.target.value)} value={from}>
+                <option value="">Add one card</option>
+                <optgroup label="Replace one copy">
+                  {plan.byName(mine).map(({ cardId }) => (
+                    <option disabled={mine.reserved.includes(cardId)} key={cardId} value={cardId}>
+                      Replace {name(cardId)}
+                      {mine.reserved.includes(cardId) ? ' (protected)' : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            </label>
+            {!options.length && (
+              <p role="status">
+                {!from && current.totalCards >= MAX_DECK_SIZE
+                  ? 'Your deck is full. Choose a card to replace.'
+                  : (current.errors.find(({ code }) => code !== 'TOO_FEW_CARDS')?.message ??
+                    'No matching cards available. Try another change or check your collection.')}
+              </p>
             )}
+            <SuggestionRows
+              blocked={blocked}
+              dismiss={(id) => {
+                remember(id, -1);
+                setDismissed([...dismissed, id]);
+                setMessage(`Dismissed ${name(id)}.`);
+              }}
+              options={options}
+              preview={(id) => review({ id, stamp })}
+            />
+            <p className="text-xs text-muted-foreground">
+              Accepting or dismissing a card tunes your suggestions in this browser
+              {team ? ', not the team plan' : ''}.{' '}
+              {!!(dismissed.length || Object.keys(feedback).length) && (
+                <button
+                  className="mc-action"
+                  onClick={() => {
+                    remember();
+                    setDismissed([]);
+                    setMessage('Reset personal suggestions.');
+                  }}
+                  type="button"
+                >
+                  Reset preferences
+                </button>
+              )}
+            </p>
           </>
         )}
       </div>
@@ -362,119 +434,253 @@ function SuggestionRows({
   );
 }
 
-function Swaps({ plan, swaps }: { plan: SuggestionPlan; swaps: TeamSwap[] }) {
+function Swaps({
+  plan,
+  review,
+  swaps,
+}: {
+  plan: SuggestionPlan;
+  review?: boolean;
+  swaps: SuggestionPlan['swaps'];
+}) {
+  const [expanded, setExpanded] = useState(review ? `${swaps[0].from}:${swaps[0].to}:0` : '');
   return (
     <ul className="divide-y">
-      {swaps.map(({ from, reason, to }, index) => (
-        <li className="py-2" key={index}>
-          {plan.name(from)} → <CardName card={plan.cardLookup.get(to)!} />
-          <p className="text-muted-foreground">{reason}</p>
-        </li>
-      ))}
+      {swaps.map(({ conflict, from, reason, to }, index) => {
+        const key = `${from}:${to}:${index}`;
+        const comparing = expanded === key;
+        return (
+          <li className="py-1" key={key}>
+            <button
+              aria-expanded={comparing}
+              className="flex min-h-11 w-full items-center justify-between gap-2 text-left"
+              onClick={() => setExpanded(comparing ? '' : key)}
+              type="button"
+            >
+              <span className="min-w-0">
+                {plan.name(from)} → <strong>{plan.name(to)}</strong>
+              </span>
+              <span className="font-semibold text-ring">{comparing ? 'Hide' : 'Compare'}</span>
+            </button>
+            {comparing && (
+              <div className="space-y-2 pb-3">
+                <p>{conflict}</p>
+                <Comparison from={from} plan={plan} to={to} />
+                <p className="text-muted-foreground">{reason}</p>
+              </div>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
-function TeamPlan({
+function TeamDeck({
   blocked,
   onReserve,
   plan,
+  seat,
 }: {
   blocked: boolean;
   onReserve: (id: string) => void;
   plan: SuggestionPlan;
+  seat: SuggestionPlan['mine'];
 }) {
-  const { conflicts, mine, name, own, proposed, seats, swaps } = plan;
+  const active = seat.id === plan.mine.id;
+  const [open, setOpen] = useState(active);
+  const signature = seat.signatures.reduce((sum, card) => sum + card.quantity, 0);
+  const total = seat.cards.reduce((sum, entry) => sum + entry.quantity, signature);
+  const stamp = JSON.stringify([seat.cards, seat.reserved]);
+  const [previous, setPrevious] = useState(stamp);
+  const changed = previous !== stamp;
+  useEffect(() => {
+    if (!changed) return;
+    const timer = window.setTimeout(() => setPrevious(stamp), 1000);
+    return () => window.clearTimeout(timer);
+  }, [changed, stamp]);
   return (
-    <>
-      {conflicts.length ? (
-        <ul className="space-y-2">
-          {conflicts.map(({ cardId, message, resolved }, i) => (
-            <li key={`${cardId}:${i}`}>
-              {message} <strong>{resolved ? 'Swap proposed' : 'Needs discussion'}</strong>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p>No copy or unique conflicts in the main decks.</p>
-      )}
-      {!!swaps.length && (
-        <section>
-          <h4 className="font-semibold">Proposed swaps · one copy each</h4>
-          {seats.map(({ id, name }) => {
-            const group = swaps.filter(({ seatId }) => seatId === id);
+    <details
+      className="mc-disclosure border-b"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      open={open}
+    >
+      <summary
+        className="data-[changed=true]:bg-muted motion-safe:transition-colors"
+        data-changed={changed}
+      >
+        <span className="min-w-0 flex-1">
+          {seat.name}
+          {active && ' · Editing'} · {seat.aspects.join(' / ')}
+          {changed && ' · Updated'}
+        </span>
+        <span>{total} cards</span>
+        <ChevronDown aria-hidden className="size-4" />
+      </summary>
+      {open && (
+        <>
+          {!seat.cards.length && <p>No chosen cards yet.</p>}
+          {plan.byName(seat).map(({ cardId, quantity }) => {
+            const protectedCard = seat.reserved.includes(cardId);
             return (
-              !!group.length && (
-                <div className="mt-3" key={id}>
-                  <strong>
-                    {name}
-                    {id === mine.id && ' · Editing'}
-                  </strong>
-                  <Swaps plan={plan} swaps={group} />
-                </div>
-              )
+              <div
+                className="flex items-center justify-between gap-2 py-1 data-[protected=true]:bg-muted motion-safe:transition-colors"
+                data-protected={protectedCard}
+                key={cardId}
+              >
+                <span>
+                  {quantity}× {plan.name(cardId)}
+                </span>
+                {active ? (
+                  <button
+                    aria-label={`${protectedCard ? 'Unprotect' : 'Protect'} ${plan.name(cardId)}`}
+                    className="mc-action"
+                    disabled={blocked}
+                    onClick={() => onReserve(cardId)}
+                    type="button"
+                  >
+                    {protectedCard ? 'Unprotect' : 'Protect'}
+                  </button>
+                ) : (
+                  protectedCard && <span>Protected</span>
+                )}
+              </div>
             );
           })}
-          {!!own.length && !proposed && (
-            <p role="status">
-              Your swaps aren’t available yet. Check the other decks and your deck rules first.
+          {!!signature && (
+            <p className="py-2 text-muted-foreground">
+              Signature cards:{' '}
+              {seat.signatures.map((card) => `${card.quantity}× ${card.name}`).join(', ')}.
             </p>
           )}
-        </section>
+        </>
       )}
-      <section>
-        <h4 className="font-semibold">Team decks</h4>
+    </details>
+  );
+}
+
+type TeamFilter = 'all' | 'discussion' | 'mine';
+
+function TeamPlan({
+  blocked,
+  filter,
+  onFilter,
+  onReserve,
+  plan,
+  scenario,
+}: {
+  blocked: boolean;
+  filter: TeamFilter;
+  onFilter: (filter: TeamFilter) => void;
+  onReserve: (id: string) => void;
+  plan: SuggestionPlan;
+  scenario?: string;
+}) {
+  const { conflicts, discussion, mine, own, proposed, seats, swaps } = plan;
+  const [showDecks, setShowDecks] = useState(false);
+  const issues = filter === 'all' ? conflicts : discussion;
+  const ordered = [mine, ...seats.filter((seat) => seat !== mine)];
+  return (
+    <>
+      <details
+        className="mc-disclosure border-y"
+        onToggle={(event) => setShowDecks(event.currentTarget.open)}
+      >
+        <summary>
+          <span className="flex-1">Team decks &amp; protection</span>
+          <ChevronDown aria-hidden className="size-4" />
+        </summary>
         <p className="text-muted-foreground">
           Protect essentials in your deck to keep them out of swaps.
         </p>
-        {seats.map((seat) => {
-          const cards = plan.byName(seat);
-          const active = seat.id === mine.id;
-          const signature = seat.signatures.reduce((sum, card) => sum + card.quantity, 0);
-          return (
-            <details className="mc-disclosure border-b" key={seat.id}>
-              <summary>
-                <span className="min-w-0 flex-1">
-                  {seat.name}
-                  {active && ' · Editing'} · {seat.aspects.join(' / ')}
-                </span>
-                <span>{cards.reduce((sum, entry) => sum + entry.quantity, signature)} cards</span>
-                <ChevronDown aria-hidden className="size-4" />
-              </summary>
-              {!cards.length && <p>No chosen cards yet.</p>}
-              {cards.map(({ cardId, quantity }) => {
-                const protectedCard = seat.reserved.includes(cardId);
+        {showDecks &&
+          ordered.map((seat) => (
+            <TeamDeck
+              blocked={blocked}
+              key={seat.id}
+              onReserve={onReserve}
+              plan={plan}
+              seat={seat}
+            />
+          ))}
+      </details>
+      <div
+        aria-label="Team plan filter"
+        className="mc-segments grid grid-cols-[1fr_1.5fr_0.8fr] [&>button]:min-h-11 [&>button]:px-1"
+        role="group"
+      >
+        <button aria-pressed={filter === 'mine'} onClick={() => onFilter('mine')} type="button">
+          My actions ({own.length})
+        </button>
+        <button
+          aria-pressed={filter === 'discussion'}
+          onClick={() => onFilter('discussion')}
+          type="button"
+        >
+          Needs discussion ({discussion.length})
+        </button>
+        <button aria-pressed={filter === 'all'} onClick={() => onFilter('all')} type="button">
+          All ({conflicts.length})
+        </button>
+      </div>
+      {!conflicts.length ? (
+        <p>No copy or unique conflicts in the main decks.</p>
+      ) : filter === 'mine' ? (
+        own.length ? (
+          <section>
+            <h4 className="font-semibold">Your proposed swaps · one copy each</h4>
+            <Swaps plan={plan} swaps={own} />
+          </section>
+        ) : (
+          <p>No swaps proposed for your deck. Check the team’s remaining conflicts.</p>
+        )
+      ) : (
+        <>
+          {issues.length ? (
+            <ul className="space-y-2">
+              {issues.map(({ cardId, message, resolved }, i) => (
+                <li key={`${cardId}:${i}`}>
+                  {message} <strong>{resolved ? 'Swap proposed' : 'Needs discussion'}</strong>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>Every conflict has a proposed fix. Each player still needs to confirm.</p>
+          )}
+          {filter === 'all' && !!swaps.length && (
+            <section>
+              <h4 className="font-semibold">Proposed swaps · one copy each</h4>
+              {ordered.map(({ id, name }) => {
+                const group = swaps.filter(({ seatId }) => seatId === id);
                 return (
-                  <div className="flex items-center justify-between gap-2 py-1" key={cardId}>
-                    <span>
-                      {quantity}× {name(cardId)}
-                    </span>
-                    {active ? (
-                      <button
-                        aria-label={`${protectedCard ? 'Unprotect' : 'Protect'} ${name(cardId)}`}
-                        className="mc-action"
-                        disabled={blocked}
-                        onClick={() => onReserve(cardId)}
-                        type="button"
-                      >
-                        {protectedCard ? 'Unprotect' : 'Protect'}
-                      </button>
-                    ) : (
-                      protectedCard && <span>Protected</span>
-                    )}
-                  </div>
+                  !!group.length && (
+                    <div className="mt-3" key={id}>
+                      <strong>
+                        {name}
+                        {id === mine.id && ' · Editing'}
+                      </strong>
+                      <Swaps plan={plan} swaps={group} />
+                    </div>
+                  )
                 );
               })}
-              {!!signature && (
-                <p className="py-2 text-muted-foreground">
-                  Signature cards:{' '}
-                  {seat.signatures.map((card) => `${card.quantity}× ${card.name}`).join(', ')}.
-                </p>
-              )}
-            </details>
-          );
-        })}
-      </section>
+            </section>
+          )}
+        </>
+      )}
+      {!!own.length && !proposed && (
+        <p role="status">
+          Your swaps aren’t available yet. Check the other decks and your deck rules first.
+        </p>
+      )}
+      {scenario && <p>Scenario: {scenario}</p>}
+      {!!plan.insights.length && (
+        <ul className="list-disc space-y-1 pl-4 text-muted-foreground">
+          {plan.insights.map((text) => (
+            <li key={text}>{text}</li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }

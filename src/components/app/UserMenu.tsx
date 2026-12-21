@@ -10,42 +10,23 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { signInWithReturn } from '@/lib/clientFetch';
 import { initials } from '@/lib/profile';
 
 import type { Profile } from '@/lib/profile';
 
-export type UserMenuUser = {
-  email?: string | null;
-  id: string;
-  image?: string | null;
-  isAdmin: boolean;
-  name?: string | null;
-};
-
 type Props = {
-  /** Path to round-trip back to after sign-in. Uses pathname + search. */
-  currentPath: string;
-  user: UserMenuUser | null;
+  user: Profile & { email: string; isAdmin: boolean };
 };
 
-export default function UserMenu({ currentPath, user }: Props) {
+export default function UserMenu({ user }: Props) {
   const [profile, setProfile] = useState<Profile | null>(null);
   useEffect(() => {
-    if (!user) return;
     function refresh(event: CustomEvent<Profile>) {
       setProfile(event.detail);
     }
     window.addEventListener('mc-profile-saved', refresh);
     return () => window.removeEventListener('mc-profile-saved', refresh);
-  }, [user]);
-  if (!user) {
-    return (
-      <a className="ob-button px-5" href={signInWithReturn(currentPath)}>
-        <span>Sign in</span>
-      </a>
-    );
-  }
+  }, []);
   const { image, name } = profile ?? user;
 
   return (

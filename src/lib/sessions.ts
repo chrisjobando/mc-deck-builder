@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
+
 import { loadDeckCards } from '@/lib/builder-data';
 import { prisma } from '@/lib/db';
 import { isDeckJson, isSignatureCard } from '@/lib/deckRules';
 import { displayHeroName, primaryHeroImage } from '@/lib/heroForms';
 import { activePacks, ALWAYS_OWNED_CODES } from '@/lib/packs';
-import { buildProgress, planningSeats, sharedCopies } from '@/lib/sessionBuild';
+import { buildProgress, planningSeats } from '@/lib/sessionBuild';
 import { MAX_PLAYERS, seatKey } from '@/lib/sessionConstants';
 import { teamConflicts } from '@/lib/teamOptimizer';
 
@@ -11,39 +13,15 @@ import type { Prisma } from '@prisma/client';
 
 export { STATUS_LABEL } from '@/lib/sessionConstants';
 
-interface CardPoolItem {
-  id: string;
-  isUnique: boolean;
-  packCodes: string[];
-  packQuantities?: Record<string, number>;
-  quantity: number;
-}
-
-export type LobbyParticipant = LobbySession['participants'][number];
 export type LobbySession = ReturnType<typeof formatSessionForClient>;
 export type LobbySnapshot = Awaited<ReturnType<typeof lobbySnapshot>>;
 export type SessionWithParticipants = NonNullable<Awaited<ReturnType<typeof getSessionByCode>>>;
 
-export function controlledSeat(session: SessionWithParticipants, userId: string, seatId?: unknown) {
-  return session.participants.find(
-    (p) =>
-      p.userId === userId &&
-      (seatId === undefined
-        ? !p.managedName
-        : session.hostId === userId && !!p.managedName && p.id === seatId)
-  );
-}
-
-/**
- * Compute collection codes and card quantities based on session's collectionMode
- */
-export async function computeSessionCollection(
+export function computeSessionCollection(
   session: Pick<SessionWithParticipants, 'collectionMode' | 'collectionOwnerId' | 'hostId'> & {
     participants: Pick<SessionWithParticipants['participants'][number], 'user' | 'userId'>[];
-  },
-  cardPool: CardPoolItem[]
+  }
 ) {
-  const cardQuantities: Record<string, number> = {};
   const ownerId = session.collectionOwnerId ?? session.hostId;
   const owner =
     session.participants.find((p) => p.userId === ownerId) ??
@@ -62,14 +40,17 @@ export async function computeSessionCollection(
       productCounts[code] = duplicates ? (productCounts[code] ?? 0) + 1 : 1;
     }
   }
-  for (const card of cardPool) {
-    const packQuantities =
-      card.packQuantities ??
-      Object.fromEntries(card.packCodes.map((code) => [code, card.quantity]));
-    const total = sharedCopies({ packQuantities }, productCounts);
-    if (total > 0) cardQuantities[card.id] = total;
-  }
-  return { collectionCodes: Object.keys(productCounts), cardQuantities, productCounts };
+  return { collectionCodes: Object.keys(productCounts), productCounts };
+}
+
+export function controlledSeat(session: SessionWithParticipants, userId: string, seatId?: unknown) {
+  return session.participants.find(
+    (p) =>
+      p.userId === userId &&
+      (seatId === undefined
+        ? !p.managedName
+        : session.hostId === userId && !!p.managedName && p.id === seatId)
+  );
 }
 
 export function formatSessionForClient(session: SessionWithParticipants, viewerId?: string) {
@@ -112,23 +93,6 @@ export function formatSessionForClient(session: SessionWithParticipants, viewerI
       joinedAt: p.joinedAt.toISOString(),
     })),
   };
-}
-
-/**
- * Format teammates for client display
- */
-export function formatTeammates(session: SessionWithParticipants, userId: string) {
-  return session.participants
-    .filter((p) => seatKey(p) !== userId)
-    .map((p) => ({
-      userId: seatKey(p),
-      userName: p.managedName ?? p.user.name,
-      userImage: p.managedName ? null : p.user.image,
-      heroName: p.heroCard ? displayHeroName(p.heroCard) : null,
-      heroImageUrl: primaryHeroImage(p.heroCard?.identities ?? []),
-      aspects: p.aspects,
-      deckName: p.deck?.name ?? null,
-    }));
 }
 
 export async function getSessionByCode(code: string, db: Prisma.TransactionClient = prisma) {
@@ -193,18 +157,33 @@ export async function joinSession(code: string, userId: string) {
   });
 }
 
-export async function lobbySnapshot(session: SessionWithParticipants, viewerId?: string) {
-  const { productCounts } = await computeSessionCollection(session, []);
-  const pool =
-    session.status === 'building' || session.status === 'completed'
-      ? await sessionCards(session)
-      : [];
+export async function lobbySnapshot(
+  session: SessionWithParticipants,
+  viewerId?: string,
+  view: 'builder' | 'full' | 'lobby' = 'builder'
+) {
+  const { productCounts } = computeSessionCollection(session);
+  const [pool, result] = await Promise.all([
+    session.status === 'building' || session.status === 'completed' ? sessionCards(session) : [],
+    view !== 'full' && session.status === 'completed' && viewerId
+      ? prisma.game.findFirst({
+          where: { sessionId: session.id, players: { some: { userId: viewerId } } },
+          select: { id: true },
+        })
+      : null,
+  ]);
   const progress = pool.length ? buildProgress(session.participants, pool) : [];
   const snapshot = formatSessionForClient(session, viewerId);
   const signatures = session.status === 'building' ? pool.filter(isSignatureCard) : [];
   return {
     ...snapshot,
-    signatures,
+    hasResult: !!result,
+    // Hash the actual projected kit: a catalog correction need not touch the session row.
+    kitVersion:
+      view === 'builder' && session.status === 'building'
+        ? createHash('sha256').update(JSON.stringify(signatures)).digest('base64url')
+        : null,
+    signatures: view === 'lobby' ? [] : signatures,
     conflicts:
       session.status === 'building'
         ? teamConflicts(
@@ -215,8 +194,14 @@ export async function lobbySnapshot(session: SessionWithParticipants, viewerId?:
         : [],
     productCounts,
     progress:
-      session.status === 'completed'
-        ? progress.map((p) => ({ ...p, cards: [], uniqueNames: [] }))
+      view === 'lobby' || session.status === 'completed'
+        ? progress.map(({ userId, totalCards, legal }) => ({
+            userId,
+            totalCards,
+            legal,
+            cards: [],
+            uniqueNames: [],
+          }))
         : progress,
   };
 }

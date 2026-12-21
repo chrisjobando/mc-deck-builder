@@ -1,6 +1,7 @@
 import { Check, Layers, Shuffle, Star } from 'lucide-react';
-import { useState } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { highlightChanges } from '@/components/builder/deckAnalysis';
 import CardImage from '@/components/cards/CardImage';
 import ResourcePips from '@/components/cards/ResourcePips';
 import { Button } from '@/components/ui/button';
@@ -33,13 +34,20 @@ function Analysis({
   priorities: string[];
   size: number;
 }) {
-  const [odds, setOdds] = useState(false);
+  const [view, setView] = useState<'initial' | 'hand' | 'odds'>('initial');
+  const odds = view === 'odds';
   const [order, setOrder] = useState(() => shuffle(pile));
   const [selected, setSelected] = useState(new Set<number>());
   const [redrawn, setRedrawn] = useState(false);
+  const slots = useRef<HTMLDivElement>(null);
   const hand = redrawn ? mulligan(order, size, selected) : order.slice(0, size);
   const { covered, icons, priced } = handResources(hand);
   const tooMany = size + selected.size > pile.length;
+
+  useLayoutEffect(() => {
+    if (redrawn && slots.current)
+      return highlightChanges(Array.from(slots.current.querySelectorAll('[data-redrawn]')));
+  }, [redrawn]);
 
   function deal() {
     setOrder(shuffle(pile));
@@ -60,10 +68,10 @@ function Analysis({
         className="mc-segments grid grid-cols-2 [&>button]:min-h-11 [&>button]:px-1"
         role="group"
       >
-        <button aria-pressed={!odds} onClick={() => setOdds(false)} type="button">
+        <button aria-pressed={!odds} onClick={() => odds && setView('hand')} type="button">
           Opening hand
         </button>
-        <button aria-pressed={odds} onClick={() => setOdds(true)} type="button">
+        <button aria-pressed={odds} onClick={() => setView('odds')} type="button">
           Draw odds
         </button>
       </div>
@@ -75,8 +83,21 @@ function Analysis({
               ? `Only ${pile.length - size} cards remain. Select fewer cards.`
               : 'Select cards to replace. One mulligan per hand.'}
           {priorities.length > 0 && ' Stars mark the author’s mulligan priorities.'}
+          {redrawn && (
+            <span className="sr-only">
+              New cards:{' '}
+              {hand
+                .filter((_, index) => selected.has(index))
+                .map((card) => card.name)
+                .join(', ')}
+              .
+            </span>
+          )}
         </p>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] sm:items-start sm:gap-3">
+        <div
+          className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] sm:items-start sm:gap-3"
+          ref={slots}
+        >
           {hand.map((card, index) => {
             const marked = selected.has(index);
             return (
@@ -86,6 +107,7 @@ function Analysis({
                   'min-w-0 rounded-lg text-left enabled:hover:text-ring max-sm:flex max-sm:items-center max-sm:gap-2 max-sm:border max-sm:p-1.5',
                   marked && 'max-sm:border-ring max-sm:bg-secondary'
                 )}
+                data-redrawn={(marked && redrawn) || undefined}
                 disabled={redrawn}
                 key={index}
                 onClick={() => setSelected(toggle(selected, index))}
@@ -148,22 +170,26 @@ function Analysis({
         </Button>
       </div>
       <div className="flex min-h-0 flex-col gap-3 text-sm" hidden={!odds}>
-        <DrawOdds pile={pile} size={size} />
+        {view !== 'initial' && <DrawOdds pile={pile} size={size} />}
       </div>
     </>
   );
 }
 
-function DrawOdds({ pile, size }: { pile: BuilderCard[]; size: number }) {
+const DrawOdds = memo(function DrawOdds({ pile, size }: { pile: BuilderCard[]; size: number }) {
   const [draws, setDraws] = useState(size);
   const [selected, setSelected] = useState(new Set<string>());
-  const counts = new Map<string, number>();
-  for (const card of pile) counts.set(card.name, (counts.get(card.name) ?? 0) + 1);
-  const titles = [...counts].sort(([a], [b]) => compareCardNames(a, b));
+  const { expensive, multi, titles } = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const card of pile) counts.set(card.name, (counts.get(card.name) ?? 0) + 1);
+    return {
+      expensive: pile.filter((card) => costBucket(card) === 4).length,
+      multi: pile.filter((card) => printedIcons(card) >= 2).length,
+      titles: [...counts].sort(([a], [b]) => compareCardNames(a, b)),
+    };
+  }, [pile]);
   const groups = titles.filter(([name]) => selected.has(name)).map(([, copies]) => copies);
   const chance = (copies: number) => drawOdds(pile.length, draws, [copies]);
-  const expensive = pile.filter((card) => costBucket(card) === 4).length;
-  const multi = pile.filter((card) => printedIcons(card) >= 2).length;
 
   return (
     <>
@@ -240,7 +266,7 @@ function DrawOdds({ pile, size }: { pile: BuilderCard[]; size: number }) {
       </div>
     </>
   );
-}
+});
 
 export default function OpeningHand({
   pile,
