@@ -9,8 +9,6 @@ import { signInWithReturn } from '@/lib/clientFetch';
 import { rpc } from '@/lib/db';
 import { ALWAYS_OWNED_CODES } from '@/lib/packs';
 
-import { version } from '../../package.json';
-
 const viewer = getUser(Astro);
 const [user, heroes, { cardCount, recent }] = await Promise.all([
   viewer,
@@ -74,9 +72,4 @@ const featured = core.filter(hero => hero.imageUrl).slice(0, 3);
       {core.map(hero => <HeroCardTile hero={hero} />)}
     </div>
   </section> : <p class="ob-notice mt-6 bg-card" role="status">Core Set heroes are not available yet.</p>}
-  <footer class="mt-8 text-sm text-muted-foreground">
-    <a class="mc-action" href="https://github.com/chrisjobando/mc-deck-builder/releases">
-      MC Deckbuilder v{version}
-    </a>
-  </footer>
 </PageShell>

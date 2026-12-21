@@ -48,13 +48,23 @@ test('Astro serves the account routes without a Supabase connection', async (t) 
   assert.ok(cookies.some((value) => /^mc-csrf=.*HttpOnly/i.test(value)));
   assert.match(signIn.headers.get('cache-control') ?? '', /no-store/);
   const html = await signIn.text();
+  assert.match(html, /href="\/privacy"[^>]*>Privacy policy<\/a>/);
   assert.equal(authForm(html, '/api/auth/signin/email').callbackUrl, '/heroes');
   for (const action of ['signup', 'verify', 'forgot-password', 'reset-password']) {
     const page = await fetch(`${origin}/account/${action}?callbackUrl=%2Fdecks`);
     assert.equal(page.status, 200);
     assert.match(page.headers.get('cache-control') ?? '', /no-store/);
-    assert.equal(authForm(await page.text(), `/api/auth/${action}`).callbackUrl, '/decks');
+    const accountHtml = await page.text();
+    assert.match(accountHtml, /href="\/privacy"[^>]*>Privacy policy<\/a>/);
+    assert.equal(authForm(accountHtml, `/api/auth/${action}`).callbackUrl, '/decks');
   }
+  const privacy = await fetch(`${origin}/privacy`, { redirect: 'manual' });
+  assert.equal(privacy.status, 200);
+  assert.equal(privacy.headers.get('location'), null);
+  const policy = await privacy.text();
+  assert.match(policy, /<h1\b[^>]*>Privacy policy<\/h1>/);
+  assert.match(policy, /<footer\b[^>]*>[\s\S]*href="\/privacy"/);
+  assert.doesNotMatch(policy, /<form\b|challenges\.cloudflare\.com|mailto:/);
   for (const action of [
     'signup',
     'signin/email',

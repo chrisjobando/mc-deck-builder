@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1 - 2026-12-20
+
+- Add a public privacy policy covering accounts, saved content, multiplayer sharing, service providers and browser storage.
+- Link the policy from account screens and the shared footer before and after sign-in.
+
 ## 1.1.0 - 2026-12-20
 
 - Create an account with email and password, confirm it with an emailed code and reset or change your password without a social login.
