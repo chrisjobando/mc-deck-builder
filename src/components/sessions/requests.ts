@@ -11,20 +11,59 @@ import type { DraftPick } from '@/lib/heroDraft';
 import type { LobbySettings } from '@/lib/lobby';
 import type { LobbySnapshot } from '@/lib/sessions';
 
-export async function draftAction(code: string, change: DraftPick | { status: SessionStatus }) {
+export type PreparedSeat = {
+  hero: string;
+  heroId: string;
+  id: string;
+  name: string;
+  pending: boolean;
+};
+
+type SeatAction =
+  | { action: 'add'; name: string }
+  | { action: 'remove'; seatId: string }
+  | { action: 'request'; heroId: string; seatId: string }
+  | {
+      action: 'approve' | 'decline';
+      deckId: string | null;
+      requester: string;
+      seatId: string;
+      version: string | null;
+    }
+  | { action: 'reserve'; reserved: string[]; seatId?: string; version?: string };
+
+export async function draftAction(
+  code: string,
+  change: DraftPick | { status: SessionStatus },
+  seatId?: string
+) {
   const result = await request(
     `/api/sessions/${code}/${'status' in change ? 'status' : 'participant'}`,
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(change),
+      body: JSON.stringify({ ...change, seatId }),
     }
   );
   if (result.ok !== true) throw new Error('Draft update not confirmed. Refresh before retrying.');
 }
 
-export async function joinLobby(code: string) {
+export async function joinLobby(code: string): Promise<string | PreparedSeat[]> {
   const result = await request(`/api/sessions/${code}/join`, { method: 'POST' });
+  if (
+    Array.isArray(result.seats) &&
+    result.seats.length &&
+    result.seats.every(
+      (s): s is PreparedSeat =>
+        isRecord(s) &&
+        typeof s.id === 'string' &&
+        typeof s.name === 'string' &&
+        typeof s.hero === 'string' &&
+        typeof s.heroId === 'string' &&
+        typeof s.pending === 'boolean'
+    )
+  )
+    return result.seats;
   if (result.inviteCode !== code) throw new Error('Joining was not confirmed. Check My sessions.');
   return code;
 }
@@ -71,12 +110,13 @@ export async function saveSessionDeck(
   code: string,
   draft: Parameters<SaveDeck>[0],
   deckId?: string,
-  version?: string
+  version?: string,
+  seatId?: string
 ) {
   const result = await request(`/api/sessions/${code}/save-deck`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...draft, deckId, version }),
+    body: JSON.stringify({ ...draft, deckId, version, seatId }),
   });
   if (
     typeof result.deckId !== 'string' ||
@@ -89,6 +129,15 @@ export async function saveSessionDeck(
   return { deckId: result.deckId, version: result.version };
 }
 
+export async function seatAction(code: string, action: SeatAction) {
+  const result = await request(`/api/sessions/${code}/seats`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(action),
+  });
+  if (result.ok !== true) throw new Error('Seat update not confirmed. Refresh before retrying.');
+}
+
 function snapshot(data: Record<string, unknown>, code: string): data is LobbySnapshot {
   return (
     data.inviteCode === code &&
@@ -99,6 +148,9 @@ function snapshot(data: Record<string, unknown>, code: string): data is LobbySna
     isMode(data.collectionMode) &&
     Array.isArray(data.modularSetCodes) &&
     isRecord(data.productCounts) &&
+    Array.isArray(data.signatures) &&
+    Array.isArray(data.conflicts) &&
+    data.conflicts.every((message) => typeof message === 'string') &&
     Array.isArray(data.progress) &&
     data.progress.every(
       (p) =>
@@ -115,6 +167,7 @@ function snapshot(data: Record<string, unknown>, code: string): data is LobbySna
       (p) =>
         isRecord(p) &&
         typeof p.userId === 'string' &&
+        Array.isArray(p.reserved) &&
         Array.isArray(p.aspects) &&
         typeof p.isLocked === 'boolean'
     )

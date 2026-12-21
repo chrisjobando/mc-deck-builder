@@ -142,6 +142,7 @@ export default function BuilderImportDialog({
         currentId,
         mode: change ? 'switch' : replace && canReplace ? 'replace' : 'copy',
         sessionCode: team?.session.inviteCode,
+        seatId: team?.seatId,
         sourceDeckId: !change && saved ? source : undefined,
         guide: change && { description: change.draft.description, strategy: change.draft.strategy },
         version,
@@ -516,7 +517,7 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   open: boolean;
   ownedPacks: ReadonlySet<string>;
-  team?: { session: LobbySnapshot; userId: string };
+  team?: { seatId?: string; session: LobbySnapshot; userId: string };
   version?: string;
 };
 

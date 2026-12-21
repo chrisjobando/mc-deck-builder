@@ -1,11 +1,13 @@
 import { createDeckCatalog } from '@/lib/deckInput';
 import { consolidateCards, isDeckJson, validateDeck } from '@/lib/deckRules';
 import { groupHeroSets } from '@/lib/heroSets';
+import { seatKey } from '@/lib/sessionConstants';
 
 import type { BuilderCard } from '@/lib/builder-data';
 import type { Aspect } from '@/lib/db';
 import type { DeckValidationError } from '@/lib/deckRules';
-import type { SessionWithParticipants } from '@/lib/sessions';
+import type { LobbySession, SessionWithParticipants } from '@/lib/sessions';
+import type { PlanningSeat } from '@/lib/teamOptimizer';
 import type { DeckJson } from '@/lib/types';
 
 export type BuildProgress = {
@@ -28,7 +30,8 @@ export function buildProgress(
   pool: BuilderCard[]
 ): BuildProgress[] {
   const { cardLookup } = createDeckCatalog(pool, []);
-  return players.flatMap(({ userId, heroCard, aspects, deck, isLocked }) => {
+  return players.flatMap((player) => {
+    const { userId, heroCard, aspects, deck, isLocked } = player;
     if (
       !isLocked ||
       !heroCard ||
@@ -57,12 +60,40 @@ export function buildProgress(
     }
     return [
       {
-        userId,
+        userId: seatKey(player),
         totalCards,
         uniqueNames: [...uniqueNames],
         legal: valid && sameAspects(aspects, deck.aspects),
         // Never forward metadata or extra fields from the stored JSON.
         cards: consolidateCards(deck.cards, cardLookup),
+      },
+    ];
+  });
+}
+
+export function planningSeats(
+  participants: LobbySession['participants'],
+  progress: BuildProgress[],
+  signatures: BuilderCard[],
+  current?: PlanningSeat
+): PlanningSeat[] {
+  return participants.flatMap((p) => {
+    if (p.userId === current?.id) return [current];
+    if (!p.heroCardId) return [];
+    return [
+      {
+        id: p.userId,
+        name: p.userName || p.heroName || 'Teammate',
+        hero: {
+          id: p.heroCardId,
+          isMultiAspect: p.isMultiAspect,
+          identities: p.heroIdentities,
+          health: p.heroHealth,
+        },
+        aspects: p.aspects,
+        cards: progress.find((row) => row.userId === p.userId)?.cards ?? [],
+        signatures: signatures.filter((c) => c.heroId === p.heroCardId),
+        reserved: p.reserved,
       },
     ];
   });

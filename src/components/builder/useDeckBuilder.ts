@@ -10,6 +10,7 @@ import type { Guide } from '@/lib/deckStrategy';
 import type { Aspect, DeckJson } from '@/lib/types';
 
 type Action =
+  | { cards: DeckJson; type: 'suggestion' }
   | { pick: PickChange; type: 'switch' }
   | { guide: Guide; type: 'strategy' }
   | { name: string; type: 'name' }
@@ -48,6 +49,8 @@ export function canMoveCopy(draft: Draft, cardId: string, from: Target, max: num
 
 export function editDeck(draft: Draft, action: Action): Draft {
   switch (action.type) {
+    case 'suggestion':
+      return { ...draft, cards: action.cards };
     case 'switch': {
       const { name, aspects, cards, sideboard } = action.pick;
       return { ...draft, name, aspects, cards, sideboard };

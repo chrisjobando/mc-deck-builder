@@ -6,8 +6,11 @@ import type { CampaignDraft } from '@/lib/campaigns';
 import type { GameInput } from '@/lib/games';
 
 export const gameActions = {
-  async cards(id: string) {
-    const data = await request(`/api/games/${encodeURIComponent(id)}`, { cache: 'no-store' });
+  async cards(id: string, heroId: string) {
+    const data = await request(
+      `/api/games/${encodeURIComponent(id)}?hero=${encodeURIComponent(heroId)}`,
+      { cache: 'no-store' }
+    );
     if (!isRecord(data) || !isGameCards(data.cards))
       throw new Error('Could not load the saved list.');
     return data.cards;

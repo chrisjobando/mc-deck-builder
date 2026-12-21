@@ -13,7 +13,7 @@ import { useState } from 'react';
 import AspectChip from '@/components/cards/AspectChip';
 import HeroDraft from '@/components/sessions/HeroDraft';
 import LobbyForm, { LobbyError } from '@/components/sessions/LobbyForm';
-import { readLobby } from '@/components/sessions/requests';
+import { readLobby, seatAction } from '@/components/sessions/requests';
 import { useLobby } from '@/components/sessions/useLobby';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -23,7 +23,12 @@ import { claimedBy, draftHeroName } from '@/lib/heroDraft';
 import { ALL_PACKS } from '@/lib/packs';
 import { initials } from '@/lib/profile';
 import { difficultyOptions, encounterSelection, EXPERT_SETS, STANDARD_SETS } from '@/lib/scenario';
-import { COLLECTION_MODES, MAX_PLAYERS, STATUS_LABEL } from '@/lib/sessionConstants';
+import {
+  COLLECTION_MODES,
+  MAX_PLAYERS,
+  sessionBuildUrl,
+  STATUS_LABEL,
+} from '@/lib/sessionConstants';
 import { cn } from '@/lib/utils';
 
 import type { draftAction, saveLobby } from '@/components/sessions/requests';
@@ -92,6 +97,25 @@ export default function Lobby({
 }: Props) {
   const { error, refresh, refreshing, session } = useLobby(initial, onRead);
   const code = initial.inviteCode;
+  const host = session.hostId === userId;
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [seatError, setSeatError] = useState<Error | null>(null);
+  async function manage(action: Parameters<typeof seatAction>[1]) {
+    if (busy) return;
+    setBusy(true);
+    setSeatError(null);
+    try {
+      await seatAction(code, action);
+      if (action.action === 'add') setName('');
+    } catch (cause) {
+      if (!(cause instanceof Error)) throw cause;
+      setSeatError(cause);
+    } finally {
+      await refresh();
+      setBusy(false);
+    }
+  }
   const owner = session.participants.find((p) => p.userId === session.collectionOwnerId);
   const count = session.participants.length;
   const full = count >= MAX_PLAYERS;
@@ -144,7 +168,9 @@ export default function Lobby({
             <h1 className="mt-2 text-3xl font-bold tracking-tight [overflow-wrap:anywhere] sm:text-4xl">
               {session.name}
             </h1>
-            {accepting && !full ? (
+            {(accepting && !full) ||
+            (session.status === 'building' &&
+              session.participants.some((p) => p.managed && p.deckId)) ? (
               <Invite code={code} />
             ) : (
               <p className="mt-3 text-muted-foreground">
@@ -174,8 +200,9 @@ export default function Lobby({
               </h2>
               {session.participants.map((player) => {
                 const progress = session.progress.find((p) => p.userId === player.userId);
+                const request = player.request;
                 return (
-                  <div className="flex min-h-16 items-center gap-3 py-2" key={player.id}>
+                  <div className="flex min-h-16 flex-wrap items-center gap-3 py-2" key={player.id}>
                     <Avatar className="size-10">
                       {(player.heroImageUrl || player.userImage) && (
                         <AvatarImage
@@ -187,6 +214,9 @@ export default function Lobby({
                     </Avatar>
                     <span className="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">
                       {player.userName || 'Player'}
+                      {player.managed && (
+                        <span className="font-normal text-muted-foreground"> · Host managed</span>
+                      )}
                       {player.userId === userId && (
                         <span className="font-normal text-muted-foreground"> (you)</span>
                       )}
@@ -224,15 +254,111 @@ export default function Lobby({
                         Host
                       </span>
                     )}
+                    {host && player.managed && (
+                      <>
+                        {accepting ? (
+                          <button
+                            className="mc-action"
+                            disabled={busy}
+                            onClick={() => void manage({ action: 'remove', seatId: player.id })}
+                            type="button"
+                          >
+                            Remove seat
+                          </button>
+                        ) : session.status === 'building' ? (
+                          <a className="mc-action" href={sessionBuildUrl(code, player.id)}>
+                            {player.deckId ? 'Edit deck' : 'Build deck'}
+                          </a>
+                        ) : (
+                          player.deckId && (
+                            <a
+                              className="mc-action"
+                              href={`/decks/${encodeURIComponent(player.deckId)}`}
+                            >
+                              View deck
+                            </a>
+                          )
+                        )}
+                        {request && session.status === 'building' && (
+                          <div className="w-full space-y-2 border-l-2 border-ring pl-3 text-sm">
+                            <p className="[overflow-wrap:anywhere]">
+                              <strong>{request.name}</strong> requested this seat. Approving gives
+                              them control of a private copy of the main deck. Your original,
+                              sideboard and notes stay with you.
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              {(['approve', 'decline'] as const).map((action) => (
+                                <Button
+                                  disabled={busy}
+                                  key={action}
+                                  onClick={() =>
+                                    void manage({
+                                      action,
+                                      seatId: player.id,
+                                      requester: request.id,
+                                      deckId: player.deckId,
+                                      version: request.version,
+                                    })
+                                  }
+                                  variant={action === 'approve' ? 'primary' : 'secondary'}
+                                >
+                                  {action === 'approve' ? 'Approve handoff' : 'Decline'}
+                                </Button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
                   </div>
                 );
               })}
-              {accepting && !full && (
-                <p className="flex items-center gap-3 py-4 text-sm text-muted-foreground">
-                  <UserRoundPlus aria-hidden className="size-5" />
-                  {MAX_PLAYERS - count} {MAX_PLAYERS - count === 1 ? 'seat' : 'seats'} available
-                </p>
+              {seatError && <LobbyError error={seatError} />}
+              {host && accepting && !full ? (
+                <form
+                  className="space-y-2 py-4"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void manage({ action: 'add', name });
+                  }}
+                >
+                  <label className="ob-field">
+                    <span>Prepare a deck for someone else</span>
+                    <input
+                      className="ob-control"
+                      disabled={busy}
+                      maxLength={40}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Seat name, e.g. Sam"
+                      required
+                      value={name}
+                    />
+                  </label>
+                  <p className="text-sm text-muted-foreground">
+                    You pick and build for this seat. It adds no extra cards to your collection.
+                  </p>
+                  <Button disabled={busy || !name.trim()} type="submit" variant="secondary">
+                    <UserRoundPlus aria-hidden className="size-4" />
+                    Add seat
+                  </Button>
+                </form>
+              ) : (
+                accepting &&
+                !full && (
+                  <p className="flex items-center gap-3 py-4 text-sm text-muted-foreground">
+                    <UserRoundPlus aria-hidden className="size-5" />
+                    {MAX_PLAYERS - count} {MAX_PLAYERS - count === 1 ? 'seat' : 'seats'} available
+                  </p>
+                )
               )}
+              {host &&
+                session.status === 'building' &&
+                session.participants.some((p) => p.managed) && (
+                  <p className="py-3 text-sm text-muted-foreground">
+                    Save a prepared deck, then share the invite code. A friend can request the seat
+                    here, even at a full table.
+                  </p>
+                )}
             </section>
             <div
               className={cn(

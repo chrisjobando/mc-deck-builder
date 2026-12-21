@@ -17,7 +17,7 @@ if (!session) return Astro.rewrite('/404');
 if (session.hostId !== user.id && !session.participants.some(p => p.userId === user.id)) {
   return Astro.redirect(`/sessions?join=${code}`);
 }
-const [initial, sets, heroes] = await Promise.all([lobbySnapshot(session), loadEncounterSets(), loadHeroList()]);
+const [initial, sets, heroes] = await Promise.all([lobbySnapshot(session, user.id), loadEncounterSets(), loadHeroList()]);
 ---
 
 <PageShell title={`${session.name} · Multiplayer · MC Deckbuilder`}>

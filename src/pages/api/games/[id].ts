@@ -35,8 +35,10 @@ export const GET: APIRoute = async (context) => {
   const user = await requireAuth(context);
   if (user instanceof Response) return user;
   if (!user.id || !context.params.id) return new Response(null, { status: 404 });
+  const heroCardId = context.url.searchParams.get('hero');
   const player = await prisma.gamePlayer.findFirst({
-    where: { gameId: context.params.id, userId: user.id },
+    where: { gameId: context.params.id, userId: user.id, ...(heroCardId && { heroCardId }) },
+    orderBy: { seat: 'asc' },
     select: { cards: true },
   });
   if (!player) return Response.json({ error: 'Game not found.' }, { status: 404 });

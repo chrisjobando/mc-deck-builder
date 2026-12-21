@@ -1,10 +1,11 @@
-import { ArrowLeft, ChevronRight, Layers, Save, TriangleAlert, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Layers, Save, TriangleAlert, X } from 'lucide-react';
 import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react';
 
 import BuilderImportDialog from '@/components/builder/BuilderImportDialog';
 import CardPool from '@/components/builder/CardPool';
 import DeckPanel, { DeckTotal } from '@/components/builder/DeckPanel';
 import StrategyEditor from '@/components/builder/StrategyEditor';
+import Suggestions from '@/components/builder/Suggestions';
 import { useCardTransfer } from '@/components/builder/useCardTransfer';
 import { canMoveCopy, saveDeck, useDeckBuilder } from '@/components/builder/useDeckBuilder';
 import HeroHeaderStrip, { AlterEgoPreload } from '@/components/cards/HeroHeaderStrip';
@@ -30,7 +31,8 @@ import { consolidateCards, getMaxCopies, validateDeck } from '@/lib/deckRules';
 import { primaryHeroImage } from '@/lib/heroForms';
 import { groupHeroSets } from '@/lib/heroSets';
 import { drawPile, openingHandSize } from '@/lib/openingHand';
-import { teamWarnings } from '@/lib/sessionBuild';
+import { planningSeats, teamWarnings } from '@/lib/sessionBuild';
+import { sessionBuildUrl } from '@/lib/sessionConstants';
 
 import type { ComponentProps } from 'react';
 
@@ -39,8 +41,10 @@ import type { BuilderCard } from '@/lib/builder-data';
 import type { PickSetup } from '@/lib/changePick';
 import type { HeroCard } from '@/lib/db';
 import type { CollectionSettings } from '@/lib/packs';
+import type { RecommendationData } from '@/lib/recommendationContext';
 import type { TeamCard } from '@/lib/sessionBuild';
 import type { LobbySnapshot } from '@/lib/sessions';
+import type { PlanningSeat } from '@/lib/teamOptimizer';
 
 export default function DeckBuilder({
   collection,
@@ -52,8 +56,10 @@ export default function DeckBuilder({
   openStrategy,
   pool: originalPool,
   precon: originalPrecon,
+  recommendations,
   team,
   version,
+  viewerId,
 }: Props) {
   const [setup, setSetup] = useState<PickSetup>();
   const hero = setup?.hero ?? originalHero;
@@ -106,6 +112,26 @@ export default function DeckBuilder({
     );
   const canSave = !!draft.name.trim() && validation.canSave && !saving && !pending;
   const saved = !dirty && !!id && !pending;
+  const me = team?.userId ?? viewerId;
+  const activeSeat = team?.session.participants.find((p) => p.userId === me);
+  const current: PlanningSeat = {
+    id: me,
+    name: activeSeat?.userName || hero.name,
+    hero,
+    aspects: draft.aspects,
+    cards: draft.cards,
+    sideboard: draft.sideboard,
+    signatures: sets.signature.cards,
+    reserved: activeSeat?.reserved ?? [],
+  };
+  const seats = team
+    ? planningSeats(
+        team.session.participants,
+        team.session.progress,
+        team.session.signatures,
+        current
+      )
+    : [current];
   const autosave =
     !!team && dirty && canSave && !dialog && !builder.failedCurrent && !builder.leaveUrl;
   const sync = useEffectEvent(() => {
@@ -169,7 +195,7 @@ export default function DeckBuilder({
     onImported: (nextId: string) =>
       builder.leave(
         team
-          ? `/build?session=${team.session.inviteCode}`
+          ? sessionBuildUrl(team.session.inviteCode, team.seatId)
           : `/build?deck=${encodeURIComponent(nextId)}`
       ),
     ownedPacks,
@@ -293,32 +319,84 @@ export default function DeckBuilder({
               initialOpen={openStrategy}
               onChange={(guide) => dispatch({ type: 'strategy', guide })}
             />
+            <Suggestions
+              data={recommendations}
+              disabled={saving || !!pending}
+              me={me}
+              modules={team?.session.modularSetCodes ?? []}
+              onChange={(cards) => dispatch({ type: 'suggestion', cards })}
+              onReserve={
+                team
+                  ? async (ids) => {
+                      if (!saved) throw new Error('Save your deck before protecting cards.');
+                      await team.onReserve(ids, builder.version);
+                    }
+                  : undefined
+              }
+              pool={pool}
+              products={
+                team?.session.productCounts ??
+                (tracking ? Object.fromEntries([...ownedPacks].map((code) => [code, 1])) : null)
+              }
+              seats={seats}
+              viewerId={viewerId}
+              villain={team?.session.villainSetCode ?? null}
+            />
           </div>
         </div>
         {team && (
-          <section
-            aria-label="Team progress"
-            className="flex flex-wrap items-center gap-x-5 gap-y-2 border-y py-3 text-sm"
-          >
-            <strong>Team progress</strong>
-            {team.session.participants.map((player) => {
-              const mine = player.userId === team.userId;
-              const savedDeck = team.session.progress.find((p) => p.userId === player.userId);
-              return (
-                <span className="min-w-0 tabular-nums [overflow-wrap:anywhere]" key={player.id}>
-                  {mine ? 'You' : player.userName || 'Teammate'} · {player.heroName} ·{' '}
-                  {mine
-                    ? `${validation.totalCards} cards`
-                    : savedDeck
-                      ? `${savedDeck.totalCards} cards${savedDeck.legal ? ' · Legal' : ''}`
-                      : 'Not saved'}
-                </span>
-              );
-            })}
-            <p className="w-full text-muted-foreground">
-              Changes autosave. Only main deck cards use shared copies. Warnings don’t block saving.
-            </p>
-          </section>
+          <details className="mc-disclosure border-y text-sm">
+            <summary className="gap-2">
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                {team.session.hostId === viewerId &&
+                team.session.participants.some((p) => p.managed)
+                  ? `Switch deck · ${activeSeat?.managed ? activeSeat.userName : 'You'}`
+                  : 'Team progress'}
+              </span>
+              <span className="font-normal tabular-nums">
+                {team.session.progress.filter((p) => p.legal).length} / {seats.length} ready
+              </span>
+              <ChevronDown aria-hidden className="size-4" />
+            </summary>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pb-3">
+              {team.session.participants.map((player) => {
+                const mine = player.userId === me;
+                const control =
+                  player.userId === viewerId ||
+                  (player.managed && team.session.hostId === viewerId);
+                const savedDeck = team.session.progress.find((p) => p.userId === player.userId);
+                return (
+                  <span className="min-w-0 tabular-nums [overflow-wrap:anywhere]" key={player.id}>
+                    {control && !mine ? (
+                      <a
+                        className="mc-action"
+                        href={sessionBuildUrl(
+                          team.session.inviteCode,
+                          player.managed ? player.id : undefined
+                        )}
+                      >
+                        Switch to {player.managed ? player.userName : 'my deck'}
+                      </a>
+                    ) : player.userId === viewerId ? (
+                      'You'
+                    ) : (
+                      player.userName || 'Teammate'
+                    )}{' '}
+                    · {player.heroName} ·{' '}
+                    {mine
+                      ? `${validation.totalCards} cards`
+                      : savedDeck
+                        ? `${savedDeck.totalCards} cards${savedDeck.legal ? ' · Legal' : ''}`
+                        : 'Not saved'}
+                  </span>
+                );
+              })}
+              <p className="w-full text-muted-foreground">
+                Changes autosave. Only main deck cards use shared copies. Warnings don’t block
+                saving.
+              </p>
+            </div>
+          </details>
         )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Dialog>
@@ -546,10 +624,14 @@ type Props = {
   openStrategy?: boolean;
   pool: BuilderCard[];
   precon?: Pick<Draft, 'aspects' | 'cards'>;
+  recommendations: RecommendationData;
   team?: {
     availability: Map<string, TeamCard>;
+    onReserve: (ids: string[], version?: string) => Promise<void>;
+    seatId?: string;
     session: LobbySnapshot;
     userId: string;
   };
   version?: string;
+  viewerId: string;
 };

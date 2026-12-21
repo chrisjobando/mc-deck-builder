@@ -77,7 +77,7 @@ Open **Games** (`/games`) and choose **Log game**. Enter a date and win or loss,
 
 Choose a saved deck under **Played with**, or use **Log game** on its deck page. The game captures the main deck at logging time, including counted signature cards but not sideboards, extra sets or strategy notes. Expand the result and choose **View deck as played** to see that list even after the original deck changes or is deleted.
 
-For a completed multiplayer session, the host logs one result for everyone. The lineup and scenario come from the session. Confirm the setup before saving. Everyone in that game sees the shared result and notes, but each player can open only their own card list. Only the recorder can delete the result, which removes it from everyone’s history without deleting any decks.
+For a completed multiplayer session, the host logs one result for everyone. The lineup and scenario come from the session. Confirm the setup before saving. Everyone in that game sees the shared result and notes. You can open your own card list and any seats you still managed when the result was logged. Only the recorder can delete the result, which removes it from everyone’s history without deleting any decks.
 
 Use **Filters** to narrow history and **Performance → Group by** to compare records by your hero, saved deck, villain, difficulty or month. Win rate is wins divided by games in the selection. Manual games without a deck are excluded from the deck breakdown.
 
@@ -107,6 +107,16 @@ The host can **Edit setup** while the session is in the lobby. **Combined** incl
 
 Players, picks and setup refresh automatically via Pusher when configured, with periodic refresh as a fallback.
 
+### Prepare a table on one account
+
+As host, use **Add seat** in the lobby or draft to name each extra player. The limit is four seats including yours. Extra seats don’t multiply your collection. In the draft, use **Picking for** to choose and lock each hero and its aspects. Start building when all picks are locked.
+
+Use **Build deck** in the lineup or **Switch deck** in the builder. Each seat has its own deck in your library. You can import a list, use a starter or build from scratch. Wait for **Saved** before switching. Nobody else needs an account if you manage all the decks.
+
+To hand off a saved seat during building, give your friend the invite code. Even at a full table they can sign in, choose **Join**, select the seat and **Request seat**. Review their display name and the deck in the lobby, then approve or decline. They choose **Check approval** to enter. Approval gives them a private copy of the main deck, not your sideboard or strategy. Your original stays in your library and is no longer linked to that seat. The new player contributes their own collection according to the session settings.
+
+Database setup: after reviewing and applying the Prisma schema with approval, enable server-only participant access with `pnpm exec prisma db execute --file prisma/enable-seat-rls.sql` and regenerate Prisma Client. The server role must own the table or bypass RLS.
+
 ### Live hero draft
 
 The host chooses **Start draft**. Everyone can choose at once. Search by hero or alter-ego, or switch on **Shared collection only** to narrow the list. Heroes outside the collection carry a warning but can still be picked. The team lineup shows tentative choices and locked picks. Players can share aspects, but the first person to confirm **Lock in** reserves that hero. If another player gets there first, choose a different hero.
@@ -122,6 +132,18 @@ Session edits autosave after a short pause. You can save a draft outside the 40�
 **Team progress** shows each player’s card count. The pool’s remaining copies reflect the shared collection, your current deck and teammates’ saved decks. Sideboards don’t reserve copies. Teammates receive main deck card choices while building, not strategy notes or sideboards. **Collection warnings** flag unique cards shared between decks and shortages without blocking saves.
 
 Use the session name to return to the lobby. The host can **Complete session** only when every player has a legal saved deck. Collection warnings do not prevent completion. **Reopen building** lets everyone resume with the same picks.
+
+### Suggestions and shared card conflicts
+
+Open **Team & suggestions → Team plan** to see which decks need the same cards. Expand a deck to see its main list. **Protect** keeps a saved card out of proposed cuts. It doesn’t create more copies or prevent a player from editing their own list.
+
+The planner considers the whole table at once, including equivalent printings, remaining copies, protected cards and fixed signatures. It favors resolving more conflicts, then retaining cards where a replacement would be a worse fit. Unique titles and matching identity names are conservative warnings, not automatic legality failures. Check subtitles and conditional effects yourself. Some shortages may need discussion, especially with multiple aspect restrictions. **Review my swaps** only changes the active deck after confirmation. Other seats review their own suggestions. Recheck the plan after saves; it uses teammates’ latest synced lists.
+
+In **My suggestions** (or **Suggestions** when building solo), choose an addition or a one-copy replacement. Solo builders can choose a villain; sessions use the shared setup. Role estimates and scenario priorities come from printed stats, text cues and selected encounter sets. Expert mode adds defensive weight even when the difficulty cards aren’t synced. This is not a game simulator or a win predictor.
+
+The browser ranks cards locally. It uses the signed-in player’s repeated choices from up to 50 recent saved game lists and remembers accepted and dismissed suggestions per account in this browser. **Reset preferences** clears browser feedback, not game history. Neither personal signal influences the shared plan.
+
+To retrain after catalog or starter updates, run `pnpm exec tsx scripts/train-recommendations.ts` against a synced database. This reads only the catalog and curated starters, reports held-out comparisons by product and rewrites `src/lib/recommendationModel.ts`. Review the generated weights before publishing. The score measures how well the model ranks omitted starter cards against alternatives, not gameplay outcomes. No external inference service is required.
 
 ## Deck data
 

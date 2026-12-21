@@ -22,3 +22,11 @@ export function inviteCode(value: string) {
   const code = value.trim().toUpperCase();
   return /^[A-F0-9]{6}$/.test(code) ? code : null;
 }
+
+export function seatKey(player: { id: string; managedName?: string | null; userId: string }) {
+  return player.managedName ? `seat:${player.id}` : player.userId;
+}
+
+export function sessionBuildUrl(code: string, seatId?: string) {
+  return `/build?session=${code}${seatId ? `&seat=${encodeURIComponent(seatId)}` : ''}`;
+}

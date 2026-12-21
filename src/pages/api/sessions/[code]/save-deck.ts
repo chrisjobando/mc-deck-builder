@@ -6,7 +6,7 @@ import { isDeckJson } from '@/lib/deckRules';
 import { EVENTS, notifySession } from '@/lib/pusher';
 import { sameAspects } from '@/lib/sessionBuild';
 import { inviteCode } from '@/lib/sessionConstants';
-import { withLockedRoster } from '@/lib/sessions';
+import { controlledSeat, withLockedRoster } from '@/lib/sessions';
 
 import type { APIRoute } from 'astro';
 
@@ -20,7 +20,7 @@ export const POST: APIRoute = async (context) => {
 
   const response = await handleDeckRequest(context.request, (body) =>
     withLockedRoster(code, async (session, tx) => {
-      const player = session.participants.find((p) => p.userId === userId);
+      const player = controlledSeat(session, userId, body.seatId);
       if (!player) throw new DeckInputError('Not a participant.', {}, 403);
       if (session.status !== 'building' || !player.isLocked || !player.heroCard)
         throw new DeckInputError('This session is not open for building.', {}, 409);
@@ -64,10 +64,16 @@ export const POST: APIRoute = async (context) => {
           {},
           409
         );
-      if (!deck)
+      const reserved = player.reserved?.filter((id) =>
+        data.cards.some((card) => card.cardId === id)
+      );
+      if (!deck || reserved?.length !== player.reserved?.length)
         await tx.sessionParticipant.update({
           where: { id: player.id },
-          data: { deckId: saved.id },
+          data: {
+            deckId: saved.id,
+            ...(reserved?.length !== player.reserved?.length && { reserved }),
+          },
         });
       return Response.json(
         { deckId: saved.id, version: saved.updatedAt.toISOString() },

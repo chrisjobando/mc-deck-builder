@@ -34,23 +34,26 @@ function GameDetails({
   game: GameRecord;
   options: GameOptions;
 }) {
-  const [cards, setCards] = useState<GameCard[]>();
+  const [snapshot, setSnapshot] = useState<{ cards: GameCard[]; hero: string }>();
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
-  const player = playerRecord(game);
+  const owned = game.players.filter((p) => p.deckId);
   const campaign = options.campaigns.find((c) => c.id === game.campaignId);
-  async function run(remove: boolean) {
+  async function run(player?: GameRecord['players'][number]) {
     setBusy(true);
     setError(null);
     try {
-      if (remove) {
+      if (!player) {
         await actions.remove(game.id);
         const url = new URL(location.href);
         url.searchParams.delete('deck');
         url.searchParams.delete('session');
         location.assign(url.pathname + url.search);
       } else {
-        setCards(await actions.cards(game.id));
+        setSnapshot({
+          cards: await actions.cards(game.id, player.heroCardId),
+          hero: player.heroName,
+        });
         setBusy(false);
       }
     } catch (cause) {
@@ -93,13 +96,14 @@ function GameDetails({
       {game.notes && (
         <p className="whitespace-pre-wrap border-l-2 border-ring pl-3">{game.notes}</p>
       )}
-      {cards && (
+      {snapshot && (
         <div className="space-y-2">
           <h3 className="font-semibold">
-            Your deck as played · {cards.reduce((sum, c) => sum + c.quantity, 0)} cards
+            {snapshot.hero} as played · {snapshot.cards.reduce((sum, c) => sum + c.quantity, 0)}{' '}
+            cards
           </h3>
           <ul className="grid gap-x-5 sm:grid-cols-2">
-            {cards.map((c) => (
+            {snapshot.cards.map((c) => (
               <li className="border-b py-1" key={c.cardId}>
                 {c.quantity}× {c.name}
                 {c.signature && (
@@ -112,16 +116,17 @@ function GameDetails({
       )}
       {error && <LobbyError error={error} />}
       <div className="flex flex-wrap items-center gap-x-4">
-        {player?.deckId && !cards && (
+        {owned.map((player) => (
           <button
             className="mc-action"
             disabled={busy}
-            onClick={() => void run(false)}
+            key={player.heroCardId}
+            onClick={() => void run(player)}
             type="button"
           >
-            {busy ? 'Loading…' : 'View deck as played'}
+            {owned.length > 1 ? `View ${player.heroName} as played` : 'View deck as played'}
           </button>
-        )}
+        ))}
         {game.canRemove && (
           <Dialog>
             <DialogTrigger className="mc-action ml-auto text-destructive" disabled={busy}>
@@ -139,7 +144,7 @@ function GameDetails({
                   <Button variant="secondary">Cancel</Button>
                 </DialogClose>
                 <DialogClose asChild>
-                  <Button disabled={busy} onClick={() => void run(true)}>
+                  <Button disabled={busy} onClick={() => void run()}>
                     Delete game
                   </Button>
                 </DialogClose>

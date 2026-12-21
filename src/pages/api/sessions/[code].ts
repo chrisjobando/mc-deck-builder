@@ -22,7 +22,7 @@ export const DELETE: APIRoute = async (context) => {
 export const GET: APIRoute = async (context) => {
   const session = await authorizedSession(context, false);
   if (session instanceof Response) return session;
-  return Response.json(await lobbySnapshot(session), {
+  return Response.json(await lobbySnapshot(session, session.viewerId), {
     headers: { 'Cache-Control': 'private, no-store' },
   });
 };
@@ -71,5 +71,5 @@ async function authorizedSession(context: APIContext, hostOnly: boolean) {
     (hostOnly || !session.participants.some((p) => p.userId === user.id))
   )
     return Response.json({ error: 'You do not have access to this session.' }, { status: 403 });
-  return session;
+  return { ...session, viewerId: user.id };
 }

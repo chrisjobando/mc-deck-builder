@@ -3,14 +3,14 @@ import { useState } from 'react';
 
 import EmptyState from '@/components/app/EmptyState';
 import LobbyForm, { LobbyError } from '@/components/sessions/LobbyForm';
-import { joinLobby } from '@/components/sessions/requests';
+import { joinLobby, seatAction } from '@/components/sessions/requests';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
 import { inviteCode, MAX_PLAYERS, STATUS_LABEL } from '@/lib/sessionConstants';
 
 import type { FormEvent } from 'react';
 
-import type { saveLobby } from '@/components/sessions/requests';
+import type { PreparedSeat, saveLobby } from '@/components/sessions/requests';
 import type { Campaign } from '@/lib/campaigns';
 import type { EncounterSet, SessionSummary } from '@/lib/lobby';
 
@@ -37,6 +37,8 @@ export default function Sessions({
 }: Props) {
   const campaign = campaigns.find((c) => c.id === campaignId);
   const [code, setCode] = useState(initialCode);
+  const [seats, setSeats] = useState<PreparedSeat[]>([]);
+  const pending = seats.find((s) => s.pending);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   async function join(event: FormEvent<HTMLFormElement>) {
@@ -49,12 +51,33 @@ export default function Sessions({
     }
     setBusy(true);
     setError(null);
+    const request = new FormData(event.currentTarget).get('seat');
     try {
+      if (typeof request === 'string' && !pending) {
+        const chosen = seats.find((s) => s.id === request);
+        if (!chosen) throw new Error('Check the invite code and choose a seat again.');
+        await seatAction(normalized, { action: 'request', heroId: chosen.heroId, seatId: request });
+        setSeats(seats.map((s) => ({ ...s, pending: s.id === request })));
+        setBusy(false);
+        return;
+      }
       const joined = await onJoin(normalized);
+      if (Array.isArray(joined)) {
+        setSeats(joined);
+        if (pending && !joined.some((s) => s.pending))
+          setError(
+            new Error(
+              'The host did not approve this request. Choose another seat or contact the host.'
+            )
+          );
+        setBusy(false);
+        return;
+      }
       location.assign(`/sessions/${joined}`);
     } catch (cause) {
       if (!(cause instanceof Error)) throw cause;
       setBusy(false);
+      setSeats([]);
       setError(cause);
     }
   }
@@ -96,6 +119,7 @@ export default function Sessions({
             name="code"
             onChange={(e) => {
               setCode(e.target.value);
+              setSeats([]);
               setError(null);
             }}
             placeholder="Invite code"
@@ -103,10 +127,36 @@ export default function Sessions({
             spellCheck={false}
             value={code}
           />
-          <Button disabled={busy || !code.trim()} type="submit" variant="secondary">
-            {busy ? 'Joining…' : 'Join'}
-          </Button>
+          {(!seats.length || pending) && (
+            <Button disabled={busy || !code.trim()} type="submit" variant="secondary">
+              {busy ? 'Checking…' : pending ? 'Check approval' : 'Join'}
+            </Button>
+          )}
         </div>
+        {pending ? (
+          <p className="ob-notice" role="status">
+            Waiting for the host to approve {pending.name} · {pending.hero}. Check approval to
+            enter.
+          </p>
+        ) : (
+          !!seats.length && (
+            <fieldset className="space-y-3" disabled={busy}>
+              <legend className="font-semibold">Request a prepared seat</legend>
+              <p className="text-sm text-muted-foreground">
+                After host approval, you control a private copy of the main deck.
+              </p>
+              {seats.map((seat) => (
+                <label className="ob-choice min-h-11" key={seat.id}>
+                  <input name="seat" required type="radio" value={seat.id} />
+                  <span className="[overflow-wrap:anywhere]">
+                    {seat.name} · {seat.hero}
+                  </span>
+                </label>
+              ))}
+              <Button type="submit">{busy ? 'Requesting…' : 'Request seat'}</Button>
+            </fieldset>
+          )
+        )}
         <p className="text-sm text-muted-foreground">
           Enter the host’s six-character code. Players can see your display name, avatar and shared
           products.

@@ -161,15 +161,19 @@ export default function HeroDraft({
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  const player = session.participants.find((p) => p.userId === userId);
   const host = session.hostId === userId;
+  const [selected, setSelected] = useState(userId);
+  const seats = session.participants.filter((p) => p.userId === userId || (host && p.managed));
+  const playerId =
+    session.status === 'drafting' && seats.some((p) => p.userId === selected) ? selected : userId;
+  const player = seats.find((p) => p.userId === playerId);
   const hero = heroes.find((item) => item.id === player?.heroCardId);
   const products = new Set(Object.keys(session.productCounts));
   const aspects = player?.aspects ?? [];
   const limit = getMaxAspects(hero ?? null);
   const available = getAvailableAspects(products);
   const invalidAspect = aspects.some((aspect) => !available.includes(aspect));
-  const claimed = hero && claimedBy(session.participants, userId, hero.id);
+  const claimed = hero && claimedBy(session.participants, playerId, hero.id);
   const outside = hero && !(hero.packCode && products.has(hero.packCode));
   const ready = !!hero && !claimed && !pickError(hero, aspects, true, products);
   const locked = session.participants.filter((p) => p.isLocked).length;
@@ -179,7 +183,11 @@ export default function HeroDraft({
     setBusy(true);
     setError(null);
     try {
-      await onAction(session.inviteCode, action);
+      await onAction(
+        session.inviteCode,
+        action,
+        player?.managed && !('status' in action) ? player.id : undefined
+      );
     } catch (cause) {
       if (!(cause instanceof Error)) throw cause;
       setError(cause);
@@ -245,6 +253,24 @@ export default function HeroDraft({
             Everyone needs a legal saved deck to finish.
           </p>
         )}
+        {!complete && !!session.conflicts.length && (
+          <details className="mc-disclosure border-t text-sm">
+            <summary>
+              <ShieldAlert aria-hidden className="size-4 shrink-0" />
+              <span className="flex-1">Shared card warnings ({session.conflicts.length})</span>
+              <ChevronRight aria-hidden className="size-4" />
+            </summary>
+            <ul className="list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">
+              {session.conflicts.map((message, i) => (
+                <li key={i}>{message}</li>
+              ))}
+            </ul>
+            <p className="mt-2 text-muted-foreground">
+              Open Team &amp; suggestions in the builder to review swaps. Warnings don’t block
+              completion.
+            </p>
+          </details>
+        )}
         {error && <LobbyError error={error} />}
       </section>
     );
@@ -269,11 +295,34 @@ export default function HeroDraft({
   return (
     <section className="space-y-4 rounded-2xl border bg-card p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold">Your pick</h2>
+        <h2 className="text-xl font-semibold">
+          {seats.length > 1 ? 'Choose a lineup' : 'Your pick'}
+        </h2>
         <span className="text-sm font-medium text-muted-foreground tabular-nums" role="status">
           {locked} of {session.participants.length} locked in
         </span>
       </div>
+      {seats.length > 1 && (
+        <label className="ob-field">
+          <span>Picking for</span>
+          <select
+            className="ob-control"
+            disabled={busy}
+            onChange={(e) => {
+              setSelected(e.target.value);
+              setError(null);
+            }}
+            value={playerId}
+          >
+            {seats.map((seat) => (
+              <option key={seat.id} value={seat.userId}>
+                {seat.managed ? seat.userName : 'You'} · {seat.heroName ?? 'Choose hero'}
+                {seat.isLocked ? ' (locked)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="flex flex-wrap items-center gap-4">
         {hero?.imageUrl && (
           <img
@@ -306,7 +355,7 @@ export default function HeroDraft({
             disabled={busy}
             heroes={heroes}
             onPick={(id) => void change({ heroCardId: id, aspects: [] })}
-            playerId={userId}
+            playerId={playerId}
             session={session}
           />
         )}

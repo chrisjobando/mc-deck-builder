@@ -17,7 +17,8 @@ model User {
   ownedPacks          String[]             @default([])
   isAdmin             Boolean              @default(false) @map("is_admin")
   decks               Deck[]
-  sessionParticipants SessionParticipant[]
+  sessionParticipants SessionParticipant[] @relation("SeatOwner")
+  seatRequests        SessionParticipant[] @relation("SeatRequest")
   ownedSessions       Session[]            @relation("CollectionOwner")
   hostedSessions      Session[]            @relation("HostedSessions")
   gamesRecorded       Game[]
@@ -284,19 +285,24 @@ model Session {
 }
 
 model SessionParticipant {
-  id         String    @id @default(uuid())
-  sessionId  String    @map("session_id")
-  userId     String    @map("user_id")
-  deckId     String?   @map("deck_id")
-  heroCardId String?   @map("hero_card_id")
-  joinedAt   DateTime  @default(now()) @map("joined_at")
-  aspects    Aspect[]  @default([])
-  isLocked   Boolean   @default(false) @map("is_locked")
-  deck       Deck?     @relation(fields: [deckId], references: [id])
-  heroCard   HeroCard? @relation(fields: [heroCardId], references: [id])
-  session    Session   @relation(fields: [sessionId], references: [id])
-  user       User      @relation(fields: [userId], references: [id])
+  id            String    @id @default(uuid())
+  managedName   String?   @map("managed_name")
+  requestedById String?   @map("requested_by_id")
+  reserved      String[]  @default([])
+  sessionId     String    @map("session_id")
+  userId        String    @map("user_id")
+  deckId        String?   @map("deck_id")
+  heroCardId    String?   @map("hero_card_id")
+  joinedAt      DateTime  @default(now()) @map("joined_at")
+  aspects       Aspect[]  @default([])
+  isLocked      Boolean   @default(false) @map("is_locked")
+  deck          Deck?     @relation(fields: [deckId], references: [id])
+  heroCard      HeroCard? @relation(fields: [heroCardId], references: [id])
+  session       Session   @relation(fields: [sessionId], references: [id])
+  user          User      @relation("SeatOwner", fields: [userId], references: [id])
+  requestedBy   User?     @relation("SeatRequest", fields: [requestedById], references: [id], onDelete: SetNull)
 
+  @@index([requestedById])
   @@map("session_participants")
 }
 

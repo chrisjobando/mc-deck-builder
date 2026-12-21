@@ -203,12 +203,14 @@ export default function LobbyForm({
                 onChange={(event) => setOwner(event.target.value)}
                 value={owner}
               >
-                {initial.participants.map((p) => (
-                  <option key={p.id} value={p.userId}>
-                    {p.userName || 'Player'}
-                    {p.userId === userId ? ' (you)' : ''}
-                  </option>
-                ))}
+                {initial.participants
+                  .filter((p) => !p.managed)
+                  .map((p) => (
+                    <option key={p.id} value={p.userId}>
+                      {p.userName || 'Player'}
+                      {p.userId === userId ? ' (you)' : ''}
+                    </option>
+                  ))}
               </select>
             </label>
           ) : (

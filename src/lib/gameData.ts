@@ -78,9 +78,10 @@ export async function loadGames(
       canRemove: recorderId === userId,
       sessionCode: session?.inviteCode ?? null,
       playedOn: playedOn.toISOString().slice(0, 10),
-      players: players.map(({ userId: owner, deckId, ...player }) => ({
+      players: players.map(({ userId: owner, deckId, ...player }, index) => ({
         ...player,
-        mine: owner === userId,
+        // The host's own seat is created before any additional decks they manage.
+        mine: index === players.findIndex((p) => p.userId === userId),
         deckId: owner === userId ? deckId : null,
       })),
     })),

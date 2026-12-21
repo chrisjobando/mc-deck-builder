@@ -26,6 +26,7 @@ import { GET, PATCH } from '@/pages/api/sessions/[code]';
 import { POST as join } from '@/pages/api/sessions/[code]/join';
 import { PATCH as pick } from '@/pages/api/sessions/[code]/participant';
 import { POST as saveDeck } from '@/pages/api/sessions/[code]/save-deck';
+import { POST as manageSeat } from '@/pages/api/sessions/[code]/seats';
 import { PATCH as transition } from '@/pages/api/sessions/[code]/status';
 import { POST as create } from '@/pages/api/sessions/index';
 
@@ -48,6 +49,7 @@ const db = vi.hoisted(() => ({
   notify: vi.fn(),
   pick: vi.fn(),
   removeGame: vi.fn(),
+  removeSeat: vi.fn(),
   replace: vi.fn(),
   update: vi.fn(),
   updateDeck: vi.fn(),
@@ -75,7 +77,7 @@ vi.mock('@/lib/db', () => ({
         game: { create: db.game, findFirst: db.findGame, deleteMany: db.removeGame },
         deck: { create: db.createDeck, updateManyAndReturn: db.updateDeck },
         session: db,
-        sessionParticipant: { create: db.insert, update: db.pick },
+        sessionParticipant: { create: db.insert, delete: db.removeSeat, update: db.pick },
         heroCard: { findFirst: db.hero },
       }),
   },
@@ -160,6 +162,7 @@ const buildCards = [
   ...build.participants.map(({ id }) => ({
     id,
     name: `${id} signature`,
+    packQuantities: {},
     allIds: [id],
     heroId: id,
     setType: 'hero',
@@ -170,6 +173,7 @@ const buildCards = [
     id: `card${i}`,
     allIds: [`card${i}`, `reprint${i}`],
     name: `Card ${i}`,
+    packQuantities: { core: 3 },
     heroId: null,
     aspect: 'Justice',
     deckLimit: 3,
@@ -416,7 +420,15 @@ it('scopes historical cards to the viewer and deletion to the original recorder'
   expect((await readGame(ctx)).status).toBe(404);
   expect(db.gameCards).toHaveBeenCalledWith({
     where: { gameId: 'record', userId: 'guest' },
+    orderBy: { seat: 'asc' },
     select: { cards: true },
+  });
+  ctx.url.searchParams.set('hero', 'other');
+  expect((await readGame(ctx)).status).toBe(404);
+  expect(db.gameCards.mock.lastCall?.[0].where).toEqual({
+    gameId: 'record',
+    userId: 'guest',
+    heroCardId: 'other',
   });
   const deletion = context('DELETE');
   deletion.params.id = 'record';
@@ -605,6 +617,185 @@ it('reserves only one seat per player and rejects late or full joins', async () 
   expect((await join(context('POST'))).status).toBe(200);
   expect(db.insert).toHaveBeenCalledWith({ data: { sessionId: 'lobby', userId: 'host' } });
   expect(db.notify).toHaveBeenCalledWith('ABC123', 'join');
+});
+
+it('keeps host-managed seats within the roster limit without duplicating the collection', async () => {
+  const add = () => manageSeat(context('POST', { action: 'add', name: '  Sam ' }));
+  db.user.mockResolvedValueOnce({ id: 'guest' });
+  expect((await add()).status).toBe(403);
+  expect((await add()).status).toBe(200);
+  expect(db.insert).toHaveBeenCalledWith({
+    data: { sessionId: 'lobby', userId: 'host', managedName: 'Sam' },
+  });
+  const managed = { ...participants[0], id: 'second', managedName: 'Sam' };
+  const roster = [...participants, managed, { ...managed, id: 'third', managedName: 'Alex' }];
+  db.findUnique.mockResolvedValue({ ...room, participants: roster, collectionMode: 'duplicates' });
+  expect((await add()).status).toBe(409);
+  const snap = await (await GET(context('GET'))).json();
+  expect(snap.productCounts).toEqual({ core: 2, angel: 2, jj: 1 });
+  expect(snap.participants[2]).toMatchObject({
+    userId: 'seat:second',
+    userName: 'Sam',
+    managed: true,
+  });
+  expect((await manageSeat(context('POST', { action: 'remove', seatId: 'guest' }))).status).toBe(
+    409
+  );
+  expect((await manageSeat(context('POST', { action: 'remove', seatId: 'second' }))).status).toBe(
+    200
+  );
+  expect(db.removeSeat).toHaveBeenCalledWith({ where: { id: 'second' } });
+});
+
+it('targets managed picks, imports and saves by seat and never defaults stale seat links to the host', async () => {
+  const seat = { ...participants[0], id: 'managed', managedName: 'Sam' };
+  const host = build.participants[0];
+  db.findUnique.mockResolvedValue({ ...room, status: 'drafting', participants: [host, seat] });
+  const change = (heroCardId: string) =>
+    pick(context('PATCH', { seatId: seat.id, heroCardId, aspects: ['Justice'], isLocked: true }));
+  expect((await change('host')).status).toBe(409);
+  db.hero.mockResolvedValue({ id: 'guest', isMultiAspect: false });
+  expect((await change('guest')).status).toBe(200);
+  expect(db.pick.mock.lastCall?.[0].where).toEqual({ id: seat.id });
+  const locked = {
+    ...build.participants[1],
+    ...seat,
+    isLocked: true,
+    heroCardId: 'guest',
+    aspects: ['Justice'],
+  };
+  db.findUnique.mockResolvedValue({ ...build, participants: [host, locked] });
+  db.cards.mockResolvedValue(buildCards);
+  db.catalog.mockResolvedValue(importCatalog());
+  db.createDeck.mockResolvedValue({ id: 'new', updatedAt: new Date() });
+  const input = { ...draft, seatId: seat.id, heroCardId: 'guest' };
+  const save = () => saveDeck(context('POST', input));
+  const apply = (heroCardId: string) =>
+    applyImport(
+      context('POST', {
+        mode: 'copy',
+        sessionCode: 'ABC123',
+        seatId: seat.id,
+        deck: { ...draft, heroCardId, cards: [], sideboard: [] },
+      })
+    );
+  expect((await apply('host')).status).toBe(409);
+  expect((await apply('guest')).status).toBe(201);
+  expect(db.pick.mock.lastCall?.[0].where).toEqual({ id: seat.id });
+  expect((await save()).status).toBe(201);
+  expect(db.pick.mock.lastCall?.[0].where).toEqual({ id: seat.id });
+  db.findUnique.mockResolvedValue({
+    ...build,
+    participants: [host, { ...locked, requestedById: 'friend' }],
+  });
+  expect((await apply('other')).status).toBe(201);
+  expect(db.pick.mock.lastCall?.[0].data).toMatchObject({
+    heroCardId: 'other',
+    requestedById: null,
+  });
+  db.findUnique.mockResolvedValue({
+    ...build,
+    participants: [host, { ...locked, managedName: null, userId: 'friend' }],
+  });
+  expect((await save()).status).toBe(403);
+  expect((await apply('guest')).status).toBe(403);
+});
+
+it('hands off only a private main deck after explicit host approval, even at a full table', async () => {
+  const updatedAt = new Date();
+  const seat = {
+    ...build.participants[1],
+    id: 'managed',
+    managedName: 'Sam',
+    userId: 'host',
+    deckId: 'original',
+    deck: {
+      ...draft,
+      id: 'original',
+      heroCardId: 'guest',
+      userId: 'host',
+      updatedAt,
+      description: 'private',
+    },
+  };
+  const table = {
+    ...build,
+    participants: [
+      build.participants[0],
+      seat,
+      { ...participants[1], userId: 'third' },
+      { ...participants[1], userId: 'fourth' },
+    ],
+  };
+  db.cards.mockResolvedValue(buildCards);
+  db.findUnique.mockResolvedValue(table);
+  db.findUniqueOrThrow.mockResolvedValue(table);
+  const act = (action: string, extra = {}) =>
+    manageSeat(context('POST', { action, seatId: seat.id, ...extra }));
+  db.user.mockResolvedValue({ id: 'friend' });
+  const options = await (await join(context('POST'))).json();
+  expect(options).toEqual({
+    seats: [{ id: 'managed', name: 'Sam', hero: 'guest', heroId: 'guest', pending: false }],
+  });
+  expect((await act('request', { heroId: 'stale' })).status).toBe(409);
+  expect(db.pick).not.toHaveBeenCalled();
+  expect((await act('request', { heroId: 'guest' })).status).toBe(200);
+  expect(db.pick.mock.lastCall?.[0].data).toEqual({ requestedById: 'friend' });
+  expect((await GET(context('GET'))).status).toBe(403);
+  db.findUnique.mockResolvedValue({
+    ...table,
+    participants: [
+      table.participants[0],
+      { ...seat, requestedById: 'friend', requestedBy: { id: 'friend', name: 'Kim' } },
+      ...table.participants.slice(2),
+    ],
+  });
+  const consent = { deckId: 'original', version: updatedAt.toISOString(), requester: 'friend' };
+  expect((await act('approve', consent)).status).toBe(403);
+  db.user.mockResolvedValue({ id: 'third' });
+  const other = await (await GET(context('GET'))).json();
+  expect(other.participants[1].request).toBeNull();
+  expect((await act('request', { heroId: 'guest' })).status).toBe(409);
+  db.user.mockResolvedValue({ id: 'host' });
+  const preview = await (await GET(context('GET'))).json();
+  expect(preview.participants[1].request).toMatchObject({ id: 'friend', name: 'Kim' });
+  expect(preview.progress[0].userId).toBe('seat:managed');
+  expect((await act('approve', { ...consent, version: 'stale' })).status).toBe(409);
+  expect((await act('approve', { ...consent, requester: 'changed' })).status).toBe(409);
+  expect(db.createDeck).not.toHaveBeenCalled();
+  db.createDeck.mockResolvedValue({ id: 'copy' });
+  expect((await act('approve', consent)).status).toBe(200);
+  expect(db.createDeck.mock.calls[0][0].data).toMatchObject({
+    userId: 'friend',
+    isPublic: false,
+    sideboard: [],
+    description: null,
+    heroCardId: 'guest',
+  });
+  expect(db.pick.mock.lastCall?.[0].data).toEqual({
+    userId: 'friend',
+    managedName: null,
+    requestedById: null,
+    deckId: 'copy',
+  });
+  expect(db.updateDeck).not.toHaveBeenCalled();
+});
+
+it('allows protecting only the current player’s saved main deck cards', async () => {
+  const updatedAt = new Date();
+  const current = { ...build.participants[0], deck: { ...draft, userId: 'host', updatedAt } };
+  db.findUnique.mockResolvedValue({ ...build, participants: [current] });
+  const reserve = (reserved: string[], version = updatedAt.toISOString()) =>
+    manageSeat(context('POST', { action: 'reserve', reserved, version }));
+  expect((await reserve(['card1'])).status).toBe(400);
+  expect((await reserve(['reprint2'], 'old')).status).toBe(409);
+  expect((await reserve(['reprint2'])).status).toBe(200);
+  expect(db.pick.mock.lastCall?.[0]).toEqual({
+    where: { id: 'host' },
+    data: { reserved: ['reprint2'] },
+  });
+  db.user.mockResolvedValue({ id: 'guest' });
+  expect((await reserve([])).status).toBe(403);
 });
 
 it('allows tentative overlap and unowned heroes, but honors the first confirmed lock', async () => {
@@ -917,6 +1108,7 @@ it('revalidates every saved deck before completion without blocking shared-card 
     legal: true,
     uniqueNames: ['Card 0'],
   });
+  expect(snapshot.conflicts).toContainEqual(expect.stringContaining('Card 0: unique title'));
   expect(JSON.stringify(snapshot)).not.toContain('sideboard');
   const revisions = players.map(({ deck }) => ({ id: deck.id, updatedAt: deck.updatedAt }));
   db.lock

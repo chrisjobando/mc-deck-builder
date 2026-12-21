@@ -12,6 +12,7 @@ export type BuilderImport = {
   deck: PickChange;
   guide?: Guide;
   mode: 'copy' | 'replace' | 'switch';
+  seatId?: string;
   sessionCode?: string;
   sourceDeckId?: string;
   version?: string;

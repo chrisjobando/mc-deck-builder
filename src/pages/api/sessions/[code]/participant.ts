@@ -1,10 +1,10 @@
 import { requireAuth } from '@/lib/auth';
 import { isRecord } from '@/lib/deckInput';
 import { isAspect } from '@/lib/deckRules';
-import { claimedBy, pickError } from '@/lib/heroDraft';
+import { pickError } from '@/lib/heroDraft';
 import { EVENTS, notifySession } from '@/lib/pusher';
 import { inviteCode } from '@/lib/sessionConstants';
-import { computeSessionCollection, withLockedRoster } from '@/lib/sessions';
+import { computeSessionCollection, controlledSeat, withLockedRoster } from '@/lib/sessions';
 
 import type { APIRoute } from 'astro';
 
@@ -40,7 +40,7 @@ export const PATCH: APIRoute = async (context) => {
     return invalid('Invalid aspects.');
 
   const response = await withLockedRoster(code, async (session, tx) => {
-    const player = session.participants.find((p) => p.userId === userId);
+    const player = controlledSeat(session, userId, body.seatId);
     if (!player) return invalid('Not a participant.', 403);
     if (deckId !== undefined && (session.status === 'building' || session.status === 'completed'))
       return invalid('Session decks cannot be reassigned after building starts.', 409);
@@ -51,7 +51,12 @@ export const PATCH: APIRoute = async (context) => {
     const changed = nextId !== player.heroCardId;
     const nextAspects = aspects ?? (changed ? [] : player.aspects);
     if (picking) {
-      if (nextId && claimedBy(session.participants, userId, nextId))
+      if (
+        nextId &&
+        session.participants.some(
+          (p) => p.id !== player.id && p.isLocked && p.heroCardId === nextId
+        )
+      )
         return invalid('Another player locked this hero. Choose a different hero.', 409);
       const hero = nextId
         ? await tx.heroCard.findFirst({
@@ -65,6 +70,8 @@ export const PATCH: APIRoute = async (context) => {
       if (issue) return invalid(issue);
     }
     if (deckId) {
+      if (session.participants.some((p) => p.id !== player.id && p.deckId === deckId))
+        return invalid('This deck is already linked to another seat.', 409);
       const deck = await tx.deck.findUnique({
         where: { id: deckId },
         select: { userId: true, heroCardId: true },

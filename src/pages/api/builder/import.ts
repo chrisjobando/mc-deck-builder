@@ -3,10 +3,10 @@ import { loadBuilderHero, loadDeckCards, loadDeckCatalog, loadHeroList } from '@
 import { prisma } from '@/lib/db';
 import { DeckInputError, isRecord, prepareDeck } from '@/lib/deckInput';
 import { compatibleSeats, handleDeckRequest } from '@/lib/deckRequest';
-import { claimedBy, pickError } from '@/lib/heroDraft';
+import { pickError } from '@/lib/heroDraft';
 import { EVENTS, notifySession } from '@/lib/pusher';
 import { inviteCode } from '@/lib/sessionConstants';
-import { computeSessionCollection, withLockedRoster } from '@/lib/sessions';
+import { computeSessionCollection, controlledSeat, withLockedRoster } from '@/lib/sessions';
 
 import type { Prisma } from '@prisma/client';
 import type { APIRoute } from 'astro';
@@ -67,6 +67,7 @@ export const POST: APIRoute = async (context) => {
     )
       throw new DeckInputError('Review the deck before importing.');
     const code = typeof sessionCode === 'string' && inviteCode(sessionCode);
+    if (!code && body.seatId !== undefined) throw new DeckInputError('Choose a session.');
     if (sessionCode !== undefined && !code) throw new DeckInputError('Invalid session code.');
     const [catalog, identity] = await Promise.all([
       loadDeckCatalog(deck.heroCardId),
@@ -150,7 +151,7 @@ export const POST: APIRoute = async (context) => {
       );
     if (!code) return confirmed(await save(prisma));
     const response = await withLockedRoster(code, async (session, tx) => {
-      const player = session.participants.find((p) => p.userId === userId);
+      const player = controlledSeat(session, userId, body.seatId);
       if (!player) throw new DeckInputError('Not a participant.', {}, 403);
       if (session.status !== 'building' || !player.isLocked || !player.heroCardId)
         throw new DeckInputError('Imports are only available while building.', {}, 409);
@@ -161,7 +162,11 @@ export const POST: APIRoute = async (context) => {
         throw new DeckInputError('Your session deck changed. Reload and try again.', {}, 409);
       if (mode === 'replace' && player.heroCardId !== heroCardId)
         throw new DeckInputError('A different hero needs a new private deck.');
-      if (claimedBy(session.participants, userId, heroCardId))
+      if (
+        session.participants.some(
+          (p) => p.id !== player.id && p.isLocked && p.heroCardId === heroCardId
+        )
+      )
         throw new DeckInputError('A teammate has already locked this hero.', {}, 409);
       const { collectionCodes } = await computeSessionCollection(session, []);
       const issue = pickError(hero, aspects, true, new Set(collectionCodes));
@@ -169,7 +174,13 @@ export const POST: APIRoute = async (context) => {
       const saved = await save(tx);
       await tx.sessionParticipant.update({
         where: { id: player.id },
-        data: { heroCardId, aspects, deckId: saved.id },
+        data: {
+          heroCardId,
+          aspects,
+          deckId: saved.id,
+          ...(player.requestedById && player.heroCardId !== heroCardId && { requestedById: null }),
+          ...(player.reserved?.length && { reserved: [] }),
+        },
       });
       return confirmed(saved);
     });
