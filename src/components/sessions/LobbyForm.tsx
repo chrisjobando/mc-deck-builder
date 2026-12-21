@@ -57,26 +57,9 @@ export default function LobbyForm({
   const [name, setName] = useState(initial?.name ?? '');
   const [mode, setMode] = useState<CollectionMode>(initial?.collectionMode ?? 'combined');
   const [owner, setOwner] = useState(initial?.collectionOwnerId ?? userId);
-  const [villain, setVillain] = useState(initial?.villainSetCode ?? '');
-  const selection = encounterSelection(initial?.modularSetCodes ?? []);
-  const [modules, setModules] = useState(selection.modules);
-  const [standard, setStandard] = useState(selection.standard);
-  const [expert, setExpert] = useState(selection.expert);
-  const difficulty = difficultyOptions(sets, villain);
-  const [query, setQuery] = useState('');
+  const setup = useScenario(sets, initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  const recommended = recommendedModules(sets, villain);
-  const isRecommended =
-    modules.length === recommended.length && recommended.every((code) => modules.includes(code));
-  const matches = sets.filter(
-    (s) =>
-      s.setType === 'modular' &&
-      `${s.setName} ${s.packName ?? ''}`.toLowerCase().includes(query.toLowerCase().trim())
-  );
-  function remove(code: string) {
-    setModules((current) => current.filter((item) => item !== code));
-  }
   function showScenario(next: boolean) {
     setError(null);
     setScenario(next);
@@ -100,12 +83,7 @@ export default function LobbyForm({
           name: name.trim(),
           collectionMode: mode,
           collectionOwnerId: mode === 'single' ? owner : null,
-          villainSetCode: villain || null,
-          modularSetCodes: [
-            ...(difficulty.standard ? [standard] : []),
-            ...(difficulty.expert && expert ? [expert] : []),
-            ...modules,
-          ],
+          ...setup.value,
         },
         initial?.inviteCode
       );
@@ -193,136 +171,7 @@ export default function LobbyForm({
       {scenario && (
         <fieldset className="min-w-0 space-y-4" disabled={busy}>
           <legend className="sr-only">Scenario settings</legend>
-          <VillainPicker
-            onChange={(next) => {
-              setModules(modulesForVillain(sets, modules, villain, next));
-              setVillain(next);
-            }}
-            sets={sets}
-            value={villain}
-          />
-          {difficulty.expert ? (
-            <div className="grid grid-cols-2 gap-3">
-              {difficulty.standard ? (
-                <label className="ob-field min-w-0">
-                  <span className="text-sm font-semibold">Standard set</span>
-                  <select
-                    className="ob-control"
-                    onChange={(e) => setStandard(e.target.value)}
-                    value={standard}
-                  >
-                    {[...STANDARD_SETS].map(([code, label]) => (
-                      <option key={code} value={code}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : (
-                <p className="self-center text-sm text-muted-foreground">
-                  Kingpin skips the Standard set.
-                </p>
-              )}
-              <label className="ob-field min-w-0">
-                <span className="text-sm font-semibold">Expert set</span>
-                <select
-                  className="ob-control"
-                  onChange={(e) => setExpert(e.target.value)}
-                  value={expert}
-                >
-                  <option value="">None</option>
-                  {[...EXPERT_SETS].map(([code, label]) => (
-                    <option key={code} value={code}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              The Wrecking Crew uses neither Standard nor Expert sets.
-            </p>
-          )}
-          <details className="mc-disclosure border-t">
-            <summary>
-              <span className="flex-1">Modular sets ({modules.length})</span>
-              {recommended.length > 0 && (
-                <span className="text-xs font-normal text-muted-foreground">
-                  {isRecommended ? 'Recommended' : 'Custom'}
-                </span>
-              )}
-              <ChevronDown aria-hidden className="size-4" />
-            </summary>
-            <label className="relative block">
-              <Search
-                aria-hidden
-                className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-              />
-              <input
-                aria-label="Search modular sets"
-                className="ob-control pl-10"
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') e.preventDefault();
-                }}
-                placeholder="Search by set or pack"
-                type="search"
-                value={query}
-              />
-            </label>
-            <div className="my-2 max-h-44 divide-y overflow-y-auto overscroll-contain">
-              {matches.map((s) => (
-                <label className="ob-choice flex min-h-11 w-full" key={s.setCode}>
-                  <input
-                    checked={modules.includes(s.setCode)}
-                    onChange={(event) =>
-                      event.target.checked ? setModules([...modules, s.setCode]) : remove(s.setCode)
-                    }
-                    type="checkbox"
-                  />
-                  <span>
-                    {s.setName}{' '}
-                    <span className="text-xs font-normal text-muted-foreground">{s.packName}</span>
-                  </span>
-                </label>
-              ))}
-              {!matches.length && (
-                <p className="py-2 text-sm text-muted-foreground" role="status">
-                  No matching sets.
-                </p>
-              )}
-            </div>
-          </details>
-          {(modules.length > 0 || villain) && (
-            <div aria-live="polite" className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              {modules.map((code) => {
-                const title = sets.find((s) => s.setCode === code)?.setName ?? code;
-                return (
-                  <button
-                    aria-label={`Remove ${title}`}
-                    className="mc-action"
-                    key={code}
-                    onClick={() => remove(code)}
-                    type="button"
-                  >
-                    {title}
-                    <X aria-hidden className="size-4" />
-                  </button>
-                );
-              })}
-              {recommended.length > 0 && !isRecommended && (
-                <button className="mc-action" onClick={() => setModules(recommended)} type="button">
-                  Reset to recommended
-                </button>
-              )}
-              {!recommended.length && villain && !modules.length && (
-                <p className="text-sm text-muted-foreground">
-                  No named recommendations. Add modular sets as needed.
-                </p>
-              )}
-            </div>
-          )}
+          {setup.fields}
         </fieldset>
       )}
       {error && <LobbyError error={error} />}
@@ -353,6 +202,175 @@ export default function LobbyForm({
       </div>
     </form>
   );
+}
+
+export function useScenario(
+  sets: EncounterSet[],
+  initial?: Pick<LobbySnapshot, 'villainSetCode' | 'modularSetCodes'>
+) {
+  const [villain, setVillain] = useState(initial?.villainSetCode ?? '');
+  const selection = encounterSelection(initial?.modularSetCodes ?? []);
+  const [modules, setModules] = useState(selection.modules);
+  const [standard, setStandard] = useState(selection.standard);
+  const [expert, setExpert] = useState(selection.expert);
+  const difficulty = difficultyOptions(sets, villain);
+  const [query, setQuery] = useState('');
+  const recommended = recommendedModules(sets, villain);
+  const isRecommended =
+    modules.length === recommended.length && recommended.every((code) => modules.includes(code));
+  const matches = sets.filter(
+    (s) =>
+      s.setType === 'modular' &&
+      `${s.setName} ${s.packName ?? ''}`.toLowerCase().includes(query.toLowerCase().trim())
+  );
+  function remove(code: string) {
+    setModules((current) => current.filter((item) => item !== code));
+  }
+  const fields = (
+    <>
+      <VillainPicker
+        onChange={(next) => {
+          setModules(modulesForVillain(sets, modules, villain, next));
+          setVillain(next);
+        }}
+        sets={sets}
+        value={villain}
+      />
+      {difficulty.expert ? (
+        <div className="grid grid-cols-2 gap-3">
+          {difficulty.standard ? (
+            <label className="ob-field min-w-0">
+              <span className="text-sm font-semibold">Standard set</span>
+              <select
+                className="ob-control"
+                onChange={(e) => setStandard(e.target.value)}
+                value={standard}
+              >
+                {[...STANDARD_SETS].map(([code, label]) => (
+                  <option key={code} value={code}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <p className="self-center text-sm text-muted-foreground">
+              Kingpin skips the Standard set.
+            </p>
+          )}
+          <label className="ob-field min-w-0">
+            <span className="text-sm font-semibold">Expert set</span>
+            <select
+              className="ob-control"
+              onChange={(e) => setExpert(e.target.value)}
+              value={expert}
+            >
+              <option value="">None</option>
+              {[...EXPERT_SETS].map(([code, label]) => (
+                <option key={code} value={code}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          The Wrecking Crew uses neither Standard nor Expert sets.
+        </p>
+      )}
+      <details className="mc-disclosure border-t">
+        <summary>
+          <span className="flex-1">Modular sets ({modules.length})</span>
+          {recommended.length > 0 && (
+            <span className="text-xs font-normal text-muted-foreground">
+              {isRecommended ? 'Recommended' : 'Custom'}
+            </span>
+          )}
+          <ChevronDown aria-hidden className="size-4" />
+        </summary>
+        <label className="relative block">
+          <Search
+            aria-hidden
+            className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <input
+            aria-label="Search modular sets"
+            className="ob-control pl-10"
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.preventDefault();
+            }}
+            placeholder="Search by set or pack"
+            type="search"
+            value={query}
+          />
+        </label>
+        <div className="my-2 max-h-44 divide-y overflow-y-auto overscroll-contain">
+          {matches.map((s) => (
+            <label className="ob-choice flex min-h-11 w-full" key={s.setCode}>
+              <input
+                checked={modules.includes(s.setCode)}
+                onChange={(event) =>
+                  event.target.checked ? setModules([...modules, s.setCode]) : remove(s.setCode)
+                }
+                type="checkbox"
+              />
+              <span>
+                {s.setName}{' '}
+                <span className="text-xs font-normal text-muted-foreground">{s.packName}</span>
+              </span>
+            </label>
+          ))}
+          {!matches.length && (
+            <p className="py-2 text-sm text-muted-foreground" role="status">
+              No matching sets.
+            </p>
+          )}
+        </div>
+      </details>
+      {(modules.length > 0 || villain) && (
+        <div aria-live="polite" className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          {modules.map((code) => {
+            const title = sets.find((s) => s.setCode === code)?.setName ?? code;
+            return (
+              <button
+                aria-label={`Remove ${title}`}
+                className="mc-action"
+                key={code}
+                onClick={() => remove(code)}
+                type="button"
+              >
+                {title}
+                <X aria-hidden className="size-4" />
+              </button>
+            );
+          })}
+          {recommended.length > 0 && !isRecommended && (
+            <button className="mc-action" onClick={() => setModules(recommended)} type="button">
+              Reset to recommended
+            </button>
+          )}
+          {!recommended.length && villain && !modules.length && (
+            <p className="text-sm text-muted-foreground">
+              No named recommendations. Add modular sets as needed.
+            </p>
+          )}
+        </div>
+      )}
+    </>
+  );
+  return {
+    fields,
+    value: {
+      villainSetCode: villain || null,
+      modularSetCodes: [
+        ...(difficulty.standard ? [standard] : []),
+        ...(difficulty.expert && expert ? [expert] : []),
+        ...modules,
+      ],
+    },
+  };
 }
 
 function VillainPicker({

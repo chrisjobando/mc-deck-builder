@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, Globe, Link2, Lock, Pencil } from 'lucide-react';
+import { ArrowLeft, Check, Globe, Link2, Lock, Pencil, Trophy } from 'lucide-react';
 import { useState } from 'react';
 
 import ErrorAlert from '@/components/app/ErrorAlert';
@@ -81,6 +81,11 @@ export default function DeckToolbar({
           )}
           {owner && (editable || published) && (
             <>
+              {editable && (
+                <a className="mc-action" href={`/games?deck=${encodeURIComponent(id)}`}>
+                  <Trophy aria-hidden className="size-4" /> Log game
+                </a>
+              )}
               <Dialog
                 onOpenChange={(open) => {
                   if (pending) return;

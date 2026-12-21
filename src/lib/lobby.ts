@@ -46,6 +46,17 @@ export function lobbySettings(
   const owner = 'collectionOwnerId' in body ? (body.collectionOwnerId ?? hostId) : hostId;
   if (typeof owner !== 'string' || !members.includes(owner))
     return 'Choose a player in this session.';
+  const scenario = scenarioSettings(body, sets);
+  if (typeof scenario === 'string') return scenario;
+  return {
+    ...scenario,
+    collectionMode: body.collectionMode,
+    collectionOwnerId: body.collectionMode === 'single' ? owner : null,
+    name: body.name.trim(),
+  };
+}
+
+export function scenarioSettings(body: object, sets: EncounterSet[]) {
   const villain = 'villainSetCode' in body ? (body.villainSetCode ?? null) : null;
   const modules = 'modularSetCodes' in body ? body.modularSetCodes : [];
   if (
@@ -74,10 +85,7 @@ export function lobbySettings(
   )
     return 'Choose modular sets from the list.';
   return {
-    collectionMode: body.collectionMode,
-    collectionOwnerId: body.collectionMode === 'single' ? owner : null,
     modularSetCodes: codes,
-    name: body.name.trim(),
     villainSetCode: villain,
   };
 }

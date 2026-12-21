@@ -1,5 +1,5 @@
 ---
-import { BookOpen, Layers, Library, Users, UsersRound } from 'lucide-react';
+import { BookOpen, Layers, Library, Trophy, Users, UsersRound } from 'lucide-react';
 
 import MobileNav from '@/components/app/MobileNav';
 import ThemePicker from '@/components/app/ThemePicker.astro';
@@ -15,6 +15,7 @@ const navItems = [
   { href: '/build', label: 'Build', Icon: Layers },
   { href: '/decks', label: 'Decks', Icon: Library },
   { href: '/sessions', label: 'Multiplayer', Icon: UsersRound },
+  { href: '/games', label: 'Games', Icon: Trophy },
 ];
 
 function isActive(href: string) {

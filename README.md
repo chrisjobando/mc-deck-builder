@@ -71,6 +71,18 @@ The Core Set is always included. With **Track my collection** on, saving even ju
 
 **My decks** and individual deck pages compare the hero kit, main deck and sideboard with your own collection, even when viewing someone else's public deck. Select **Missing** to see the shortfall and which products supply each card. Matching reprints count together. Missing copies do not affect deck legality.
 
+## Game history
+
+Open **Games** (`/games`) and choose **Log game**. Enter a date and win or loss, then confirm the villain, Standard and Expert variants, modular sets and optional notes. **Manual entry** lets you choose your hero and aspects and add up to three more heroes. The first hero is yours. Manual entries are private and don’t require a saved deck.
+
+Choose a saved deck under **Played with**, or use **Log game** on its deck page. The game captures the main deck at logging time, including counted signature cards but not sideboards, extra sets or strategy notes. Expand the result and choose **View deck as played** to see that list even after the original deck changes or is deleted.
+
+For a completed multiplayer session, the host logs one result for everyone. The lineup and scenario come from the session. Confirm the setup before saving. Everyone in that game sees the shared result and notes, but each player can open only their own card list. Only the recorder can delete the result, which removes it from everyone’s history without deleting any decks.
+
+Use **Filters** to narrow history and **Performance → Group by** to compare records by your hero, saved deck, villain, difficulty or month. Win rate is wins divided by games in the selection. Manual games without a deck are excluded from the deck breakdown.
+
+Database setup: review the Prisma schema diff and apply the `games` and `game_players` tables with approval. After `pnpm exec prisma db push`, run `pnpm exec prisma db execute --file prisma/enable-game-rls.sql` and `pnpm exec prisma generate` before deployment. The app uses authenticated server routes, not direct Supabase client policies. The server database role must own these tables or have permission to bypass row-level security.
+
 ## Multiplayer lobby
 
 Sign in and open **Multiplayer** (`/sessions`). Choose **New session** and name it. Share the six-character code or copy the invite link. Following a link opens the join form for nonmembers; joining requires confirmation. Up to four players can join, including the host. Reopen a lobby from **My sessions**.

@@ -20,6 +20,8 @@ model User {
   sessionParticipants SessionParticipant[]
   ownedSessions       Session[]            @relation("CollectionOwner")
   hostedSessions      Session[]            @relation("HostedSessions")
+  gamesRecorded       Game[]
+  gamesPlayed         GamePlayer[]
 
   @@map("users")
 }
@@ -42,6 +44,46 @@ model Deck {
   sessionParticipants SessionParticipant[]
 
   @@map("decks")
+}
+
+model Game {
+  id              String       @id @default(uuid())
+  recorderId      String       @map("recorder_id")
+  sessionId       String?      @unique @map("session_id")
+  sessionName     String?      @map("session_name")
+  playedOn        DateTime     @db.Date @map("played_on")
+  won             Boolean
+  villainSetCode  String       @map("villain_set_code")
+  villainName     String       @map("villain_name")
+  expert          Boolean
+  modularSetCodes String[]     @map("modular_set_codes")
+  notes           String?
+  createdAt       DateTime     @default(now()) @map("created_at")
+  recorder        User         @relation(fields: [recorderId], references: [id], onDelete: Cascade)
+  session         Session?     @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  players         GamePlayer[]
+
+  @@index([recorderId, playedOn])
+  @@map("games")
+}
+
+model GamePlayer {
+  gameId     String   @map("game_id")
+  seat       Int
+  userId     String?  @map("user_id")
+  heroCardId String   @map("hero_card_id")
+  heroName   String   @map("hero_name")
+  aspects    Aspect[]
+  // Historical deck references deliberately survive edits and deletion.
+  deckId     String?  @map("deck_id")
+  deckName   String?  @map("deck_name")
+  cards      Json     @default("[]")
+  game       Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@id([gameId, seat])
+  @@index([userId, gameId])
+  @@map("game_players")
 }
 
 model HeroCard {
@@ -212,6 +254,7 @@ model Session {
   villainSetCode    String?              @map("villain_set_code")
   modularSetCodes   String[]             @default([]) @map("modular_set_codes")
   participants      SessionParticipant[]
+  game              Game?
   collectionOwner   User?                @relation("CollectionOwner", fields: [collectionOwnerId], references: [id])
   host              User                 @relation("HostedSessions", fields: [hostId], references: [id])
 

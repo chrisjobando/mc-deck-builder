@@ -1,0 +1,318 @@
+import { ArrowLeft, ArrowRight, Plus, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+
+import AspectChip from '@/components/cards/AspectChip';
+import { HeroAspectFields } from '@/components/decks/ImportDeck';
+import { LobbyError, useScenario } from '@/components/sessions/LobbyForm';
+import { Button } from '@/components/ui/button';
+import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { SELECTABLE_ASPECTS } from '@/lib/deckRules';
+import { gameLineup } from '@/lib/games';
+import { difficultyOptions, EXPERT_SETS } from '@/lib/scenario';
+import { MAX_PLAYERS } from '@/lib/sessionConstants';
+
+import type { FormEvent } from 'react';
+
+import type { GameInput, GameOptions, GamePick } from '@/lib/games';
+
+export default function GameForm({
+  busy,
+  initialSource,
+  onBusy,
+  options,
+  onLog,
+}: {
+  busy: boolean;
+  initialSource: string;
+  onBusy: (value: boolean) => void;
+  onLog: (input: GameInput) => Promise<void>;
+  options: GameOptions;
+}) {
+  const { decks, heroes, sessions } = options;
+  const [source, setSource] = useState(initialSource);
+  const [next, setNext] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const [picks, setPicks] = useState<GamePick[]>([{ heroCardId: '', aspects: [] }]);
+  const [date, setDate] = useState(today);
+  const [won, setWon] = useState<boolean>();
+  const title = useRef<HTMLHeadingElement>(null);
+  const deck = decks.find((d) => source === `deck:${d.id}`);
+  const session = sessions.find((s) => source === `session:${s.code}`);
+  const lineup =
+    session?.players ??
+    picks.map((p, i) =>
+      i === 0 && deck ? { heroCardId: deck.heroCardId, aspects: deck.aspects } : p
+    );
+  const issue = gameLineup(lineup, heroes);
+  function step(value: boolean) {
+    setNext(value);
+    setError(null);
+    requestAnimationFrame(() => title.current?.focus());
+  }
+  async function submit(
+    event: FormEvent<HTMLFormElement>,
+    scenario: Pick<GameInput, 'villainSetCode' | 'modularSetCodes' | 'expert'>
+  ) {
+    event.preventDefault();
+    if (busy || won === undefined || typeof issue === 'string') return;
+    if (!next) {
+      step(true);
+      return;
+    }
+    const notes = String(new FormData(event.currentTarget).get('notes') ?? '');
+    onBusy(true);
+    setError(null);
+    try {
+      await onLog({
+        ...scenario,
+        won,
+        notes,
+        playedOn: date,
+        deckId: deck?.id,
+        sessionCode: session?.code,
+        version: deck?.version ?? session?.version,
+        players: lineup,
+      });
+      location.assign('/games');
+    } catch (cause) {
+      if (!(cause instanceof Error)) throw cause;
+      setError(cause);
+      onBusy(false);
+    }
+  }
+  return (
+    <>
+      <div className="space-y-1">
+        <DialogTitle className="outline-none" ref={title} tabIndex={-1}>
+          {next ? 'Scenario & notes' : 'Log game'}
+        </DialogTitle>
+        <DialogDescription>
+          {next
+            ? 'Step 2 of 2 · Check the setup you played.'
+            : 'Step 1 of 2 · Record a result and lineup.'}
+        </DialogDescription>
+      </div>
+      <ScenarioForm
+        busy={busy}
+        error={error}
+        key={session?.code ?? 'personal'}
+        next={next}
+        onBack={() => step(false)}
+        onSubmit={submit}
+        options={options}
+        ready={!!date && won !== undefined && typeof issue !== 'string'}
+        session={session}
+      >
+        <label className="ob-field">
+          <span>Played with</span>
+          <select className="ob-control" onChange={(e) => setSource(e.target.value)} value={source}>
+            <option value="manual">Manual entry</option>
+            {!!decks.length && (
+              <optgroup label="My decks">
+                {decks.map((d) => (
+                  <option key={d.id} value={`deck:${d.id}`}>
+                    {d.name} · {heroes.find((h) => h.id === d.heroCardId)?.name} ·{' '}
+                    {d.aspects.join(' / ')}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {!!sessions.length && (
+              <optgroup label="Completed sessions">
+                {sessions.map((s) => (
+                  <option key={s.code} value={`session:${s.code}`}>
+                    {s.name} · {s.code}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="ob-field min-w-0">
+            <span>Date played</span>
+            <input
+              className="ob-control"
+              max={today()}
+              onChange={(e) => setDate(e.target.value)}
+              required
+              type="date"
+              value={date}
+            />
+          </label>
+          <fieldset className="space-y-1">
+            <legend className="font-semibold">Result</legend>
+            <div className="mc-segments grid grid-cols-2 [&>button]:min-h-11">
+              {[true, false].map((value) => (
+                <button
+                  aria-pressed={won === value}
+                  key={String(value)}
+                  onClick={() => setWon(value)}
+                  type="button"
+                >
+                  {value ? 'Win' : 'Loss'}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        </div>
+        {session && (
+          <p className="text-sm text-muted-foreground">
+            One result and notes will appear for all {lineup.length} players. Each player can see
+            their own saved card list.
+          </p>
+        )}
+        {lineup.map((player, i) => (
+          <div className="space-y-2 border-t pt-3" key={i}>
+            {session || (deck && i === 0) ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <strong>{heroes.find((h) => h.id === player.heroCardId)?.name}</strong>
+                {player.aspects.map((a) => (
+                  <AspectChip aspect={a} key={a} />
+                ))}
+              </div>
+            ) : (
+              <>
+                {i > 0 && (
+                  <div className="flex items-center justify-between">
+                    <strong>Player {i + 1}</strong>
+                    <button
+                      className="mc-action"
+                      onClick={() => setPicks(picks.filter((_, j) => i !== j))}
+                      type="button"
+                    >
+                      <X aria-hidden className="size-4" />
+                      Remove
+                    </button>
+                  </div>
+                )}
+                <HeroAspectFields
+                  aspects={player.aspects}
+                  available={[...SELECTABLE_ASPECTS]}
+                  heroes={heroes}
+                  heroId={player.heroCardId}
+                  onChange={(heroCardId, aspects) =>
+                    setPicks(picks.map((p, j) => (i === j ? { heroCardId, aspects } : p)))
+                  }
+                />
+              </>
+            )}
+          </div>
+        ))}
+        {!session && picks.length < MAX_PLAYERS && (
+          <button
+            className="mc-action"
+            onClick={() => setPicks([...picks, { heroCardId: '', aspects: [] }])}
+            type="button"
+          >
+            <Plus aria-hidden className="size-4" />
+            Add another hero
+          </button>
+        )}
+        {!session && (
+          <p className="text-sm text-muted-foreground">
+            {deck
+              ? 'Your saved deck list will be captured as it is now.'
+              : 'Manual entries track heroes and aspects without a deck list.'}{' '}
+            Only you will see this game.
+          </p>
+        )}
+        {typeof issue === 'string' && lineup.every((p) => p.heroCardId) && (
+          <p className="text-sm text-muted-foreground" role="status">
+            {issue}
+          </p>
+        )}
+      </ScenarioForm>
+    </>
+  );
+}
+
+function ScenarioForm({
+  busy,
+  children,
+  error,
+  next,
+  onBack,
+  onSubmit,
+  options,
+  ready,
+  session,
+}: {
+  busy: boolean;
+  children: React.ReactNode;
+  error: Error | null;
+  next: boolean;
+  onBack: () => void;
+  onSubmit: (
+    event: FormEvent<HTMLFormElement>,
+    scenario: Pick<GameInput, 'villainSetCode' | 'modularSetCodes' | 'expert'>
+  ) => Promise<void>;
+  options: GameOptions;
+  ready: boolean;
+  session?: GameOptions['sessions'][number];
+}) {
+  const { fields, value } = useScenario(options.sets, session);
+  const [expert, setExpert] = useState(false);
+  const usesExpertSet = difficultyOptions(options.sets, value.villainSetCode).expert;
+  return (
+    <form
+      className="min-w-0 space-y-4"
+      onSubmit={(event) =>
+        void onSubmit(event, {
+          ...value,
+          villainSetCode: value.villainSetCode ?? '',
+          expert: usesExpertSet ? value.modularSetCodes.some((c) => EXPERT_SETS.has(c)) : expert,
+        })
+      }
+    >
+      <fieldset className="min-w-0 space-y-4" disabled={busy || next} hidden={next}>
+        {children}
+      </fieldset>
+      <fieldset className="min-w-0 space-y-4" disabled={busy || !next} hidden={!next}>
+        <legend className="mb-1 font-semibold">Villain</legend>
+        {fields}
+        {!usesExpertSet && (
+          <label className="ob-choice min-h-11">
+            <input checked={expert} onChange={(e) => setExpert(e.target.checked)} type="checkbox" />
+            Expert mode
+          </label>
+        )}
+        <label className="ob-field">
+          <span>{session ? 'Notes for the group' : 'Notes'} (optional)</span>
+          <textarea
+            className="ob-control"
+            maxLength={4000}
+            name="notes"
+            placeholder="What worked? What would you change?"
+            rows={3}
+          />
+        </label>
+      </fieldset>
+      {error && <LobbyError error={error} />}
+      <div className="flex items-center justify-end gap-3 border-t pt-3">
+        {next && (
+          <Button className="mr-auto" disabled={busy} onClick={onBack} variant="secondary">
+            <ArrowLeft aria-hidden className="size-4" />
+            Back
+          </Button>
+        )}
+        <Button disabled={busy || !ready || (next && !value.villainSetCode)} type="submit">
+          {busy ? (
+            'Saving…'
+          ) : next ? (
+            'Save game'
+          ) : (
+            <>
+              Next: Scenario <ArrowRight aria-hidden className="size-4" />
+            </>
+          )}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function today() {
+  const date = new Date();
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}

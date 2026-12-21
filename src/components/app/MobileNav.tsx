@@ -55,7 +55,7 @@ export default function MobileNav({ currentPath, navItems, user }: Props) {
         </DrawerHeader>
         <nav
           aria-label="Main"
-          className="flex flex-col gap-2 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+          className="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
         >
           {linkItems.map((item) => (
             <a

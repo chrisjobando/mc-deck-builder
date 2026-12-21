@@ -2,6 +2,8 @@ import { createContext } from 'astro/middleware';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import { joinLobby } from '@/components/sessions/requests';
+import { gameSessionVersion } from '@/lib/gameData';
+import { gameDetails, gameStats } from '@/lib/games';
 import { pickError } from '@/lib/heroDraft';
 import { lobbySettings } from '@/lib/lobby';
 import {
@@ -16,6 +18,8 @@ import { computeSessionCollection, joinSession } from '@/lib/sessions';
 import { POST as applyImport } from '@/pages/api/builder/import';
 import { PUT as editDeck } from '@/pages/api/decks/[id]';
 import { POST as previewImport } from '@/pages/api/decks/import';
+import { DELETE as deleteGame, GET as readGame } from '@/pages/api/games/[id]';
+import { POST as logGame } from '@/pages/api/games/index';
 import { GET, PATCH } from '@/pages/api/sessions/[code]';
 import { POST as join } from '@/pages/api/sessions/[code]/join';
 import { PATCH as pick } from '@/pages/api/sessions/[code]/participant';
@@ -31,11 +35,14 @@ const db = vi.hoisted(() => ({
   findDeck: vi.fn(),
   findUnique: vi.fn(),
   findUniqueOrThrow: vi.fn(),
+  game: vi.fn(),
+  gameCards: vi.fn(),
   hero: vi.fn(),
   insert: vi.fn(),
   lock: vi.fn(),
   notify: vi.fn(),
   pick: vi.fn(),
+  removeGame: vi.fn(),
   replace: vi.fn(),
   update: vi.fn(),
   updateDeck: vi.fn(),
@@ -52,10 +59,13 @@ vi.mock('@/lib/db', () => ({
       updateManyAndReturn: db.replace,
     },
     heroCard: { findFirst: db.hero },
+    game: { create: db.game, deleteMany: db.removeGame },
+    gamePlayer: { findFirst: db.gameCards },
     session: db,
     $transaction: (fn: (client: unknown) => unknown) =>
       fn({
         $queryRaw: db.lock,
+        game: { create: db.game },
         deck: { create: db.createDeck, updateManyAndReturn: db.updateDeck },
         session: db,
         sessionParticipant: { create: db.insert, update: db.pick },
@@ -77,6 +87,7 @@ vi.mock('@/lib/builder-data', () => ({
   loadDeckCards: db.cards,
   loadDeckCatalog: db.catalog,
   loadEncounterSets: async () => sets,
+  loadHeroList: async () => build.participants.map((p) => p.heroCard),
 }));
 
 const sets = [
@@ -128,6 +139,7 @@ const build = {
 const buildCards = [
   ...build.participants.map(({ id }) => ({
     id,
+    name: `${id} signature`,
     allIds: [id],
     heroId: id,
     setType: 'hero',
@@ -182,6 +194,132 @@ beforeEach(() => {
   db.findUnique.mockResolvedValue(room);
   db.lock.mockResolvedValue([{ id: 'lobby' }]);
   db.findUniqueOrThrow.mockResolvedValue(room);
+});
+
+const result = {
+  playedOn: '2026-01-28',
+  won: true,
+  villainSetCode: 'rhino',
+  modularSetCodes: ['standard_iii', 'expert_ii', 'bomb'],
+  players: [{ heroCardId: 'host', aspects: ['Justice'] }],
+};
+
+it('logs a manual game only for the recorder and rejects missing or invalid results', async () => {
+  const log = (changes = {}) => logGame(context('POST', { ...result, ...changes }));
+  for (const bad of [
+    { playedOn: '2026-02-29' },
+    { won: 'win' },
+    { villainSetCode: 'bomb' },
+    { players: [...result.players, ...result.players] },
+    { players: [{ heroCardId: 'host', aspects: ['Basic'] }] },
+  ])
+    expect((await log(bad)).status).toBe(400);
+  expect(db.game).not.toHaveBeenCalled();
+  db.game.mockResolvedValue({ id: 'record' });
+  expect(
+    (
+      await log({
+        players: [
+          ...result.players,
+          { heroCardId: 'guest', aspects: ['Leadership'], userId: 'guest' },
+        ],
+      })
+    ).status
+  ).toBe(201);
+  expect(db.game.mock.calls[0][0].data).toMatchObject({
+    recorderId: 'host',
+    expert: true,
+    players: { create: [{ userId: 'host' }, { userId: null }] },
+  });
+  expect(gameDetails({ ...result, modularSetCodes: ['standard_ii'] }, sets)).toMatchObject({
+    expert: false,
+  });
+  expect(gameStats([{ won: true }, { won: false }, { won: true }])).toEqual({
+    wins: 2,
+    losses: 1,
+    rate: 67,
+  });
+  expect(gameStats([]).rate).toBeNull();
+});
+
+it('snapshots owned deck choices and signatures once, excluding sideboard and later deck changes', async () => {
+  const updatedAt = new Date();
+  const deck = { ...draft, id: 'mine', updatedAt, userId: 'host', cards: [...draft.cards] };
+  db.findDeck.mockResolvedValueOnce(null).mockResolvedValue(deck);
+  db.cards.mockResolvedValue(buildCards);
+  db.game.mockResolvedValue({ id: 'record' });
+  const log = (version: string) => logGame(context('POST', { ...result, deckId: 'mine', version }));
+  expect((await log(updatedAt.toISOString())).status).toBe(404);
+  expect((await log('stale')).status).toBe(409);
+  expect((await log(updatedAt.toISOString())).status).toBe(201);
+  expect(db.findDeck).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { id: 'mine', userId: 'host' } })
+  );
+  const snapshot = db.game.mock.calls[0][0].data.players.create[0];
+  deck.cards.length = 0;
+  expect(snapshot.cards).toHaveLength(10);
+  expect(snapshot.cards[0]).toMatchObject({ signature: true, quantity: 15 });
+  expect(snapshot.cards[1]).toMatchObject({ cardId: 'card0', quantity: 1, signature: false });
+  expect(snapshot.cards[2].quantity).toBe(3);
+});
+
+it('logs a single result from the actual completed session roster, ignoring supplied players', async () => {
+  const updatedAt = new Date();
+  const completed = {
+    ...build,
+    status: 'completed',
+    updatedAt,
+    participants: build.participants.map((p) => ({
+      ...p,
+      deck: { ...draft, id: p.id, heroCardId: p.id, userId: p.id, updatedAt },
+    })),
+  };
+  const log = () =>
+    logGame(
+      context('POST', {
+        ...result,
+        players: [],
+        sessionCode: 'ABC123',
+        version: gameSessionVersion(completed),
+      })
+    );
+  db.cards.mockResolvedValue(buildCards);
+  db.findUnique.mockResolvedValueOnce(build).mockResolvedValue(completed);
+  expect((await log()).status).toBe(409);
+  db.user.mockResolvedValueOnce({ id: 'guest' });
+  expect((await log()).status).toBe(403);
+  expect(db.game).not.toHaveBeenCalled();
+  db.game
+    .mockResolvedValueOnce({ id: 'record' })
+    .mockRejectedValueOnce(Object.assign(new Error('duplicate'), { code: 'P2002' }));
+  expect((await log()).status).toBe(201);
+  expect(db.game.mock.calls[0][0].data).toMatchObject({
+    sessionId: 'lobby',
+    players: {
+      create: [
+        { userId: 'host', deckId: 'host' },
+        { userId: 'guest', deckId: 'guest' },
+      ],
+    },
+  });
+  expect((await log()).status).toBe(409);
+});
+
+it('scopes historical cards to the viewer and deletion to the original recorder', async () => {
+  const ctx = context('GET');
+  ctx.params.id = 'record';
+  db.user.mockResolvedValue({ id: 'guest' });
+  db.gameCards.mockResolvedValue(null);
+  db.removeGame.mockResolvedValue({ count: 0 });
+  expect((await readGame(ctx)).status).toBe(404);
+  expect(db.gameCards).toHaveBeenCalledWith({
+    where: { gameId: 'record', userId: 'guest' },
+    select: { cards: true },
+  });
+  const deletion = context('DELETE');
+  deletion.params.id = 'record';
+  expect((await deleteGame(deletion)).status).toBe(404);
+  expect(db.removeGame).toHaveBeenCalledWith({ where: { id: 'record', recorderId: 'guest' } });
 });
 
 it('lists villain boxes and scenario packs once in release order, with new products last', () => {

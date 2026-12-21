@@ -223,8 +223,17 @@ export default function HeroDraft({
                 {player.deckId ? 'Continue building' : 'Build my deck'}
               </a>
             )}
+            {complete && host && (
+              <a className="ob-button" href={`/games?session=${session.inviteCode}`}>
+                Log game
+              </a>
+            )}
             {complete && player?.deckId && (
-              <a className="ob-button" href={`/decks/${encodeURIComponent(player.deckId)}`}>
+              <a
+                className="ob-button"
+                data-variant="secondary"
+                href={`/decks/${encodeURIComponent(player.deckId)}`}
+              >
                 View my deck
               </a>
             )}

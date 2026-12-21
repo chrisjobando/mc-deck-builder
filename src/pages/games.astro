@@ -1,0 +1,21 @@
+---
+import Games from '@/components/games/Games';
+import PageShell from '@/layouts/PageShell.astro';
+import { getUser } from '@/lib/auth';
+import { signInWithReturn } from '@/lib/clientFetch';
+import { loadGames } from '@/lib/gameData';
+
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const user = await getUser(Astro);
+if (!user?.id) return Astro.redirect(signInWithReturn(Astro.url.pathname + Astro.url.search));
+const data = await loadGames(user.id);
+---
+
+<PageShell title="Games · MC Deckbuilder">
+  <Games
+    client:load
+    {...data}
+    deckId={Astro.url.searchParams.get('deck')}
+    sessionCode={Astro.url.searchParams.get('session')}
+  />
+</PageShell>
