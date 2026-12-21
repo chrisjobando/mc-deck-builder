@@ -1,13 +1,13 @@
 # MC Deckbuilder
 
-Marvel Champions deck builder: Astro SSR on Vercel, React islands, Tailwind v4 and Prisma on Supabase Postgres. Check `src/pages` for actual routes; some APIs lack a UI.
+Marvel Champions deck builder: Astro SSR on Vercel, React islands, Tailwind v4 and Supabase Auth, Postgres and Realtime. Check `src/pages` for actual routes; some APIs lack a UI.
 
 ## Development and checks
 
-- Follow `package.json` for Node compatibility. Run `pnpm install --frozen-lockfile` then `pnpm exec prisma generate`. Use `.env.example` for local setup; never print or commit secrets.
-- `pnpm dev` serves `http://localhost:4321`. Check `/browse` and `/heroes` with `DATABASE_URL` configured.
+- Follow `package.json` for Node and pnpm versions. Run `pnpm install --frozen-lockfile`. Use `.env.example` for local setup; never print or commit secrets.
+- `pnpm dev` serves `http://localhost:4321`. Check `/browse` and `/heroes` against a configured Supabase project with the reviewed migrations applied.
 - Run `pnpm lint`, `pnpm exec tsc --noEmit` and `pnpm format:check`. Prefer targeted fixes over repo-wide formatting. `pnpm test` runs Vitest (`src/**/*.test.ts`) and the separate Node auth suite. Test auth alone without credentials via `pnpm exec tsx --test scripts/auth.test.ts`.
-- `pnpm build` generates Prisma Client and builds for Vercel. For Windows symlink errors, retry in a clean copy with `pnpm install --frozen-lockfile --config.node-linker=hoisted`.
+- `pnpm build` builds for Vercel without changing the database. For Windows symlink errors, retry in a clean copy with `pnpm install --frozen-lockfile --config.node-linker=hoisted`.
 
 ## Source conventions
 
@@ -27,13 +27,13 @@ Marvel Champions deck builder: Astro SSR on Vercel, React islands, Tailwind v4 a
 - `/decks` uses `loadDeckLibrary` from `builder-data.ts` and `summarizeDecks` from `deckLibrary.ts`. `/build?deck=<id>` and the library are owner-only. `/decks/<id>` uses `loadDeckView` to restrict reads to the owner or a public deck before loading cards. Keep owner IDs and email out of view props. Visibility and legality are independent.
 - `POST /api/decks/import` resolves links, IDs and text via `deckImport.ts`. A successful import creates a private deck. Navigate to its editor with the returned ID; do not save it again. Keep the original input available for corrections.
 - Use `packs.ts` for pack lists and `ALWAYS_OWNED_CODES`, `utils.ts` for `WARLOCK_ID` and `deckRules.ts` for deck limits, aspects and legality. Ownership is separate from legality.
-- No migration history: **never use `prisma migrate dev`**. Run `pnpm exec prisma validate`, review `pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`, then use `pnpm exec prisma db push` with approval and regenerate the client.
-- Preserve `RulesDocument`, `DocumentChunk` and `DocumentChunk.embedding` (`Unsupported("vector(768)")?`) in Prisma. The app no longer uses them, but removing them would delete stored rules data on `db push`.
+- Version database changes as new SQL files in `supabase/migrations`. Never edit applied migrations. Replay offline with `pnpm exec vitest run src/lib/db/migrations.test.ts`. See README for adopting the baseline; never replay it on an existing database. Confirm the target and get approval before any database or migration-history write. Never use `prisma migrate dev`.
+- Preserve `rules_documents`, `document_chunks` and the `embedding vector(768)` column. Use server-only `rpc` from `src/lib/db` for app data; keep grants restricted to `service_role` and check ownership and versions in write functions.
 
 ## Authentication and multiplayer
 
-- Auth.js routes and `src/lib/auth.ts` share `authConfig.ts`. Preserve `/api/auth`, Google/Discord callbacks and the email upsert mapping `token.dbUserId` to `session.user.id`. Handle `requireAuth` redirects and `requireAdmin` null results.
+- Supabase Auth routes and `src/lib/auth.ts` share `authConfig.ts`. Preserve `/api/auth`, Google/Discord callbacks and `user_auth_links` mapping verified Auth UUIDs to existing application IDs. Keep email confirmation and recovery codes separate, recovery sessions server-only and display names out of identity decisions. Handle `requireAuth` redirects and `requireAdmin` null results.
 - Multiplayer sessions (`draft`, `drafting`, `building`, `completed`) follow `VALID_TRANSITIONS` in `src/pages/api/sessions/[code]/status.ts`. Preserve host and player lock checks. Use `src/lib/sessions.ts` for teammate conflicts and `formatSessionForClient`.
-- `computeSessionCollection`: `single` uses owner packs, `combined` unions packs across players, `duplicates` sums quantities. Reuse `STATUS_LABEL` from `sessionConstants.ts`. Share `EVENTS` and `sessionChannel` from `pusherEvents.ts` between server `pusher.ts` and browser `pusherClient.ts`.
+- `computeSessionCollection`: `single` uses owner packs, `combined` unions packs across players, `duplicates` sums quantities. Reuse `STATUS_LABEL` from `sessionConstants.ts`. Share `EVENTS` and `sessionChannel` from `realtimeEvents.ts` between `realtime.ts` and `realtimeClient.ts`. Broadcast empty invalidations by room ID only; retrieve state through authenticated routes.
 - Host-managed seats share the host's account, not additional copies. Use `controlledSeat` for writes and `seatKey` for client progress. Handoffs require host approval under the roster lock and create a private main-deck copy. Keep sideboards, notes and other players' recommendation preferences private.
 - Train `recommendationModel.ts` only with `pnpm exec tsx scripts/train-recommendations.ts` using synced cards and starters. Keep personal rankings separate from `optimizeTeam` and confirm changes per seat. No external inference, community decks or game simulation.

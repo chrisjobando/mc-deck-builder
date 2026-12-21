@@ -1,9 +1,11 @@
 import { requireAuth } from '@/lib/auth';
-import { prisma } from '@/lib/db';
+import { rpc } from '@/lib/db';
 import { isRecord } from '@/lib/deckInput';
 import { MAX_DISPLAY_NAME, validDisplayName } from '@/lib/profile';
 
 import type { APIRoute } from 'astro';
+
+import type { Profile } from '@/lib/profile';
 
 export const PUT: APIRoute = async (context) => {
   const user = await requireAuth(context);
@@ -31,13 +33,13 @@ export const PUT: APIRoute = async (context) => {
   if (avatar === 'provider' && !user.image) {
     return Response.json({ error: 'Your sign-in photo is unavailable.' }, { status: 400 });
   }
-  const profile = await prisma.user.update({
-    where: { id: user.id },
-    data: {
+  const profile = await rpc<Profile | null>('mc_update_profile', {
+    p_user_id: user.id,
+    p_profile: {
       name: body.name.trim(),
       ...(avatar !== undefined && { image: avatar === 'initials' ? null : user.image }),
     },
-    select: { name: true, image: true },
   });
+  if (!profile) return new Response(null, { status: 401 });
   return Response.json(profile);
 };

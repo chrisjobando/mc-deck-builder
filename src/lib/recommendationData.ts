@@ -1,4 +1,4 @@
-import { prisma } from '@/lib/db';
+import { rpc } from '@/lib/db';
 import { isGameCards } from '@/lib/games';
 import { EXPERT_SETS, STANDARD_SETS } from '@/lib/scenario';
 
@@ -6,31 +6,26 @@ import type { RecommendationData } from '@/lib/recommendationContext';
 
 type Catalog = Pick<RecommendationData, 'sets' | 'villains'>;
 
+type Encounter = {
+  attack: number | null;
+  boost: number | null;
+  health: number | null;
+  isHealthPerHero: boolean;
+  quantity: number;
+  scheme: number | null;
+  schemeAcceleration: number | null;
+  setCode: string;
+  setName: string | null;
+  setType: string;
+  text: string | null;
+  type: string;
+};
+
 let catalogRead: Promise<Catalog> | undefined;
 
 async function encounterCatalog(): Promise<Catalog> {
-  const rows = await prisma.encounterCard.findMany({
-    where: {
-      heroId: null,
-      OR: [
-        { setType: { in: ['villain', 'modular'] } },
-        { setCode: { in: [...STANDARD_SETS.keys(), ...EXPERT_SETS.keys()] } },
-      ],
-    },
-    select: {
-      attack: true,
-      boost: true,
-      health: true,
-      isHealthPerHero: true,
-      quantity: true,
-      scheme: true,
-      schemeAcceleration: true,
-      setCode: true,
-      setName: true,
-      setType: true,
-      text: true,
-      type: true,
-    },
+  const rows = await rpc<Encounter[]>('mc_encounters', {
+    p_codes: [...STANDARD_SETS.keys(), ...EXPERT_SETS.keys()],
   });
   const sets = new Map<string, Catalog['sets'][string]>();
   const villains: Catalog['villains'] = [];
@@ -104,12 +99,7 @@ export async function loadRecommendationData(
 
 async function playerPreferences(userId: string) {
   if (!userId) return {};
-  const snapshots = await prisma.gamePlayer.findMany({
-    where: { userId, deckId: { not: null } },
-    orderBy: [{ game: { playedOn: 'desc' } }, { game: { createdAt: 'desc' } }],
-    take: 50,
-    select: { cards: true },
-  });
+  const snapshots = await rpc<{ cards: unknown }[]>('mc_preferences', { p_owner: userId });
   const appearances = new Map<string, number>();
   let games = 0;
   for (const { cards } of snapshots) {

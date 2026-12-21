@@ -1,12 +1,14 @@
 // pnpm exec tsx scripts/train-recommendations.ts
 // Only the synced catalog and curated starter lists are read. The artifact contains no card data.
+import 'dotenv/config';
+
 import { writeFile } from 'node:fs/promises';
 
 import { format, resolveConfig } from 'prettier';
 
 import { loadBuilderPool } from '@/lib/builder-data';
 import { createFitFeatures } from '@/lib/cardIntelligence';
-import { prisma } from '@/lib/db';
+import { rpc } from '@/lib/db';
 import {
   consolidateCards,
   getMaxCopies,
@@ -15,6 +17,8 @@ import {
   isSignatureCard,
 } from '@/lib/deckRules';
 import { drawPile } from '@/lib/openingHand';
+
+import type { Aspect } from '@/lib/db';
 
 type Example = {
   fold: number;
@@ -82,10 +86,9 @@ function fit(examples: Example[]) {
 async function main() {
   const [pool, starters] = await Promise.all([
     loadBuilderPool(),
-    prisma.precon.findMany({
-      orderBy: { heroId: 'asc' },
-      select: { aspects: true, cards: true, heroId: true, hero: { select: { packCode: true } } },
-    }),
+    rpc<{ aspects: Aspect[]; cards: unknown; hero: { packCode: string | null }; heroId: string }[]>(
+      'mc_training_starters'
+    ),
   ]);
   const lookup = new Map(pool.flatMap((card) => card.allIds.map((id) => [id, card] as const)));
   const products = [...new Set(starters.map(({ hero }) => hero.packCode))].sort();
@@ -180,8 +183,4 @@ function round(value: number) {
   return Number(value.toFixed(6));
 }
 
-try {
-  await main();
-} finally {
-  await prisma.$disconnect();
-}
+await main();

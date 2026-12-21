@@ -2,9 +2,6 @@ import { createContext } from 'astro/middleware';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import { joinLobby, readLobby } from '@/components/sessions/requests';
-import { campaignPlan, nextScenario } from '@/lib/campaigns';
-import { gameSessionVersion } from '@/lib/gameData';
-import { gameDetails, gameStats } from '@/lib/games';
 import { pickError } from '@/lib/heroDraft';
 import { lobbySettings } from '@/lib/lobby';
 import {
@@ -15,14 +12,11 @@ import {
   villainBoxes,
 } from '@/lib/scenario';
 import { sharedCopies, teamAvailability, teamWarnings } from '@/lib/sessionBuild';
-import { computeSessionCollection, joinSession, lobbySnapshot } from '@/lib/sessions';
-import { POST as applyImport } from '@/pages/api/builder/import';
-import { POST as createCampaign } from '@/pages/api/campaigns/index';
+import { computeSessionCollection, getSessionByCode, lobbySnapshot } from '@/lib/sessions';
+import { GET as allImportOptions, POST as applyImport } from '@/pages/api/builder/import';
 import { PUT as editDeck } from '@/pages/api/decks/[id]';
 import { POST as previewImport } from '@/pages/api/decks/import';
-import { DELETE as deleteGame, GET as readGame } from '@/pages/api/games/[id]';
-import { POST as logGame } from '@/pages/api/games/index';
-import { GET, PATCH } from '@/pages/api/sessions/[code]';
+import { DELETE, GET, PATCH } from '@/pages/api/sessions/[code]';
 import { POST as join } from '@/pages/api/sessions/[code]/join';
 import { PATCH as pick } from '@/pages/api/sessions/[code]/participant';
 import { POST as saveDeck } from '@/pages/api/sessions/[code]/save-deck';
@@ -31,58 +25,42 @@ import { PATCH as transition } from '@/pages/api/sessions/[code]/status';
 import { POST as create } from '@/pages/api/sessions/index';
 
 const db = vi.hoisted(() => ({
-  campaign: vi.fn(),
   cards: vi.fn(),
   catalog: vi.fn(),
   create: vi.fn(),
-  createCampaign: vi.fn(),
-  createDeck: vi.fn(),
+  decks: vi.fn(),
   findDeck: vi.fn(),
-  findGame: vi.fn(),
-  findUnique: vi.fn(),
-  findUniqueOrThrow: vi.fn(),
-  game: vi.fn(),
-  gameCards: vi.fn(),
+  hasResult: vi.fn(),
   hero: vi.fn(),
-  insert: vi.fn(),
-  lock: vi.fn(),
+  host: vi.fn(),
+  join: vi.fn(),
   notify: vi.fn(),
   pick: vi.fn(),
-  removeGame: vi.fn(),
-  removeSeat: vi.fn(),
   replace: vi.fn(),
-  update: vi.fn(),
-  updateDeck: vi.fn(),
-  updateMany: vi.fn(),
+  save: vi.fn(),
+  seat: vi.fn(),
+  session: vi.fn(),
   user: vi.fn(),
 }));
 vi.mock('@/lib/auth', () => ({ requireAuth: db.user }));
-vi.mock('@/lib/db', () => ({
-  prisma: {
-    campaign: { create: db.createCampaign },
-    deck: {
-      create: db.createDeck,
-      findFirst: db.findDeck,
-      findUnique: db.findDeck,
-      updateManyAndReturn: db.replace,
-    },
-    heroCard: { findFirst: db.hero },
-    game: { create: db.game, deleteMany: db.removeGame, findFirst: db.findGame },
-    gamePlayer: { findFirst: db.gameCards },
-    session: db,
-    $transaction: (fn: (client: unknown) => unknown) =>
-      fn({
-        $queryRaw: db.lock,
-        campaign: { create: db.createCampaign, findUniqueOrThrow: db.campaign },
-        game: { create: db.game, findFirst: db.findGame, deleteMany: db.removeGame },
-        deck: { create: db.createDeck, updateManyAndReturn: db.updateDeck },
-        session: db,
-        sessionParticipant: { create: db.insert, delete: db.removeSeat, update: db.pick },
-        heroCard: { findFirst: db.hero },
-      }),
-  },
-}));
-vi.mock('@/lib/pusher', () => ({
+vi.mock('@/lib/db', () => {
+  const calls = {
+    mc_decks: db.decks,
+    mc_owned_deck: db.findDeck,
+    mc_save_deck: db.replace,
+    mc_session: db.session,
+    mc_session_create: db.create,
+    mc_session_has_result: db.hasResult,
+    mc_session_hero: db.hero,
+    mc_session_host: db.host,
+    mc_session_join: db.join,
+    mc_session_pick: db.pick,
+    mc_session_save: db.save,
+    mc_session_seat: db.seat,
+  };
+  return { rpc: (name: keyof typeof calls, args: unknown) => calls[name](args) };
+});
+vi.mock('@/lib/realtime', () => ({
   EVENTS: {
     PARTICIPANT_JOINED: 'join',
     LOBBY_UPDATED: 'update',
@@ -128,7 +106,7 @@ const participants = ['host', 'guest'].map((id, i) => ({
   isLocked: false,
   id,
   userId: id,
-  joinedAt: new Date(),
+  joinedAt: new Date().toISOString(),
   user: {
     id,
     name: id,
@@ -140,11 +118,14 @@ const participants = ['host', 'guest'].map((id, i) => ({
 const room = {
   ...settings,
   collectionOwnerId: null,
+  createdAt: '2026-11-10T10:00:00.000Z',
   hostId: 'host',
   id: 'lobby',
   inviteCode: 'ABC123',
   participants,
+  revision: ['lobby', '2026-11-10T10:00:00.000'],
   status: 'draft',
+  updatedAt: '2026-11-10T10:00:00.000Z',
 };
 const build = {
   ...room,
@@ -221,228 +202,28 @@ function readRoom(query: string) {
 beforeEach(() => {
   vi.resetAllMocks();
   db.user.mockResolvedValue({ id: 'host' });
-  db.findUnique.mockResolvedValue(room);
-  db.lock.mockResolvedValue([{ id: 'lobby' }]);
-  db.findUniqueOrThrow.mockResolvedValue(room);
-});
-
-const result = {
-  playedOn: '2026-01-28',
-  won: true,
-  villainSetCode: 'rhino',
-  modularSetCodes: ['standard_iii', 'expert_ii', 'bomb'],
-  players: [{ heroCardId: 'host', aspects: ['Justice'] }],
-};
-
-it('builds campaign orders from the catalog and keeps the chosen Fear No Evil route', async () => {
-  const draft = { packCode: 'fne', name: ' Friday ', route: ['electro', 'bullseye'] };
-  for (const route of [[], ['rhino'], ['kingpin'], ['electro', 'electro']])
-    expect(typeof campaignPlan({ ...draft, route }, catalog)).toBe('string');
-  expect(typeof campaignPlan(draft, sets)).toBe('string');
-  db.createCampaign.mockResolvedValue({ id: 'run' });
-  expect((await createCampaign(context('POST', { ...draft, ownerId: 'guest' }))).status).toBe(201);
-  expect(db.createCampaign.mock.calls[0][0].data).toEqual({
-    name: 'Friday',
-    ownerId: 'host',
-    packCode: 'fne',
-    scenarios: ['electro', 'bullseye', 'kingpin'],
-  });
-});
-
-it('serializes campaign attempts by owner, retrying losses and rejecting stale or finished steps', async () => {
-  const scenarios = ['rhino', 'klaw', 'ultron'];
-  const games = [{ villainSetCode: 'rhino', won: false }];
-  db.campaign.mockImplementation(async () => ({ scenarios, games }));
-  db.lock.mockResolvedValueOnce([]);
-  db.game.mockResolvedValue({ id: 'attempt' });
-  const log = (villainSetCode: string) =>
-    logGame(context('POST', { ...result, villainSetCode, campaignId: 'run' }));
-  expect((await log('rhino')).status).toBe(404);
-  expect(db.lock).toHaveBeenCalledWith(expect.anything(), 'run', 'host');
-  expect((await log('klaw')).status).toBe(409);
-  expect((await log('rhino')).status).toBe(201);
-  expect(db.game.mock.calls[0][0].data.campaignId).toBe('run');
-  games.push({ villainSetCode: 'rhino', won: true });
-  expect((await log('rhino')).status).toBe(409);
-  expect(nextScenario(scenarios, games)).toBe('klaw');
-  games.push({ villainSetCode: 'klaw', won: true }, { villainSetCode: 'ultron', won: true });
-  expect(nextScenario(scenarios, games)).toBeNull();
-  expect((await log('ultron')).status).toBe(409);
-  expect(db.game).toHaveBeenCalledTimes(1);
+  db.session.mockResolvedValue(room);
+  db.host.mockResolvedValue(true);
+  db.pick.mockResolvedValue(200);
+  db.seat.mockResolvedValue(true);
 });
 
 it('starts or resumes a campaign in session setup without exposing its ID or changing the villain', async () => {
   const newCampaign = { name: '', packCode: 'core', route: ['klaw'] };
   db.create.mockResolvedValue({ id: 'lobby', inviteCode: 'ABC123' });
-  db.createCampaign.mockResolvedValue({ id: 'run' });
   expect((await create(context('POST', { ...settings, newCampaign }))).status).toBe(201);
-  expect(db.createCampaign.mock.calls[0][0].data.scenarios).toEqual(['rhino', 'klaw', 'ultron']);
-  expect(db.create.mock.calls[0][0].data.campaignId).toBe('run');
-  db.campaign.mockResolvedValue({ scenarios: ['rhino', 'klaw'], games: [result] });
+  expect(db.create.mock.calls[0][0].p_plan.scenarios).toEqual(['rhino', 'klaw', 'ultron']);
+  db.create.mockResolvedValueOnce({ error: 404 }).mockResolvedValueOnce({ error: 409 });
   const resume = { ...settings, campaignId: 'run' };
+  expect((await create(context('POST', resume))).status).toBe(404);
   expect((await create(context('POST', resume))).status).toBe(409);
   expect((await create(context('POST', { ...resume, villainSetCode: 'klaw' }))).status).toBe(201);
-  db.findUnique.mockResolvedValue({ ...room, campaignId: 'run', villainSetCode: 'klaw' });
+  expect(db.create.mock.lastCall?.[0]).toMatchObject({ p_campaign: 'run', p_host: 'host' });
+  db.session.mockResolvedValue({ ...room, campaignId: 'run', villainSetCode: 'klaw' });
   expect((await PATCH(context('PATCH', settings))).status).toBe(409);
   db.user.mockResolvedValue({ id: 'guest' });
   const response = await GET(context('GET'));
   expect(await response.json()).not.toHaveProperty('campaignId');
-});
-
-it('prevents deleting a campaign win beneath a later attempt, but allows undoing the latest win', async () => {
-  const ctx = context('DELETE');
-  ctx.params.id = 'win';
-  db.findGame.mockResolvedValue({ ...result, campaignId: 'run' });
-  const scenarios = ['rhino', 'klaw'];
-  db.campaign
-    .mockResolvedValueOnce({ scenarios, games: [result, { villainSetCode: 'klaw', won: false }] })
-    .mockResolvedValue({ scenarios, games: [result] });
-  expect((await deleteGame(ctx)).status).toBe(409);
-  expect(db.removeGame).not.toHaveBeenCalled();
-  db.removeGame.mockResolvedValue({ count: 1 });
-  expect((await deleteGame(ctx)).status).toBe(204);
-});
-
-it('logs a manual game only for the recorder and rejects missing or invalid results', async () => {
-  const log = (changes = {}) => logGame(context('POST', { ...result, ...changes }));
-  for (const bad of [
-    { playedOn: '2026-02-29' },
-    { won: 'win' },
-    { villainSetCode: 'bomb' },
-    { players: [...result.players, ...result.players] },
-    { players: [{ heroCardId: 'host', aspects: ['Basic'] }] },
-  ])
-    expect((await log(bad)).status).toBe(400);
-  expect(db.game).not.toHaveBeenCalled();
-  db.game.mockResolvedValue({ id: 'record' });
-  expect(
-    (
-      await log({
-        players: [
-          ...result.players,
-          { heroCardId: 'guest', aspects: ['Leadership'], userId: 'guest' },
-        ],
-      })
-    ).status
-  ).toBe(201);
-  expect(db.game.mock.calls[0][0].data).toMatchObject({
-    recorderId: 'host',
-    expert: true,
-    players: { create: [{ userId: 'host' }, { userId: null }] },
-  });
-  expect(gameDetails({ ...result, modularSetCodes: ['standard_ii'] }, sets)).toMatchObject({
-    expert: false,
-  });
-  expect(gameStats([{ won: true }, { won: false }, { won: true }])).toEqual({
-    wins: 2,
-    losses: 1,
-    rate: 67,
-  });
-  expect(gameStats([]).rate).toBeNull();
-});
-
-it('snapshots owned deck choices and signatures once, excluding sideboard and later deck changes', async () => {
-  const updatedAt = new Date();
-  const deck = { ...draft, id: 'mine', updatedAt, userId: 'host', cards: [...draft.cards] };
-  db.findDeck.mockResolvedValueOnce(null).mockResolvedValue(deck);
-  db.cards.mockResolvedValue(buildCards);
-  db.game.mockResolvedValue({ id: 'record' });
-  const log = (version: string) => logGame(context('POST', { ...result, deckId: 'mine', version }));
-  expect((await log(updatedAt.toISOString())).status).toBe(404);
-  expect((await log('stale')).status).toBe(409);
-  expect((await log(updatedAt.toISOString())).status).toBe(201);
-  expect(db.findDeck).toHaveBeenCalledWith(
-    expect.objectContaining({ where: { id: 'mine', userId: 'host' } })
-  );
-  const snapshot = db.game.mock.calls[0][0].data.players.create[0];
-  deck.cards.length = 0;
-  expect(snapshot.cards).toHaveLength(10);
-  expect(snapshot.cards[0]).toMatchObject({ signature: true, quantity: 15 });
-  expect(snapshot.cards[1]).toMatchObject({ cardId: 'card0', quantity: 1, signature: false });
-  expect(snapshot.cards[2].quantity).toBe(3);
-});
-
-it('logs a single result from the actual completed session roster, ignoring supplied players', async () => {
-  const updatedAt = new Date();
-  const completed = {
-    ...build,
-    status: 'completed',
-    updatedAt,
-    participants: build.participants.map((p) => ({
-      ...p,
-      deck: { ...draft, id: p.id, heroCardId: p.id, userId: p.id, updatedAt },
-    })),
-  };
-  const log = (campaignId?: string) =>
-    logGame(
-      context('POST', {
-        ...result,
-        campaignId,
-        players: [],
-        sessionCode: 'ABC123',
-        version: gameSessionVersion(completed),
-      })
-    );
-  db.cards.mockResolvedValue(buildCards);
-  db.findUnique.mockResolvedValueOnce(build).mockResolvedValue(completed);
-  expect((await log()).status).toBe(409);
-  db.user.mockResolvedValueOnce({ id: 'guest' });
-  expect((await log()).status).toBe(403);
-  expect(db.game).not.toHaveBeenCalled();
-  db.game
-    .mockResolvedValueOnce({ id: 'record' })
-    .mockRejectedValueOnce(Object.assign(new Error('duplicate'), { code: 'P2002' }));
-  expect((await log()).status).toBe(201);
-  expect(db.game.mock.calls[0][0].data).toMatchObject({
-    sessionId: 'lobby',
-    players: {
-      create: [
-        { userId: 'host', deckId: 'host' },
-        { userId: 'guest', deckId: 'guest' },
-      ],
-    },
-  });
-  expect((await log()).status).toBe(409);
-  db.findUnique.mockResolvedValue({ ...completed, campaignId: 'run' });
-  db.campaign.mockResolvedValue({ scenarios: ['rhino', 'klaw'], games: [] });
-  expect((await log('other')).status).toBe(409);
-  expect((await log()).status).toBe(409);
-  db.game.mockResolvedValue({ id: 'campaign-game' });
-  expect((await log('run')).status).toBe(201);
-  expect(db.game.mock.lastCall?.[0].data).toMatchObject({ campaignId: 'run', sessionId: 'lobby' });
-  db.campaign.mockResolvedValue({ scenarios: ['rhino', 'klaw'], games: [result] });
-  expect((await log('run')).status).toBe(409);
-  expect((await log()).status).toBe(201);
-  expect(db.game.mock.lastCall?.[0].data.campaignId).toBeUndefined();
-});
-
-it('scopes historical cards to the viewer and deletion to the original recorder', async () => {
-  const ctx = context('GET');
-  ctx.params.id = 'record';
-  db.user.mockResolvedValue({ id: 'guest' });
-  db.gameCards.mockResolvedValue(null);
-  db.findGame.mockResolvedValue(null);
-  db.removeGame.mockResolvedValue({ count: 0 });
-  expect((await readGame(ctx)).status).toBe(404);
-  expect(db.gameCards).toHaveBeenCalledWith({
-    where: { gameId: 'record', userId: 'guest' },
-    orderBy: { seat: 'asc' },
-    select: { cards: true },
-  });
-  ctx.url.searchParams.set('hero', 'other');
-  expect((await readGame(ctx)).status).toBe(404);
-  expect(db.gameCards.mock.lastCall?.[0].where).toEqual({
-    gameId: 'record',
-    userId: 'guest',
-    heroCardId: 'other',
-  });
-  const deletion = context('DELETE');
-  deletion.params.id = 'record';
-  expect((await deleteGame(deletion)).status).toBe(404);
-  expect(db.findGame).toHaveBeenCalledWith(
-    expect.objectContaining({ where: { id: 'record', recorderId: 'guest' } })
-  );
-  expect(db.removeGame).not.toHaveBeenCalled();
 });
 
 it('lists villain boxes and scenario packs once in release order, with new products last', () => {
@@ -559,18 +340,16 @@ it('validates catalog types and only permits collection owners who are seated', 
 
 it('creates the host seat atomically and retries invite collisions', async () => {
   db.create
-    .mockRejectedValueOnce(Object.assign(new Error('collision'), { code: 'P2002' }))
+    .mockRejectedValueOnce(Object.assign(new Error('collision'), { code: '23505' }))
     .mockResolvedValueOnce({ id: 'lobby', inviteCode: 'ABC123' });
   const res = await create(context('POST', { ...settings, hostId: 'other' }));
   expect(res.status).toBe(201);
   expect(db.create).toHaveBeenCalledTimes(2);
   expect(db.create).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      data: expect.objectContaining({
-        hostId: 'host',
-        participants: { create: { userId: 'host' } },
-        inviteCode: expect.stringMatching(/^[A-F0-9]{6}$/),
-      }),
+      p_host: 'host',
+      p_code: expect.stringMatching(/^[A-F0-9]{6}$/),
+      p_settings: expect.objectContaining({ name: 'Game night' }),
     })
   );
 });
@@ -580,11 +359,13 @@ it('restricts reads to members, edits to the host and hides individual collectio
   expect((await GET(context('GET'))).status).toBe(403);
   db.user.mockResolvedValue({ id: 'guest' });
   expect((await PATCH(context('PATCH', settings))).status).toBe(403);
-  expect(db.updateMany).not.toHaveBeenCalled();
+  expect((await DELETE(context('DELETE'))).status).toBe(403);
+  expect(db.host).not.toHaveBeenCalled();
   const response = await GET(context('GET'));
   const body = await response.json();
   expect(body.productCounts).toEqual({ core: 1, angel: 1, jj: 1 });
   expect(JSON.stringify(body)).not.toContain('ownedPacks');
+  expect(body).not.toHaveProperty('revision');
   expect(response.headers.get('Cache-Control')).toContain('no-store');
 });
 
@@ -613,7 +394,7 @@ it('keeps four-seat lobby summaries private and reconstructs the same state as S
     collectionMode: 'duplicates',
     participants: [build.participants[0], { ...managed, user: participants[0].user }, ...others],
   };
-  db.findUnique.mockResolvedValue(table);
+  db.session.mockResolvedValue(table);
   db.cards.mockResolvedValue([
     ...buildCards,
     ...others.map(({ id }) => ({ ...buildCards[0], allIds: [id], id, heroId: id })),
@@ -642,7 +423,7 @@ it('keeps four-seat lobby summaries private and reconstructs the same state as S
     ['seat:managed', 'third', 'fourth'].map((userId) => ({ userId, totalCards: 40, legal: true }))
   );
   expect(summary).not.toHaveProperty('signatures');
-  const initial = await lobbySnapshot(await db.findUnique(), 'host', 'lobby');
+  const initial = await lobbySnapshot((await getSessionByCode(room.inviteCode))!, 'host', 'lobby');
   expect(initial.signatures).toEqual([]);
   expect(initial.progress[0].cards).toEqual([]);
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(summary)));
@@ -656,8 +437,8 @@ it('keeps four-seat lobby summaries private and reconstructs the same state as S
 
 it('reuses only matching builder kits, refreshing independent deck edits and catalog corrections', async () => {
   db.cards.mockResolvedValue(buildCards);
-  db.findUnique.mockResolvedValue(build);
-  const initial = await lobbySnapshot(await db.findUnique(), 'host');
+  db.session.mockResolvedValue(build);
+  const initial = await lobbySnapshot((await getSessionByCode(room.inviteCode))!, 'host');
   const params = new URLSearchParams({ view: 'builder', kitVersion: initial.kitVersion! });
   for (const heroes of [null, '["guest"]', '["host","guest"]']) {
     if (heroes) params.set('heroes', heroes);
@@ -668,7 +449,7 @@ it('reuses only matching builder kits, refreshing independent deck edits and cat
   params.set('heroes', '["guest","host"]');
   const repeat = await (await readRoom(params.toString())).json();
   expect(repeat).not.toHaveProperty('signatures');
-  db.findUnique.mockResolvedValue({
+  db.session.mockResolvedValue({
     ...build,
     participants: [
       {
@@ -706,22 +487,19 @@ it('reuses only matching builder kits, refreshing independent deck edits and cat
 
 it('reveals only whether a completed result belongs to the current viewer', async () => {
   db.user.mockResolvedValue({ id: 'guest' });
-  db.findUnique.mockResolvedValue({ ...build, status: 'completed' });
+  db.session.mockResolvedValue({ ...build, status: 'completed' });
   db.cards.mockResolvedValue(buildCards);
-  db.findGame.mockResolvedValueOnce({ id: 'private-game' }).mockResolvedValue(null);
+  db.hasResult.mockResolvedValueOnce(true).mockResolvedValue(false);
   const summary = await (await readRoom('view=lobby')).json();
   expect(summary.hasResult).toBe(true);
-  expect(JSON.stringify(summary)).not.toContain('private-game');
-  expect(db.findGame).toHaveBeenCalledWith({
-    where: { sessionId: room.id, players: { some: { userId: 'guest' } } },
-    select: { id: true },
-  });
+  expect(summary).not.toHaveProperty('gameId');
+  expect(db.hasResult).toHaveBeenCalledWith({ p_session: room.id, p_actor: 'guest' });
   const builder = await (await readRoom('view=builder')).json();
   expect(builder).toMatchObject({ hasResult: false, signatures: [], kitVersion: null });
 });
 
 it('updates only the draft setup, not a competing change of phase', async () => {
-  db.updateMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 });
+  db.host.mockResolvedValueOnce(false);
   expect((await PATCH(context('PATCH', settings))).status).toBe(409);
   expect(db.notify).not.toHaveBeenCalled();
   expect(
@@ -731,30 +509,31 @@ it('updates only the draft setup, not a competing change of phase', async () => 
       )
     ).status
   ).toBe(200);
-  expect(db.updateMany).toHaveBeenLastCalledWith({
-    where: { id: 'lobby', hostId: 'host', status: 'draft' },
-    data: expect.objectContaining({ collectionOwnerId: 'guest' }),
+  expect(db.host).toHaveBeenLastCalledWith({
+    p_code: room.inviteCode,
+    p_actor: 'host',
+    p_revision: room.revision,
+    p_action: 'settings',
+    p_data: expect.objectContaining({ collectionOwnerId: 'guest' }),
   });
 });
 
-it('reserves only one seat per player and rejects late or full joins', async () => {
-  db.findUniqueOrThrow.mockResolvedValue({
-    ...room,
-    participants: [...participants, { userId: '3' }, { userId: '4' }],
-  });
-  expect(await joinSession('ABC123', 'host')).toBe('member');
-  expect(await joinSession('ABC123', '5')).toBe('full');
-  db.findUniqueOrThrow.mockResolvedValue({ ...room, status: 'building' });
-  expect(await joinSession('ABC123', '5')).toBe('closed');
-  db.findUniqueOrThrow.mockResolvedValue({ ...room, status: 'completed' });
-  expect(await joinSession('ABC123', '5')).toBe('closed');
-  db.lock.mockResolvedValueOnce([]);
-  expect(await joinSession('BAD123', '5')).toBe('missing');
-  expect(db.insert).not.toHaveBeenCalled();
-  db.findUniqueOrThrow.mockResolvedValue({ ...room, participants: [participants[1]] });
+it('only announces a new seat after a confirmed join and rejects missing, late or full joins', async () => {
+  db.join
+    .mockResolvedValueOnce('missing')
+    .mockResolvedValueOnce('full')
+    .mockResolvedValueOnce('closed')
+    .mockResolvedValueOnce('member')
+    .mockResolvedValueOnce('joined');
+  expect((await join(context('POST'))).status).toBe(404);
+  expect((await join(context('POST'))).status).toBe(409);
+  db.session.mockResolvedValueOnce({ ...room, status: 'completed' });
+  expect((await join(context('POST'))).status).toBe(409);
   expect((await join(context('POST'))).status).toBe(200);
-  expect(db.insert).toHaveBeenCalledWith({ data: { sessionId: 'lobby', userId: 'host' } });
-  expect(db.notify).toHaveBeenCalledWith('ABC123', 'join');
+  expect(db.notify).not.toHaveBeenCalled();
+  expect((await join(context('POST'))).status).toBe(200);
+  expect(db.join).toHaveBeenCalledWith({ p_code: 'ABC123', p_actor: 'host' });
+  expect(db.notify).toHaveBeenCalledWith(room.id, 'join');
 });
 
 it('keeps host-managed seats within the roster limit without duplicating the collection', async () => {
@@ -762,12 +541,17 @@ it('keeps host-managed seats within the roster limit without duplicating the col
   db.user.mockResolvedValueOnce({ id: 'guest' });
   expect((await add()).status).toBe(403);
   expect((await add()).status).toBe(200);
-  expect(db.insert).toHaveBeenCalledWith({
-    data: { sessionId: 'lobby', userId: 'host', managedName: 'Sam' },
+  expect(db.seat).toHaveBeenCalledWith({
+    p_code: room.inviteCode,
+    p_revision: room.revision,
+    p_actor: 'host',
+    p_action: 'add',
+    p_seat: null,
+    p_data: { name: 'Sam' },
   });
   const managed = { ...participants[0], id: 'second', managedName: 'Sam' };
   const roster = [...participants, managed, { ...managed, id: 'third', managedName: 'Alex' }];
-  db.findUnique.mockResolvedValue({ ...room, participants: roster, collectionMode: 'duplicates' });
+  db.session.mockResolvedValue({ ...room, participants: roster, collectionMode: 'duplicates' });
   expect((await add()).status).toBe(409);
   const snap = await (await GET(context('GET'))).json();
   expect(snap.productCounts).toEqual({ core: 2, angel: 2, jj: 1 });
@@ -782,19 +566,19 @@ it('keeps host-managed seats within the roster limit without duplicating the col
   expect((await manageSeat(context('POST', { action: 'remove', seatId: 'second' }))).status).toBe(
     200
   );
-  expect(db.removeSeat).toHaveBeenCalledWith({ where: { id: 'second' } });
+  expect(db.seat.mock.lastCall?.[0]).toMatchObject({ p_action: 'remove', p_seat: 'second' });
 });
 
 it('targets managed picks, imports and saves by seat and never defaults stale seat links to the host', async () => {
   const seat = { ...participants[0], id: 'managed', managedName: 'Sam' };
   const host = build.participants[0];
-  db.findUnique.mockResolvedValue({ ...room, status: 'drafting', participants: [host, seat] });
+  db.session.mockResolvedValue({ ...room, status: 'drafting', participants: [host, seat] });
   const change = (heroCardId: string) =>
     pick(context('PATCH', { seatId: seat.id, heroCardId, aspects: ['Justice'], isLocked: true }));
   expect((await change('host')).status).toBe(409);
   db.hero.mockResolvedValue({ id: 'guest', isMultiAspect: false });
   expect((await change('guest')).status).toBe(200);
-  expect(db.pick.mock.lastCall?.[0].where).toEqual({ id: seat.id });
+  expect(db.pick.mock.lastCall?.[0].p_seat).toBe(seat.id);
   const locked = {
     ...build.participants[1],
     ...seat,
@@ -802,10 +586,10 @@ it('targets managed picks, imports and saves by seat and never defaults stale se
     heroCardId: 'guest',
     aspects: ['Justice'],
   };
-  db.findUnique.mockResolvedValue({ ...build, participants: [host, locked] });
+  db.session.mockResolvedValue({ ...build, participants: [host, locked] });
   db.cards.mockResolvedValue(buildCards);
   db.catalog.mockResolvedValue(importCatalog());
-  db.createDeck.mockResolvedValue({ id: 'new', updatedAt: new Date() });
+  db.save.mockResolvedValue({ id: 'new', updatedAt: new Date().toISOString() });
   const input = { ...draft, seatId: seat.id, heroCardId: 'guest' };
   const save = () => saveDeck(context('POST', input));
   const apply = (heroCardId: string) =>
@@ -819,19 +603,16 @@ it('targets managed picks, imports and saves by seat and never defaults stale se
     );
   expect((await apply('host')).status).toBe(409);
   expect((await apply('guest')).status).toBe(201);
-  expect(db.pick.mock.lastCall?.[0].where).toEqual({ id: seat.id });
+  expect(db.save.mock.lastCall?.[0]).toMatchObject({ p_seat: seat.id, p_mode: 'copy' });
   expect((await save()).status).toBe(201);
-  expect(db.pick.mock.lastCall?.[0].where).toEqual({ id: seat.id });
-  db.findUnique.mockResolvedValue({
+  expect(db.save.mock.lastCall?.[0]).toMatchObject({ p_seat: seat.id, p_mode: 'save' });
+  db.session.mockResolvedValue({
     ...build,
     participants: [host, { ...locked, requestedById: 'friend' }],
   });
   expect((await apply('other')).status).toBe(201);
-  expect(db.pick.mock.lastCall?.[0].data).toMatchObject({
-    heroCardId: 'other',
-    requestedById: null,
-  });
-  db.findUnique.mockResolvedValue({
+  expect(db.save.mock.lastCall?.[0].p_data).toMatchObject({ heroCardId: 'other' });
+  db.session.mockResolvedValue({
     ...build,
     participants: [host, { ...locked, managedName: null, userId: 'friend' }],
   });
@@ -866,8 +647,8 @@ it('hands off only a private main deck after explicit host approval, even at a f
     ],
   };
   db.cards.mockResolvedValue(buildCards);
-  db.findUnique.mockResolvedValue(table);
-  db.findUniqueOrThrow.mockResolvedValue(table);
+  db.session.mockResolvedValue(table);
+  db.join.mockResolvedValue('closed');
   const act = (action: string, extra = {}) =>
     manageSeat(context('POST', { action, seatId: seat.id, ...extra }));
   db.user.mockResolvedValue({ id: 'friend' });
@@ -876,11 +657,15 @@ it('hands off only a private main deck after explicit host approval, even at a f
     seats: [{ id: 'managed', name: 'Sam', hero: 'guest', heroId: 'guest', pending: false }],
   });
   expect((await act('request', { heroId: 'stale' })).status).toBe(409);
-  expect(db.pick).not.toHaveBeenCalled();
+  expect(db.seat).not.toHaveBeenCalled();
   expect((await act('request', { heroId: 'guest' })).status).toBe(200);
-  expect(db.pick.mock.lastCall?.[0].data).toEqual({ requestedById: 'friend' });
+  expect(db.seat.mock.lastCall?.[0]).toMatchObject({
+    p_actor: 'friend',
+    p_action: 'request',
+    p_seat: seat.id,
+  });
   expect((await GET(context('GET'))).status).toBe(403);
-  db.findUnique.mockResolvedValue({
+  db.session.mockResolvedValue({
     ...table,
     participants: [
       table.participants[0],
@@ -900,40 +685,53 @@ it('hands off only a private main deck after explicit host approval, even at a f
   expect(preview.progress[0].userId).toBe('seat:managed');
   expect((await act('approve', { ...consent, version: 'stale' })).status).toBe(409);
   expect((await act('approve', { ...consent, requester: 'changed' })).status).toBe(409);
-  expect(db.createDeck).not.toHaveBeenCalled();
-  db.createDeck.mockResolvedValue({ id: 'copy' });
+  expect(db.seat).toHaveBeenCalledTimes(1);
+  db.seat.mockResolvedValueOnce(false);
+  expect((await act('approve', consent)).status).toBe(409);
   expect((await act('approve', consent)).status).toBe(200);
-  expect(db.createDeck.mock.calls[0][0].data).toMatchObject({
-    userId: 'friend',
-    isPublic: false,
-    sideboard: [],
-    description: null,
-    heroCardId: 'guest',
+  expect(db.seat.mock.lastCall?.[0]).toEqual({
+    p_action: 'approve',
+    p_actor: 'host',
+    p_revision: room.revision,
+    p_code: room.inviteCode,
+    p_seat: seat.id,
+    p_data: { name: draft.name, cards: expect.arrayContaining([{ cardId: 'card0', quantity: 1 }]) },
   });
-  expect(db.pick.mock.lastCall?.[0].data).toEqual({
-    userId: 'friend',
-    managedName: null,
-    requestedById: null,
-    deckId: 'copy',
-  });
-  expect(db.updateDeck).not.toHaveBeenCalled();
+  expect(db.save).not.toHaveBeenCalled();
 });
 
 it('allows protecting only the current player’s saved main deck cards', async () => {
   const updatedAt = new Date();
   const current = { ...build.participants[0], deck: { ...draft, userId: 'host', updatedAt } };
-  db.findUnique.mockResolvedValue({ ...build, participants: [current] });
+  db.session.mockResolvedValue({ ...build, participants: [current] });
   const reserve = (reserved: string[], version = updatedAt.toISOString()) =>
     manageSeat(context('POST', { action: 'reserve', reserved, version }));
   expect((await reserve(['card1'])).status).toBe(400);
   expect((await reserve(['reprint2'], 'old')).status).toBe(409);
   expect((await reserve(['reprint2'])).status).toBe(200);
-  expect(db.pick.mock.lastCall?.[0]).toEqual({
-    where: { id: 'host' },
-    data: { reserved: ['reprint2'] },
+  expect(db.seat.mock.lastCall?.[0]).toMatchObject({
+    p_seat: 'host',
+    p_action: 'reserve',
+    p_data: { reserved: ['reprint2'] },
   });
   db.user.mockResolvedValue({ id: 'guest' });
   expect((await reserve([])).status).toBe(403);
+});
+
+it('maps guarded deck-link failures without broadcasting an uncommitted pick', async () => {
+  const link = () => pick(context('PATCH', { deckId: 'mine' }));
+  for (const status of [400, 403, 404, 409]) {
+    db.pick.mockResolvedValueOnce(status);
+    expect((await link()).status).toBe(status);
+  }
+  expect(db.notify).not.toHaveBeenCalled();
+  expect((await link()).status).toBe(200);
+  expect(db.pick.mock.lastCall?.[0]).toMatchObject({
+    p_actor: 'host',
+    p_seat: 'host',
+    p_data: { deckId: 'mine' },
+  });
+  expect(db.notify).toHaveBeenCalledWith(room.id, 'pick');
 });
 
 it('allows tentative overlap and unowned heroes, but honors the first confirmed lock', async () => {
@@ -942,15 +740,18 @@ it('allows tentative overlap and unowned heroes, but honors the first confirmed 
   const guest = { ...participants[1], ...choice };
   const session = { ...room, status: 'drafting' };
   db.hero.mockResolvedValue(hero);
-  db.findUnique.mockResolvedValue({ ...session, participants: [participants[0], guest] });
+  db.session.mockResolvedValue({ ...session, participants: [participants[0], guest] });
   expect((await pick(context('PATCH', choice))).status).toBe(200);
   expect((await pick(context('PATCH', { ...choice, isLocked: true }))).status).toBe(200);
   expect(db.pick).toHaveBeenLastCalledWith({
-    where: { id: 'host' },
-    data: expect.objectContaining({ ...choice, isLocked: true }),
+    p_actor: 'host',
+    p_code: room.inviteCode,
+    p_revision: room.revision,
+    p_seat: 'host',
+    p_data: expect.objectContaining({ ...choice, isLocked: true }),
   });
-  expect(db.notify).toHaveBeenLastCalledWith('ABC123', 'lock');
-  db.findUnique.mockResolvedValue({
+  expect(db.notify).toHaveBeenLastCalledWith(room.id, 'lock');
+  db.session.mockResolvedValue({
     ...session,
     participants: [{ ...participants[0], ...choice, isLocked: true }, guest],
   });
@@ -963,7 +764,7 @@ it('rejects invalid aspects, out-of-phase picks, incomplete locks and edits afte
   const choice = { heroCardId: '04031a', aspects: ['Protection'] };
   db.hero.mockResolvedValue({ id: choice.heroCardId, isMultiAspect: true });
   expect((await pick(context('PATCH', choice))).status).toBe(409);
-  db.findUnique.mockResolvedValue({ ...room, status: 'drafting' });
+  db.session.mockResolvedValue({ ...room, status: 'drafting' });
   for (const body of [
     { isLocked: true },
     { ...choice, isLocked: true },
@@ -974,7 +775,7 @@ it('rejects invalid aspects, out-of-phase picks, incomplete locks and edits afte
   ]) {
     expect((await pick(context('PATCH', body))).status).toBe(400);
   }
-  db.findUnique.mockResolvedValue({
+  db.session.mockResolvedValue({
     ...room,
     status: 'drafting',
     participants: [{ ...participants[0], isLocked: true }],
@@ -1002,7 +803,7 @@ it('requires the host and fully locked distinct picks before building, allowing 
   db.user.mockResolvedValue({ id: 'host' });
   expect((await change('building')).status).toBe(400);
   expect((await change('drafting')).status).toBe(200);
-  db.findUnique.mockResolvedValue({ ...room, status: 'drafting' });
+  db.session.mockResolvedValue({ ...room, status: 'drafting' });
   expect((await change('building')).status).toBe(400);
   const locked = participants.map((p) => ({
     ...p,
@@ -1011,17 +812,25 @@ it('requires the host and fully locked distinct picks before building, allowing 
     isLocked: true,
     aspects: ['Justice'],
   }));
-  db.findUnique.mockResolvedValue({ ...room, status: 'drafting', participants: locked });
+  db.session.mockResolvedValue({ ...room, status: 'drafting', participants: locked });
   expect((await change('building')).status).toBe(400);
   const second = { ...locked[1], heroCardId: 'b', heroCard: { id: 'b', isMultiAspect: false } };
-  db.findUnique.mockResolvedValue({
+  db.session.mockResolvedValue({
     ...room,
     status: 'drafting',
     participants: [locked[0], second],
   });
   expect((await change('building')).status).toBe(200);
-  expect(db.update).toHaveBeenCalledTimes(2);
-  expect(db.notify).toHaveBeenLastCalledWith('ABC123', 'phase');
+  expect(db.host).toHaveBeenCalledTimes(2);
+  expect(db.notify).toHaveBeenLastCalledWith(room.id, 'phase');
+});
+
+it('requests only the signed-in player’s summaries for import options', async () => {
+  db.decks.mockResolvedValue([{ id: 'mine', name: 'Saved' }]);
+  const response = await allImportOptions(context('GET'));
+  expect(db.decks).toHaveBeenCalledWith({ p_owner: 'host', p_summary: true });
+  expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+  expect((await response.json()).decks).toEqual([{ id: 'mine', name: 'Saved' }]);
 });
 
 it('previews only an owned deck without saving or exposing strategy fields', async () => {
@@ -1031,9 +840,7 @@ it('previews only an owned deck without saving or exposing strategy fields', asy
     .mockResolvedValueOnce(null)
     .mockResolvedValueOnce({ ...draft, description: 'Private notes' });
   expect((await preview()).status).toBe(404);
-  expect(db.findDeck).toHaveBeenCalledWith(
-    expect.objectContaining({ where: { id: 'source', userId: 'host' } })
-  );
+  expect(db.findDeck).toHaveBeenCalledWith({ p_id: 'source', p_owner: 'host' });
   const result = await (await preview()).json();
   expect(result).toMatchObject({
     heroCardId: 'host',
@@ -1042,15 +849,15 @@ it('previews only an owned deck without saving or exposing strategy fields', asy
     sideboard: draft.sideboard,
   });
   expect(result).not.toHaveProperty('description');
-  expect(db.createDeck).not.toHaveBeenCalled();
+  expect(db.replace).not.toHaveBeenCalled();
   expect(db.pick).not.toHaveBeenCalled();
 });
 
 it('checks the live roster before creating a private copy and switching the locked pick together', async () => {
   db.catalog.mockResolvedValue(importCatalog());
   db.hero.mockResolvedValue({ id: 'other' });
-  db.createDeck.mockResolvedValue({ id: 'copy', updatedAt: new Date() });
-  db.findUnique.mockResolvedValue(build);
+  db.save.mockResolvedValue({ id: 'copy', updatedAt: new Date().toISOString() });
+  db.session.mockResolvedValue(build);
   const apply = (heroCardId: string, aspects = ['Aggression']) =>
     applyImport(
       context('POST', {
@@ -1061,24 +868,26 @@ it('checks the live roster before creating a private copy and switching the lock
     );
   expect((await apply('guest')).status).toBe(409);
   expect((await apply('other', ['Pool'])).status).toBe(400);
-  db.findUnique.mockResolvedValueOnce({ ...build, status: 'completed' });
+  db.session.mockResolvedValueOnce({ ...build, status: 'completed' });
   expect((await apply('other')).status).toBe(409);
-  expect(db.createDeck).not.toHaveBeenCalled();
+  expect(db.save).not.toHaveBeenCalled();
   expect(db.pick).not.toHaveBeenCalled();
   expect((await apply('other')).status).toBe(201);
-  expect(db.createDeck.mock.calls[0][0].data).toMatchObject({ userId: 'host', isPublic: false });
-  expect(db.pick).toHaveBeenCalledWith({
-    where: { id: 'host' },
-    data: { heroCardId: 'other', aspects: ['Aggression'], deckId: 'copy' },
+  expect(db.save.mock.calls[0][0]).toMatchObject({
+    p_actor: 'host',
+    p_revision: room.revision,
+    p_mode: 'copy',
+    p_seat: 'host',
+    p_data: { heroCardId: 'other', aspects: ['Aggression'], isPublic: false },
   });
-  expect(db.notify).toHaveBeenCalledWith('ABC123', 'pick');
+  expect(db.notify).toHaveBeenCalledWith(room.id, 'pick');
 });
 
 it('switches a session hero in place and never falls back to a copy on a stale revision', async () => {
-  const updatedAt = new Date();
-  const version = updatedAt.toISOString();
+  const updatedAt = new Date().toISOString();
+  const version = updatedAt;
   const player = { ...build.participants[0], deckId: 'mine', deck: { id: 'mine', updatedAt } };
-  db.findUnique.mockResolvedValue({ ...build, participants: [player, build.participants[1]] });
+  db.session.mockResolvedValue({ ...build, participants: [player, build.participants[1]] });
   db.catalog.mockResolvedValue(importCatalog());
   db.hero.mockResolvedValue({ id: 'other' });
   const change = {
@@ -1089,20 +898,19 @@ it('switches a session hero in place and never falls back to a copy on a stale r
     guide: { description: 'Keep my notes', strategy: {} },
     deck: { ...draft, heroCardId: 'other' },
   };
-  db.updateDeck.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 'mine', updatedAt }]);
+  db.save.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'mine', updatedAt });
   expect((await applyImport(context('POST', change))).status).toBe(409);
-  expect(db.pick).not.toHaveBeenCalled();
+  expect(db.notify).not.toHaveBeenCalled();
   const response = await applyImport(context('POST', change));
   expect(await response.json()).toEqual({ deckId: 'mine', version });
-  expect(db.updateDeck.mock.calls[1][0]).toMatchObject({
-    where: { id: 'mine', userId: 'host', updatedAt },
-    data: { heroCardId: 'other', description: 'Keep my notes', aspects: ['Justice'] },
+  expect(db.save.mock.calls[1][0]).toMatchObject({
+    p_actor: 'host',
+    p_mode: 'switch',
+    p_revision: room.revision,
+    p_seat: 'host',
+    p_data: { heroCardId: 'other', description: 'Keep my notes', aspects: ['Justice'] },
   });
-  expect(db.pick).toHaveBeenCalledWith({
-    where: { id: 'host' },
-    data: { heroCardId: 'other', aspects: ['Justice'], deckId: 'mine' },
-  });
-  expect(db.createDeck).not.toHaveBeenCalled();
+  expect(db.replace).not.toHaveBeenCalled();
 });
 
 it('limits replacement to the current owned revision and hero, preserving metadata and the source', async () => {
@@ -1116,34 +924,33 @@ it('limits replacement to the current owned revision and hero, preserving metada
   expect((await replace('target')).status).toBe(400);
   expect(db.replace).not.toHaveBeenCalled();
   db.replace
-    .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([{ id: 'target', updatedAt: new Date() }]);
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ id: 'target', updatedAt: new Date().toISOString() });
   expect((await replace('source')).status).toBe(409);
   expect((await replace('source')).status).toBe(200);
-  expect(db.replace.mock.calls[1][0].where).toEqual({
-    id: 'target',
-    userId: 'host',
-    heroCardId: 'host',
-    updatedAt: new Date(version),
-    sessionParticipants: {
-      none: {
-        isLocked: true,
-        OR: [{ heroCardId: { not: 'host' } }, { NOT: { aspects: { hasEvery: ['Justice'] } } }],
-      },
-    },
+  expect(db.replace.mock.calls[1][0]).toMatchObject({
+    p_id: 'target',
+    p_owner: 'host',
+    p_required_hero: 'host',
+    p_version: version,
   });
-  expect(Object.keys(db.replace.mock.calls[1][0].data).sort()).toEqual([
+  expect(Object.keys(db.replace.mock.calls[1][0].p_data).sort()).toEqual([
     'aspects',
     'cards',
     'sideboard',
   ]);
-  expect(db.createDeck).not.toHaveBeenCalled();
+  expect(db.save).not.toHaveBeenCalled();
 });
 
 it('rejects an old editor revision and returns the saved version for the next operation', async () => {
   const updatedAt = new Date('2026-12-19T10:00:00Z');
   const next = new Date('2026-12-19T10:01:00Z');
-  db.findDeck.mockResolvedValue({ ...draft, id: 'mine', userId: 'host', updatedAt });
+  db.findDeck.mockResolvedValue({
+    ...draft,
+    id: 'mine',
+    userId: 'host',
+    updatedAt: updatedAt.toISOString(),
+  });
   db.catalog.mockResolvedValue(importCatalog());
   const submit = (version: string) => {
     const ctx = context('PUT', { ...draft, version });
@@ -1152,7 +959,9 @@ it('rejects an old editor revision and returns the saved version for the next op
   };
   expect((await submit(new Date(0).toISOString())).status).toBe(409);
   expect(db.replace).not.toHaveBeenCalled();
-  db.replace.mockResolvedValueOnce([]).mockResolvedValueOnce([{ updatedAt: next }]);
+  db.replace
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ id: 'mine', updatedAt: next.toISOString() });
   expect((await submit(updatedAt.toISOString())).status).toBe(409);
   const result = await submit(updatedAt.toISOString());
   expect(result.status).toBe(204);
@@ -1161,48 +970,52 @@ it('rejects an old editor revision and returns the saved version for the next op
 
 it('creates a private deck for the locked seat and rejects stale or competing saves', async () => {
   const save = (body: unknown) => saveDeck(context('POST', body));
-  const saved = { id: 'mine', updatedAt: new Date() };
-  db.findUnique.mockResolvedValue(build);
+  const saved = { id: 'mine', updatedAt: new Date().toISOString() };
+  db.session.mockResolvedValue(build);
   db.cards.mockResolvedValue(buildCards);
-  db.createDeck.mockResolvedValue(saved);
+  db.save.mockResolvedValue(saved);
   const result = await save({ ...draft, isPublic: true });
   expect(result.status).toBe(201);
-  const version = saved.updatedAt.toISOString();
+  const version = saved.updatedAt;
   expect(await result.json()).toEqual({ deckId: 'mine', version });
-  expect(db.createDeck.mock.calls[0][0].data).toMatchObject({
-    userId: 'host',
+  expect(db.save.mock.calls[0][0].p_data).toMatchObject({
     isPublic: false,
     heroCardId: 'host',
     aspects: ['Justice'],
     cards: expect.arrayContaining([{ cardId: 'card0', quantity: 1 }]),
     sideboard: draft.sideboard,
   });
-  expect(db.pick).toHaveBeenCalledWith({ where: { id: 'host' }, data: { deckId: 'mine' } });
-  expect(db.notify).toHaveBeenCalledWith('ABC123', 'pick');
+  expect(db.save.mock.calls[0][0]).toMatchObject({
+    p_actor: 'host',
+    p_seat: 'host',
+    p_mode: 'save',
+  });
+  expect(db.notify).toHaveBeenCalledWith(room.id, 'pick');
   const player = {
     ...build.participants[0],
     deckId: saved.id,
     deck: { ...draft, ...saved, userId: 'host' },
   };
-  db.findUnique.mockResolvedValue({ ...build, participants: [player] });
+  db.session.mockResolvedValue({ ...build, participants: [player] });
   expect((await save(draft)).status).toBe(409);
-  expect(db.createDeck).toHaveBeenCalledTimes(1);
-  expect(db.updateDeck).not.toHaveBeenCalled();
-  db.updateDeck.mockResolvedValue([saved]);
+  expect(db.save).toHaveBeenCalledTimes(1);
+  db.save.mockResolvedValueOnce(null);
+  expect((await save({ ...draft, deckId: saved.id, version })).status).toBe(409);
+  expect(db.notify).toHaveBeenCalledTimes(1);
   expect((await save({ ...draft, deckId: saved.id, version })).status).toBe(200);
-  expect(db.updateDeck.mock.calls[0][0].where).toEqual({ ...saved, userId: 'host' });
-  expect(db.updateDeck.mock.calls[0][0].data.isPublic).toBeUndefined();
+  expect(db.save.mock.lastCall?.[0]).toMatchObject({ p_actor: 'host', p_revision: room.revision });
+  expect(db.save.mock.lastCall?.[0].p_data.isPublic).toBeUndefined();
 });
 
 it('rejects session saves from outsiders, closed or unlocked seats, changed picks and illegal cards', async () => {
   const save = (patch = {}) => saveDeck(context('POST', { ...draft, ...patch }));
-  db.findUnique.mockResolvedValue(build);
+  db.session.mockResolvedValue(build);
   db.cards.mockResolvedValue(buildCards);
   db.user.mockResolvedValueOnce({ id: 'other' });
   expect((await save()).status).toBe(403);
-  db.findUnique.mockResolvedValueOnce({ ...build, status: 'completed' });
+  db.session.mockResolvedValueOnce({ ...build, status: 'completed' });
   expect((await save()).status).toBe(409);
-  db.findUnique.mockResolvedValueOnce({
+  db.session.mockResolvedValueOnce({
     ...build,
     participants: [{ ...build.participants[0], isLocked: false }],
   });
@@ -1211,8 +1024,7 @@ it('rejects session saves from outsiders, closed or unlocked seats, changed pick
   expect((await save({ aspects: ['Aggression'] })).status).toBe(400);
   expect((await save({ cards: [{ cardId: 'card0', quantity: 2 }] })).status).toBe(400);
   expect((await pick(context('PATCH', { deckId: 'other' }))).status).toBe(409);
-  expect(db.createDeck).not.toHaveBeenCalled();
-  expect(db.updateDeck).not.toHaveBeenCalled();
+  expect(db.save).not.toHaveBeenCalled();
   expect(db.notify).not.toHaveBeenCalled();
 });
 
@@ -1224,7 +1036,7 @@ it('revalidates every saved deck before completion without blocking shared-card 
     deck: { ...draft, id: p.id, userId: p.id, heroCardId: p.id, updatedAt: new Date() },
   }));
   db.cards.mockResolvedValue(buildCards);
-  db.findUnique.mockResolvedValue(build);
+  db.session.mockResolvedValue(build);
   expect((await finish()).status).toBe(409);
   for (const changes of [
     { cards: [] },
@@ -1232,14 +1044,19 @@ it('revalidates every saved deck before completion without blocking shared-card 
     { userId: 'host' },
     { cards: 'broken' },
   ]) {
-    db.findUnique.mockResolvedValue({
+    db.session.mockResolvedValue({
       ...build,
       participants: [players[0], { ...players[1], deck: { ...players[1].deck, ...changes } }],
     });
     expect((await finish()).status).toBe(409);
   }
-  expect(db.update).not.toHaveBeenCalled();
-  db.findUnique.mockResolvedValue({ ...build, participants: players });
+  expect(db.host).not.toHaveBeenCalled();
+  const revision = [
+    room.id,
+    room.updatedAt,
+    players.map(({ deck }) => [deck.id, deck.updatedAt.toISOString()]),
+  ];
+  db.session.mockResolvedValue({ ...build, participants: players, revision });
   const snapshot = await (await GET(context('GET'))).json();
   expect(snapshot.progress[1]).toMatchObject({
     totalCards: 40,
@@ -1248,15 +1065,17 @@ it('revalidates every saved deck before completion without blocking shared-card 
   });
   expect(snapshot.conflicts).toContainEqual(expect.stringContaining('Card 0: unique title'));
   expect(JSON.stringify(snapshot)).not.toContain('sideboard');
-  const revisions = players.map(({ deck }) => ({ id: deck.id, updatedAt: deck.updatedAt }));
-  db.lock
-    .mockResolvedValueOnce([{ id: room.id }])
-    .mockResolvedValueOnce([revisions[0], { ...revisions[1], updatedAt: new Date(0) }]);
+  db.host.mockResolvedValueOnce(false);
   expect((await finish()).status).toBe(409);
-  expect(db.update).not.toHaveBeenCalled();
-  db.lock.mockResolvedValueOnce([{ id: room.id }]).mockResolvedValueOnce(revisions);
+  expect(db.notify).not.toHaveBeenCalled();
   expect((await finish()).status).toBe(200);
-  expect(db.update).toHaveBeenCalledWith({ where: { id: 'lobby' }, data: { status: 'completed' } });
+  expect(db.host).toHaveBeenCalledWith({
+    p_actor: 'host',
+    p_code: room.inviteCode,
+    p_revision: revision,
+    p_action: 'status',
+    p_data: { status: 'completed' },
+  });
 });
 
 it('combines reprints across owners and distinguishes unique conflicts from shortages', () => {

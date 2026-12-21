@@ -1,7 +1,7 @@
 import { requireAuth } from '@/lib/auth';
 import { loadEncounterSets } from '@/lib/builder-data';
 import { campaignPlan } from '@/lib/campaigns';
-import { prisma } from '@/lib/db';
+import { rpc } from '@/lib/db';
 
 import type { APIRoute } from 'astro';
 
@@ -18,9 +18,9 @@ export const POST: APIRoute = async (context) => {
   }
   const plan = campaignPlan(body, await loadEncounterSets());
   if (typeof plan === 'string') return Response.json({ error: plan }, { status: 400 });
-  const campaign = await prisma.campaign.create({
-    data: { ...plan, ownerId: user.id },
-    select: { id: true },
+  const campaign = await rpc<{ id: string }>('mc_campaign_create', {
+    p_owner: user.id,
+    p_plan: plan,
   });
   return Response.json(campaign, { status: 201 });
 };

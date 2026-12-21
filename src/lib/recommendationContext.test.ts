@@ -11,7 +11,11 @@ import type { BuilderCard } from '@/lib/builder-data';
 const { encounter, history } = vi.hoisted(() => ({ encounter: vi.fn(), history: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ requireAuth: async () => ({ id: 'viewer' }) }));
 vi.mock('@/lib/db', () => ({
-  prisma: { encounterCard: { findMany: encounter }, gamePlayer: { findMany: history } },
+  rpc(name: string, args: Record<string, unknown>) {
+    if (name === 'mc_encounters') return encounter(args);
+    if (name === 'mc_preferences') return history(args);
+    throw new Error(name);
+  },
 }));
 
 function card(text: string, id = 'pick') {
@@ -138,12 +142,7 @@ it('shares catalog reads but learns only repeat, non-signature choices for the c
   encounter.mockClear();
   const [mine, other] = await Promise.all([load('a'), load('b')]);
   expect(encounter).toHaveBeenCalledTimes(1);
-  expect(history).toHaveBeenCalledWith(
-    expect.objectContaining({
-      where: { userId: 'a', deckId: { not: null } },
-      select: { cards: true },
-    })
-  );
+  expect(history).toHaveBeenCalledWith({ p_owner: 'a' });
   expect(mine.preferences).toEqual({ 'old-print': 2 / 8 });
   expect(JSON.stringify(mine)).not.toContain('Private choice');
   expect(other.preferences).toEqual({});
@@ -176,11 +175,7 @@ it('loads the team catalog without history and requests only the authenticated v
   const personal = await read('?view=preferences&userId=other');
   expect(personal.headers.get('Cache-Control')).toBe('private, no-store');
   expect(await personal.json()).toEqual({ preferences: { repeat: 2 / 8 }, sets: {}, villains: [] });
-  expect(history).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({
-      where: { userId: 'viewer', deckId: { not: null } },
-    })
-  );
+  expect(history).toHaveBeenCalledExactlyOnceWith({ p_owner: 'viewer' });
   expect(encounter).toHaveBeenCalledTimes(1);
 });
 

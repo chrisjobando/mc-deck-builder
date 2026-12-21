@@ -1,9 +1,10 @@
 import { requireAuth } from '@/lib/auth';
+import { rpc } from '@/lib/db';
 import { isRecord } from '@/lib/deckInput';
 import { getMaxAspects, isAspect } from '@/lib/deckRules';
-import { EVENTS, notifySession } from '@/lib/pusher';
+import { EVENTS } from '@/lib/realtime';
 import { inviteCode } from '@/lib/sessionConstants';
-import { sessionProgress, withLockedRoster } from '@/lib/sessions';
+import { sessionProgress, sessionWrite, staleSession, withSession } from '@/lib/sessions';
 
 import type { APIRoute } from 'astro';
 
@@ -23,7 +24,7 @@ export const PATCH: APIRoute = async (context) => {
     return Response.json({ error: 'Invalid JSON.' }, { status: 400 });
   }
   const target = isRecord(body) ? body.status : null;
-  const response = await withLockedRoster(code, async (session, tx) => {
+  return withSession(code, EVENTS.STATUS_CHANGED, async (session) => {
     if (session.hostId !== user.id)
       return Response.json({ error: 'Only the host can change phases.' }, { status: 403 });
     const status = VALID_TRANSITIONS[session.status].find((next) => next === target);
@@ -52,7 +53,7 @@ export const PATCH: APIRoute = async (context) => {
         );
     }
     if (status === 'completed') {
-      const progress = await sessionProgress(session, tx);
+      const progress = await sessionProgress(session);
       if (
         !progress.length ||
         progress.length !== session.participants.length ||
@@ -62,28 +63,15 @@ export const PATCH: APIRoute = async (context) => {
           { error: 'Everyone needs a legal saved deck before finishing.' },
           { status: 409 }
         );
-      // My Decks writes don't take the session lock. Hold the validated revisions through commit.
-      const revisions = await tx.$queryRaw<{ id: string; updatedAt: Date }[]>`
-        SELECT d.id, d.updated_at AS "updatedAt"
-        FROM decks d JOIN session_participants p ON p.deck_id = d.id
-        WHERE p.session_id = ${session.id}
-        ORDER BY d.id FOR SHARE OF d`;
-      if (
-        session.participants.some(
-          ({ deck }) =>
-            !deck ||
-            !revisions.some(
-              (r) => r.id === deck.id && r.updatedAt.getTime() === deck.updatedAt.getTime()
-            )
-        )
-      )
-        return Response.json({ error: 'A deck changed. Refresh and try again.' }, { status: 409 });
     }
-    await tx.session.update({ where: { id: session.id }, data: { status } });
+    const updated = await rpc<boolean>('mc_session_host', {
+      ...sessionWrite(session, session.hostId),
+      p_action: 'status',
+      p_data: { status },
+    });
+    if (!updated) return staleSession();
     return Response.json({ ok: true });
   });
-  if (response.ok) await notifySession(code, EVENTS.STATUS_CHANGED);
-  return response;
 };
 
 const VALID_TRANSITIONS: Record<SessionStatus, SessionStatus[]> = {

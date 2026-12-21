@@ -1,8 +1,6 @@
 import { requireAuth } from '@/lib/auth';
 import { loadDeckCards, loadEncounterSets, loadHeroList } from '@/lib/builder-data';
-import { lockCampaign } from '@/lib/campaignData';
-import { nextScenario } from '@/lib/campaigns';
-import { prisma } from '@/lib/db';
+import { rpc } from '@/lib/db';
 import { isRecord } from '@/lib/deckInput';
 import { isDeckJson } from '@/lib/deckRules';
 import { gameSessionVersion } from '@/lib/gameData';
@@ -10,13 +8,24 @@ import { gameDetails, gameLineup, gameSnapshot } from '@/lib/games';
 import { draftHeroName } from '@/lib/heroDraft';
 import { sameAspects } from '@/lib/sessionBuild';
 import { inviteCode } from '@/lib/sessionConstants';
-import { withLockedRoster } from '@/lib/sessions';
+import { getSessionByCode } from '@/lib/sessions';
 
-import type { Prisma } from '@prisma/client';
 import type { APIRoute } from 'astro';
 
 import type { Deck } from '@/lib/db';
 import type { GameCard } from '@/lib/games';
+
+const ERRORS = {
+  campaign_changed: ['Campaign progress changed. Reload to see the next scenario.', 409],
+  campaign_missing: ['Campaign not found.', 404],
+  campaign_wrong: ['This session belongs to a different campaign.', 409],
+  deck_changed: ['The deck changed. Reload before logging.', 409],
+  deck_missing: ['Saved deck not found.', 404],
+  duplicate: ['This session already has a result. Refresh your games.', 409],
+  forbidden: ['Only the host can log this game.', 403],
+  session_changed: ['The session or a deck changed. Reload before logging.', 409],
+  session_missing: ['Session not found.', 404],
+} as const;
 
 export const POST: APIRoute = async (context) => {
   const user = await requireAuth(context);
@@ -40,30 +49,9 @@ export const POST: APIRoute = async (context) => {
   const details = gameDetails(body, sets);
   if (typeof details === 'string') return invalid(details);
 
-  const record = async (
-    db: Prisma.TransactionClient,
-    lineup: unknown,
-    seats: Seat[],
-    session?: { campaignId: string | null; id: string; name: string; villainSetCode: string | null }
-  ) => {
+  const record = async (lineup: unknown, seats: Seat[], sessionId?: string) => {
     const picks = gameLineup(lineup, heroes);
     if (typeof picks === 'string') return invalid(picks);
-    if (session?.campaignId && campaignId && session.campaignId !== campaignId)
-      return invalid('This session belongs to a different campaign.', 409);
-    const runId = session?.campaignId ?? campaignId;
-    if (runId) {
-      const campaign = await lockCampaign(db, runId, userId);
-      if (!campaign) return invalid('Campaign not found.', 404);
-      const next = nextScenario(campaign.scenarios, campaign.games);
-      // An older session can still be recorded separately after the campaign moves on.
-      if (
-        campaignId
-          ? next !== details.villainSetCode ||
-            (session?.villainSetCode && session.villainSetCode !== next)
-          : next === session?.villainSetCode
-      )
-        return invalid('Campaign progress changed. Reload to see the next scenario.', 409);
-    }
     const ids = new Set<string>();
     for (const { deck } of seats) {
       if (!deck) continue;
@@ -73,8 +61,7 @@ export const POST: APIRoute = async (context) => {
     const pool = seats.some((s) => s.deck)
       ? await loadDeckCards(
           picks.map((p) => p.heroCardId),
-          [...ids],
-          db
+          [...ids]
         )
       : [];
     const rows = [];
@@ -94,74 +81,56 @@ export const POST: APIRoute = async (context) => {
       if (!heroName) return invalid('Hero unavailable.');
       rows.push({
         ...pick,
-        seat,
         heroName,
         userId: player?.userId ?? null,
         deckId: deck?.id ?? null,
-        deckName: deck?.name ?? null,
         cards,
       });
     }
-    const game = await db.game.create({
-      data: {
+    const game = await rpc<{ error: keyof typeof ERRORS } | { id: string }>('mc_game_record', {
+      p_owner: userId,
+      p_game: {
         ...details,
+        playedOn: details.playedOn.toISOString().slice(0, 10),
         campaignId,
-        recorderId: userId,
-        sessionId: session?.id,
-        sessionName: session?.name,
-        players: { create: rows },
+        sessionId,
+        version: sessionId || deckId ? version : undefined,
       },
-      select: { id: true },
+      p_players: rows,
     });
+    if ('error' in game) {
+      const [message, status] = ERRORS[game.error];
+      return invalid(message, status);
+    }
     return Response.json({ id: game.id }, { status: 201 });
   };
 
   if (sessionCode !== undefined) {
     const code = typeof sessionCode === 'string' && inviteCode(sessionCode);
     if (!code) return invalid('Invalid session code.');
-    try {
-      return await withLockedRoster(code, async (session, tx) => {
-        if (session.hostId !== userId) return invalid('Only the host can log this game.', 403);
-        if (
-          session.status !== 'completed' ||
-          session.participants.some((p) => !p.isLocked || !p.deck) ||
-          !session.participants.some((p) => p.userId === userId)
-        )
-          return invalid('Complete the session with a deck for every player first.', 409);
-        if (gameSessionVersion(session) !== version)
-          return invalid('The session or a deck changed. Reload before logging.', 409);
-        return record(tx, session.participants, session.participants, session);
-      });
-    } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'P2002')
-        return invalid('This session already has a result. Refresh your games.', 409);
-      throw error;
-    }
+    const session = await getSessionByCode(code);
+    if (!session) return invalid(...ERRORS.session_missing);
+    if (session.hostId !== userId) return invalid(...ERRORS.forbidden);
+    if (
+      session.status !== 'completed' ||
+      session.participants.some((p) => !p.isLocked || !p.deck) ||
+      !session.participants.some((p) => p.userId === userId)
+    )
+      return invalid('Complete the session with a deck for every player first.', 409);
+    if (gameSessionVersion(session) !== version) return invalid(...ERRORS.session_changed);
+    return record(session.participants, session.participants, session.id);
   }
   const deck = deckId
-    ? await prisma.deck.findFirst({
-        where: { id: deckId, userId },
-        select: {
-          id: true,
-          name: true,
-          heroCardId: true,
-          aspects: true,
-          cards: true,
-          updatedAt: true,
-          userId: true,
-        },
-      })
+    ? await rpc<Deck | null>('mc_owned_deck', { p_id: deckId, p_owner: userId })
     : null;
-  if (deckId && !deck) return invalid('Saved deck not found.', 404);
-  if (deck && deck.updatedAt.toISOString() !== version)
-    return invalid('The deck changed. Reload before logging.', 409);
+  if (deckId && !deck) return invalid(...ERRORS.deck_missing);
+  if (deck && deck.updatedAt !== version) return invalid(...ERRORS.deck_changed);
   const lineup = deck && Array.isArray(players) ? [deck, ...players.slice(1)] : players;
-  const save = (db: Prisma.TransactionClient) => record(db, lineup, [{ userId, deck }]);
-  return campaignId ? prisma.$transaction(save) : save(prisma);
+  return record(lineup, [{ userId, deck }]);
 };
 
 type Seat = {
-  deck: Pick<Deck, 'id' | 'userId' | 'name' | 'heroCardId' | 'aspects' | 'cards'> | null;
+  deck: Pick<Deck, 'id' | 'userId' | 'heroCardId' | 'aspects' | 'cards'> | null;
   userId: string;
 };
 

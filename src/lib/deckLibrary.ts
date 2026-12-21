@@ -107,7 +107,7 @@ export function summarizeDecks(
             ? 'Draft'
             : 'Needs edits',
       total: result?.totalCards,
-      updated: timeAgo(updatedAt),
+      updated: timeAgo(new Date(updatedAt)),
     };
   });
 }

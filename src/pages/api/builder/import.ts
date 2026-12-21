@@ -1,15 +1,23 @@
 import { requireAuth } from '@/lib/auth';
 import { loadBuilderHero, loadDeckCards, loadDeckCatalog, loadHeroList } from '@/lib/builder-data';
-import { prisma } from '@/lib/db';
+import { rpc } from '@/lib/db';
 import { DeckInputError, isRecord, prepareDeck } from '@/lib/deckInput';
-import { compatibleSeats, handleDeckRequest } from '@/lib/deckRequest';
+import { handleDeckRequest } from '@/lib/deckRequest';
 import { pickError } from '@/lib/heroDraft';
-import { EVENTS, notifySession } from '@/lib/pusher';
+import { EVENTS } from '@/lib/realtime';
 import { inviteCode } from '@/lib/sessionConstants';
-import { computeSessionCollection, controlledSeat, withLockedRoster } from '@/lib/sessions';
+import {
+  computeSessionCollection,
+  controlledSeat,
+  sessionWrite,
+  withSession,
+} from '@/lib/sessions';
 
-import type { Prisma } from '@prisma/client';
 import type { APIRoute } from 'astro';
+
+import type { Deck } from '@/lib/db';
+import type { SavedDeck } from '@/lib/deckRequest';
+import type { SessionWithParticipants } from '@/lib/sessions';
 
 export const GET: APIRoute = async (context) => {
   const user = await requireAuth(context);
@@ -23,16 +31,9 @@ export const GET: APIRoute = async (context) => {
   }
   const [heroes, decks] = await Promise.all([
     loadHeroList(),
-    prisma.deck.findMany({
-      where: { userId: user.id },
-      orderBy: { updatedAt: 'desc' },
-      select: {
-        id: true,
-        heroCardId: true,
-        name: true,
-        aspects: true,
-        isPublic: true,
-      },
+    rpc<Pick<Deck, 'aspects' | 'heroCardId' | 'id' | 'isPublic' | 'name'>[]>('mc_decks', {
+      p_owner: user.id,
+      p_summary: true,
     }),
   ]);
   return Response.json(
@@ -71,10 +72,7 @@ export const POST: APIRoute = async (context) => {
     if (sessionCode !== undefined && !code) throw new DeckInputError('Invalid session code.');
     const [catalog, identity] = await Promise.all([
       loadDeckCatalog(deck.heroCardId),
-      prisma.heroCard.findFirst({
-        where: { id: deck.heroCardId, identities: { some: {} } },
-        select: { id: true },
-      }),
+      rpc<{ id: string } | null>('mc_session_hero', { p_id: deck.heroCardId }),
     ]);
     if (!identity) throw new DeckInputError('This hero is unavailable in the builder.', {}, 404);
     if (
@@ -102,55 +100,58 @@ export const POST: APIRoute = async (context) => {
     if (!hero) throw new DeckInputError('Hero not found.', {}, 404);
 
     const creating = mode === 'copy' || (mode === 'switch' && !!code && currentId == null);
-    const save = async (db: Prisma.TransactionClient) => {
-      const select = { id: true, updatedAt: true };
-      if (creating) {
-        return db.deck.create({ data: { ...data, userId }, select });
-      }
+    const save = async (session?: SessionWithParticipants, seat?: string) => {
       if (
-        typeof currentId !== 'string' ||
-        !currentId ||
-        currentId === body.sourceDeckId ||
-        typeof version !== 'string' ||
-        !Number.isFinite(Date.parse(version))
+        !creating &&
+        (typeof currentId !== 'string' ||
+          !currentId ||
+          currentId === body.sourceDeckId ||
+          typeof version !== 'string' ||
+          !Number.isFinite(Date.parse(version)))
       )
         throw new DeckInputError('Choose a different saved deck to replace.');
-      const [saved] = await db.deck.updateManyAndReturn({
-        where: {
-          id: currentId,
-          userId,
-          updatedAt: new Date(version),
-          ...(mode === 'replace' && { heroCardId }),
-          ...compatibleSeats(heroCardId, aspects, code || undefined),
-        },
-        data: {
-          aspects,
-          cards,
-          sideboard,
-          ...(mode === 'switch' && {
-            heroCardId,
-            name: data.name,
-            description: data.description,
-            strategy: data.strategy,
-          }),
-        },
-        select,
-      });
+      const payload = creating
+        ? data
+        : {
+            aspects,
+            cards,
+            sideboard,
+            ...(mode === 'switch' && {
+              heroCardId,
+              name: data.name,
+              description: data.description,
+              strategy: data.strategy,
+            }),
+          };
+      const saved = session
+        ? await rpc<SavedDeck | null>('mc_session_save', {
+            ...sessionWrite(session, userId),
+            p_seat: seat,
+            p_mode: mode,
+            p_data: payload,
+          })
+        : await rpc<SavedDeck | null>('mc_save_deck', {
+            p_owner: userId,
+            p_data: payload,
+            ...(!creating && {
+              p_id: currentId,
+              p_version: new Date(String(version)).toISOString(),
+            }),
+            ...(mode === 'replace' && { p_required_hero: heroCardId }),
+          });
       if (!saved)
         throw new DeckInputError(
           'This deck changed or is linked to another session. Reload and check its current pick.',
           {},
           409
         );
-      return saved;
-    };
-    const confirmed = (deck: { id: string; updatedAt: Date }) =>
-      Response.json(
-        { deckId: deck.id, version: deck.updatedAt.toISOString() },
+      return Response.json(
+        { deckId: saved.id, version: saved.updatedAt },
         { status: creating ? 201 : 200 }
       );
-    if (!code) return confirmed(await save(prisma));
-    const response = await withLockedRoster(code, async (session, tx) => {
+    };
+    if (!code) return save();
+    return withSession(code, EVENTS.PARTICIPANT_UPDATED, async (session) => {
       const player = controlledSeat(session, userId, body.seatId);
       if (!player) throw new DeckInputError('Not a participant.', {}, 403);
       if (session.status !== 'building' || !player.isLocked || !player.heroCardId)
@@ -171,20 +172,7 @@ export const POST: APIRoute = async (context) => {
       const { collectionCodes } = computeSessionCollection(session);
       const issue = pickError(hero, aspects, true, new Set(collectionCodes));
       if (issue) throw new DeckInputError(issue);
-      const saved = await save(tx);
-      await tx.sessionParticipant.update({
-        where: { id: player.id },
-        data: {
-          heroCardId,
-          aspects,
-          deckId: saved.id,
-          ...(player.requestedById && player.heroCardId !== heroCardId && { requestedById: null }),
-          ...(player.reserved?.length && { reserved: [] }),
-        },
-      });
-      return confirmed(saved);
+      return save(session, player.id);
     });
-    if (response.ok) await notifySession(code, EVENTS.PARTICIPANT_UPDATED);
-    return response;
   });
 };

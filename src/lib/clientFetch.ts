@@ -18,7 +18,7 @@ export function needsSignIn(response: Response) {
 }
 
 /**
- * Build the Auth.js sign-in URL with a `callbackUrl` round-trip.
+ * Build the sign-in URL with a `callbackUrl` round-trip.
  * Use on public pages so write-CTAs deep-link the user back after sign-in.
  *
  * Example: `<a href={signInWithReturn('/build?hero=02001')}>Sign in to build</a>`

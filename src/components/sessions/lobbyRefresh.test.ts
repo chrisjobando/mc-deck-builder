@@ -3,25 +3,25 @@ import { EventEmitter } from 'node:events';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { watchLobby } from '@/components/sessions/lobbyRefresh';
-import { EVENTS } from '@/lib/pusherEvents';
+import { EVENTS } from '@/lib/realtimeEvents';
 
 import type { readLobby } from '@/components/sessions/requests';
 import type { LobbySnapshot } from '@/lib/sessions';
 
 vi.hoisted(() => {
-  vi.stubEnv('PUBLIC_PUSHER_CLUSTER', 'fixture');
-  vi.stubEnv('PUBLIC_PUSHER_KEY', 'fixture');
+  vi.stubEnv('PUBLIC_SUPABASE_URL', 'https://example.test');
+  vi.stubEnv('PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'fixture');
 });
-vi.mock('pusher-js', () => ({
-  default: class {
-    connection = connection;
-    subscribe = () => channel;
-    unsubscribe = vi.fn();
+vi.mock('@supabase/supabase-js', () => ({
+  RealtimeClient: class {
+    channel = open;
+    removeChannel = async () => channel.removeAllListeners();
+    disconnect = disconnect;
   },
 }));
 
-const channel = events();
-const connection = events();
+const channel = new EventEmitter();
+const disconnect = vi.fn();
 const initial: LobbySnapshot = {
   collectionMode: 'single',
   collectionOwnerId: null,
@@ -63,19 +63,21 @@ const initial: LobbySnapshot = {
   villainSetCode: null,
 };
 const listeners = { change: vi.fn(), error: vi.fn(), refreshing: vi.fn() };
+const open = vi.fn();
 const read = vi.fn<typeof readLobby>();
 let watcher: ReturnType<typeof watchLobby>;
-
-function events() {
-  const emitter = new EventEmitter();
-  return Object.assign(emitter, { bind: emitter.on, unbind: emitter.off });
-}
 
 beforeEach(() => {
   vi.resetAllMocks();
   vi.useFakeTimers();
   vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }));
   vi.stubGlobal('window', Object.assign(new EventTarget(), { clearInterval, setInterval }));
+  open.mockReturnValue({
+    on: (type: string, { event }: { event: string }, handler: () => void) => {
+      if (type === 'broadcast') channel.on(event, handler);
+    },
+    subscribe: (handler: (status: string) => void) => channel.on('status', handler),
+  });
   read.mockResolvedValue(structuredClone(initial));
   watcher = watchLobby(initial, 'builder', read, listeners);
 });
@@ -121,13 +123,14 @@ it('coalesces five invalidations and a manual refresh, discarding the superseded
 it('polls until subscribed, skips hidden reads and reconciles after disconnect and return', async () => {
   await vi.advanceTimersByTimeAsync(4000);
   expect(read).toHaveBeenCalledTimes(1);
-  channel.emit('pusher:subscription_succeeded');
+  expect(open).toHaveBeenCalledWith('mc-session-room', { config: { private: true } });
+  channel.emit('status', 'SUBSCRIBED');
   await vi.advanceTimersByTimeAsync(29999);
   expect(read).toHaveBeenCalledTimes(2);
   await vi.advanceTimersByTimeAsync(1);
   expect(read).toHaveBeenCalledTimes(3);
   expect(listeners.change).not.toHaveBeenCalled();
-  connection.emit('state_change', { current: 'unavailable' });
+  channel.emit('status', 'CHANNEL_ERROR');
   read.mockRejectedValueOnce(new Error('Offline'));
   await vi.advanceTimersByTimeAsync(4000);
   expect(listeners.error).toHaveBeenCalledWith(expect.objectContaining({ message: 'Offline' }));
@@ -142,7 +145,7 @@ it('polls until subscribed, skips hidden reads and reconciles after disconnect a
   await vi.advanceTimersByTimeAsync(0);
   expect(listeners.error).toHaveBeenLastCalledWith(null);
   expect(listeners.change).toHaveBeenCalledExactlyOnceWith(next, 'Shared collection changed');
-  channel.emit('pusher:subscription_succeeded');
+  channel.emit('status', 'SUBSCRIBED');
   await vi.advanceTimersByTimeAsync(10000);
   expect(read).toHaveBeenCalledTimes(6);
   expect(listeners.change).toHaveBeenCalledTimes(1);
@@ -166,7 +169,8 @@ it('adjusts the fallback interval on phase change and ignores late responses aft
   window.dispatchEvent(new Event('pageshow'));
   channel.emit(EVENTS.LOBBY_UPDATED);
   await vi.advanceTimersByTimeAsync(30000);
-  expect(connection.listenerCount('state_change')).toBe(0);
+  expect(channel.listenerCount('status')).toBe(0);
+  expect(disconnect).toHaveBeenCalledTimes(1);
   expect(read).toHaveBeenCalledTimes(2);
   expect(listeners.change).toHaveBeenCalledTimes(1);
 });

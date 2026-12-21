@@ -1,10 +1,13 @@
 import { requireAuth } from '@/lib/auth';
 import { loadDeckCatalog } from '@/lib/builder-data';
-import { prisma } from '@/lib/db';
+import { rpc } from '@/lib/db';
 import { prepareDeckUpdate } from '@/lib/deckInput';
-import { compatibleSeats, handleDeckRequest } from '@/lib/deckRequest';
+import { handleDeckRequest } from '@/lib/deckRequest';
 
 import type { APIRoute } from 'astro';
+
+import type { Deck } from '@/lib/db';
+import type { SavedDeck } from '@/lib/deckRequest';
 
 export const DELETE: APIRoute = async (context) => {
   const authResult = await requireAuth(context);
@@ -14,13 +17,9 @@ export const DELETE: APIRoute = async (context) => {
   const { id } = context.params;
   if (!id) return new Response(null, { status: 400 });
 
-  const deck = await prisma.deck.findUnique({ where: { id }, select: { userId: true } });
-  if (!deck) return new Response(null, { status: 404 });
-  if (deck.userId !== user.id) return new Response(null, { status: 403 });
-
-  await prisma.deck.delete({ where: { id } });
-
-  return new Response(null, { status: 204 });
+  if (!user.id) return new Response(null, { status: 401 });
+  const deleted = await rpc<boolean>('mc_delete_deck', { p_id: id, p_owner: user.id });
+  return deleted ? new Response(null, { status: 204 }) : unavailable(id);
 };
 
 export const PUT: APIRoute = async (context) => {
@@ -31,12 +30,12 @@ export const PUT: APIRoute = async (context) => {
   const { id } = context.params;
   if (!id) return new Response(null, { status: 400 });
 
-  const deck = await prisma.deck.findUnique({ where: { id } });
-  if (!deck) return new Response(null, { status: 404 });
-  if (deck.userId !== user.id) return new Response(null, { status: 403 });
+  if (!user.id) return new Response(null, { status: 401 });
+  const deck = await rpc<Deck | null>('mc_owned_deck', { p_id: id, p_owner: user.id });
+  if (!deck) return unavailable(id);
 
   return handleDeckRequest(context.request, async (body) => {
-    if (body.version !== undefined && body.version !== deck.updatedAt.toISOString())
+    if (body.version !== undefined && body.version !== deck.updatedAt)
       return Response.json(
         { error: 'This deck changed elsewhere. Reload before saving.' },
         { status: 409 }
@@ -44,15 +43,11 @@ export const PUT: APIRoute = async (context) => {
     const data = await prepareDeckUpdate(deck, body, (heroId) =>
       loadDeckCatalog(heroId, { ...deck, ...body })
     );
-    const [saved] = await prisma.deck.updateManyAndReturn({
-      where: {
-        id,
-        userId: deck.userId,
-        updatedAt: deck.updatedAt,
-        ...(data.aspects && compatibleSeats(deck.heroCardId, data.aspects)),
-      },
-      data,
-      select: { updatedAt: true },
+    const saved = await rpc<SavedDeck | null>('mc_save_deck', {
+      p_id: id,
+      p_owner: deck.userId,
+      p_version: deck.updatedAt,
+      p_data: data,
     });
     if (!saved)
       return Response.json(
@@ -64,7 +59,13 @@ export const PUT: APIRoute = async (context) => {
       );
     return new Response(null, {
       status: 204,
-      headers: { 'X-Deck-Version': saved.updatedAt.toISOString() },
+      headers: { 'X-Deck-Version': saved.updatedAt },
     });
   });
 };
+
+async function unavailable(id: string) {
+  return new Response(null, {
+    status: (await rpc<boolean>('mc_deck_exists', { p_id: id })) ? 403 : 404,
+  });
+}

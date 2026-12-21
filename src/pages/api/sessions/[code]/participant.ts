@@ -1,10 +1,17 @@
 import { requireAuth } from '@/lib/auth';
+import { rpc } from '@/lib/db';
 import { isRecord } from '@/lib/deckInput';
 import { isAspect } from '@/lib/deckRules';
 import { pickError } from '@/lib/heroDraft';
-import { EVENTS, notifySession } from '@/lib/pusher';
+import { EVENTS } from '@/lib/realtime';
 import { inviteCode } from '@/lib/sessionConstants';
-import { computeSessionCollection, controlledSeat, withLockedRoster } from '@/lib/sessions';
+import {
+  computeSessionCollection,
+  controlledSeat,
+  sessionWrite,
+  staleSession,
+  withSession,
+} from '@/lib/sessions';
 
 import type { APIRoute } from 'astro';
 
@@ -39,7 +46,8 @@ export const PATCH: APIRoute = async (context) => {
   if (aspects !== undefined && (!Array.isArray(aspects) || !aspects.every(isAspect)))
     return invalid('Invalid aspects.');
 
-  const response = await withLockedRoster(code, async (session, tx) => {
+  const event = isLocked ? EVENTS.PARTICIPANT_LOCKED : EVENTS.PARTICIPANT_UPDATED;
+  return withSession(code, event, async (session) => {
     const player = controlledSeat(session, userId, body.seatId);
     if (!player) return invalid('Not a participant.', 403);
     if (deckId !== undefined && (session.status === 'building' || session.status === 'completed'))
@@ -59,9 +67,8 @@ export const PATCH: APIRoute = async (context) => {
       )
         return invalid('Another player locked this hero. Choose a different hero.', 409);
       const hero = nextId
-        ? await tx.heroCard.findFirst({
-            where: { id: nextId, identities: { some: {} } },
-            select: { id: true, isMultiAspect: true },
+        ? await rpc<{ id: string; isMultiAspect: boolean } | null>('mc_session_hero', {
+            p_id: nextId,
           })
         : null;
       if (nextId && !hero) return invalid('Hero not found.', 404);
@@ -69,30 +76,23 @@ export const PATCH: APIRoute = async (context) => {
       const issue = pickError(hero, nextAspects, !!isLocked, new Set(collectionCodes));
       if (issue) return invalid(issue);
     }
-    if (deckId) {
-      if (session.participants.some((p) => p.id !== player.id && p.deckId === deckId))
-        return invalid('This deck is already linked to another seat.', 409);
-      const deck = await tx.deck.findUnique({
-        where: { id: deckId },
-        select: { userId: true, heroCardId: true },
-      });
-      if (!deck) return invalid('Deck not found.', 404);
-      if (deck.userId !== userId) return invalid('Not your deck.', 403);
-      if (deck.heroCardId !== nextId) return invalid('Deck does not match the selected hero.');
-    }
-    await tx.sessionParticipant.update({
-      where: { id: player.id },
-      data: {
+    if (deckId && session.participants.some((p) => p.id !== player.id && p.deckId === deckId))
+      return invalid('This deck is already linked to another seat.', 409);
+    const result = await rpc<number>('mc_session_pick', {
+      ...sessionWrite(session, userId),
+      p_seat: player.id,
+      p_data: {
         ...(picking && { heroCardId: nextId, aspects: nextAspects }),
         ...(isLocked && { isLocked: true }),
         ...(deckId !== undefined ? { deckId } : changed ? { deckId: null } : {}),
       },
     });
+    if (result === 404) return invalid('Deck not found.', 404);
+    if (result === 403) return invalid('Not your deck.', 403);
+    if (result === 400) return invalid('Deck does not match the selected hero.');
+    if (result !== 200) return staleSession();
     return Response.json({ ok: true });
   });
-  if (response.ok)
-    await notifySession(code, isLocked ? EVENTS.PARTICIPANT_LOCKED : EVENTS.PARTICIPANT_UPDATED);
-  return response;
 };
 
 function invalid(error: string, status = 400) {

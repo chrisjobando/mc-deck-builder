@@ -6,34 +6,20 @@ import CardGrid from '@/components/cards/CardGrid';
 import HeroHeaderStrip from '@/components/cards/HeroHeaderStrip';
 import PageShell from '@/layouts/PageShell.astro';
 import { getUser } from '@/lib/auth';
-import { loadHeroCards } from '@/lib/builder-data';
+import { loadBuilderHero, loadHeroCards } from '@/lib/builder-data';
 import { signInWithReturn } from '@/lib/clientFetch';
-import { prisma } from '@/lib/db';
-import { displayHeroName } from '@/lib/heroForms';
 import { groupHeroSets } from '@/lib/heroSets';
 import { heroSlug } from '@/lib/utils';
 
 const { slug } = Astro.params;
 const id = slug?.split('-').pop();
 
-const record = id
-  ? await prisma.heroCard.findUnique({
-      where: { id },
-      select: {
-        health: true,
-        id: true,
-        name: true,
-        packName: true,
-        identities: { omit: { dataHash: true, heroId: true } },
-      },
-    })
-  : null;
+const record = id ? await loadBuilderHero(id) : null;
 
 if (!record) {
   return Astro.rewrite('/404');
 }
-const { identities, ...summary } = record;
-const hero = { ...summary, name: displayHeroName(summary) };
+const { identities, ...hero } = record.hero;
 
 // Redirect to the canonical slug if the name portion differs.
 const canonical = heroSlug(hero.name, hero.id);

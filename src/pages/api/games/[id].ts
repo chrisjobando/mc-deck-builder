@@ -1,6 +1,5 @@
 import { requireAuth } from '@/lib/auth';
-import { lockCampaign } from '@/lib/campaignData';
-import { prisma } from '@/lib/db';
+import { rpc } from '@/lib/db';
 import { isGameCards } from '@/lib/games';
 
 import type { APIRoute } from 'astro';
@@ -9,37 +8,26 @@ export const DELETE: APIRoute = async (context) => {
   const user = await requireAuth(context);
   if (user instanceof Response) return user;
   if (!user.id || !context.params.id) return new Response(null, { status: 404 });
-  const where = { id: context.params.id, recorderId: user.id };
-  return prisma.$transaction(async (tx) => {
-    const game = await tx.game.findFirst({
-      where,
-      select: { campaignId: true, won: true, villainSetCode: true },
-    });
-    if (!game) return new Response(null, { status: 404 });
-    if (game.campaignId && game.won) {
-      const campaign = await lockCampaign(tx, game.campaignId, where.recorderId);
-      if (!campaign) return new Response(null, { status: 404 });
-      const later = campaign.scenarios.slice(campaign.scenarios.indexOf(game.villainSetCode) + 1);
-      if (campaign.games.some((g) => later.includes(g.villainSetCode)))
-        return Response.json(
-          { error: 'Remove later scenario results before deleting this win.' },
-          { status: 409 }
-        );
-    }
-    const result = await tx.game.deleteMany({ where });
-    return new Response(null, { status: result.count ? 204 : 404 });
+  const { status } = await rpc<{ status: 204 | 404 | 409 }>('mc_game_delete', {
+    p_id: context.params.id,
+    p_owner: user.id,
   });
+  if (status === 409)
+    return Response.json(
+      { error: 'Remove later scenario results before deleting this win.' },
+      { status }
+    );
+  return new Response(null, { status });
 };
 
 export const GET: APIRoute = async (context) => {
   const user = await requireAuth(context);
   if (user instanceof Response) return user;
   if (!user.id || !context.params.id) return new Response(null, { status: 404 });
-  const heroCardId = context.url.searchParams.get('hero');
-  const player = await prisma.gamePlayer.findFirst({
-    where: { gameId: context.params.id, userId: user.id, ...(heroCardId && { heroCardId }) },
-    orderBy: { seat: 'asc' },
-    select: { cards: true },
+  const player = await rpc<{ cards: unknown } | null>('mc_game_snapshot', {
+    p_id: context.params.id,
+    p_owner: user.id,
+    p_hero: context.url.searchParams.get('hero') || null,
   });
   if (!player) return Response.json({ error: 'Game not found.' }, { status: 404 });
   if (!isGameCards(player.cards))

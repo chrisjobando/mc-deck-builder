@@ -1,7 +1,7 @@
 import { requireAuth } from '@/lib/auth';
 import { loadDeckCatalog } from '@/lib/builder-data';
 import { previewPickChange } from '@/lib/changePick';
-import { prisma } from '@/lib/db';
+import { rpc } from '@/lib/db';
 import {
   importPreview,
   parseImportSource,
@@ -13,6 +13,9 @@ import { DeckInputError, isRecord, prepareDeck } from '@/lib/deckInput';
 import { handleDeckRequest } from '@/lib/deckRequest';
 
 import type { APIRoute } from 'astro';
+
+import type { Deck } from '@/lib/db';
+import type { SavedDeck } from '@/lib/deckRequest';
 
 export const POST: APIRoute = async (context) => {
   const user = await requireAuth(context);
@@ -38,13 +41,19 @@ export const POST: APIRoute = async (context) => {
     if ('sourceDeckId' in body) {
       if (!body.preview || typeof body.sourceDeckId !== 'string' || !body.sourceDeckId)
         throw new DeckInputError('Choose a saved deck.');
-      const saved = await prisma.deck.findFirst({
-        where: { id: body.sourceDeckId, userId },
-        select: { name: true, heroCardId: true, aspects: true, cards: true, sideboard: true },
+      const saved = await rpc<Deck | null>('mc_owned_deck', {
+        p_id: body.sourceDeckId,
+        p_owner: userId,
       });
       if (!saved) throw new DeckInputError('Saved deck not found.', {}, 404);
+      const { name, heroCardId, aspects, cards, sideboard } = saved;
       return Response.json(
-        importPreview(prepareDeck(saved, await loadDeckCatalog(saved.heroCardId)))
+        importPreview(
+          prepareDeck(
+            { name, heroCardId, aspects, cards, sideboard },
+            await loadDeckCatalog(heroCardId)
+          )
+        )
       );
     }
     const source = parseImportSource(body.input);
@@ -53,7 +62,7 @@ export const POST: APIRoute = async (context) => {
     if (body.preview)
       return Response.json(importPreview(resolveBuilderImport(list, body, catalog)));
     const { data } = resolveImport(list, body, catalog);
-    const deck = await prisma.deck.create({ data: { ...data, userId } });
+    const deck = await rpc<SavedDeck>('mc_save_deck', { p_owner: userId, p_data: data });
     return Response.json({ deckId: deck.id }, { status: 201 });
   });
 };

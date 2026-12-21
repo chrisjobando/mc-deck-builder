@@ -7,11 +7,13 @@ import { getUser, getUserCollection, getUserOwnedPacks } from '@/lib/auth';
 import { loadBuilderHero, loadBuilderPool, loadHeroGrid } from '@/lib/builder-data';
 import { packPool } from '@/lib/builderPool';
 import { signInWithReturn } from '@/lib/clientFetch';
-import { prisma } from '@/lib/db';
+import { rpc } from '@/lib/db';
 import { parseStrategy } from '@/lib/deckInput';
 import { isDeckJson } from '@/lib/deckRules';
 import { inviteCode, seatKey } from '@/lib/sessionConstants';
 import { controlledSeat, getSessionByCode, lobbySnapshot } from '@/lib/sessions';
+
+import type { Deck } from '@/lib/db';
 
 Astro.response.headers.set('Cache-Control', 'private, no-store');
 const user = await getUser(Astro);
@@ -29,15 +31,9 @@ if (params.has('session')) {
 }
 const deckId = seat?.deckId ?? params.get('deck');
 const deck = deckId
-  ? await prisma.deck.findFirst({
-      where: { id: deckId, userId: user.id, ...(seat?.heroCardId && { heroCardId: seat.heroCardId }) },
-      select: {
-        id: true, name: true, heroCardId: true, aspects: true, cards: true,
-        sideboard: true, description: true, strategy: true, updatedAt: true,
-      },
-    })
+  ? await rpc<Deck | null>('mc_owned_deck', { p_id: deckId, p_owner: user.id })
   : null;
-if (deckId !== null && !deck) return Astro.rewrite('/404');
+if (deckId !== null && (!deck || (seat && deck.heroCardId !== seat.heroCardId))) return Astro.rewrite('/404');
 
 const heroId = seat?.heroCardId ?? deck?.heroCardId ?? params.get('hero');
 const setup = heroId ? await loadBuilderHero(heroId) : null;
@@ -58,7 +54,7 @@ const [pool, collection, session] = hero && !malformed
 const heroes = hero ? [] : await loadHeroGrid(getUserOwnedPacks(Astro));
 const builder = hero && !malformed ? {
   viewerId: user.id,
-  hero, pool: packPool(pool), precon: setup?.precon, deckId: deck?.id, version: deck?.updatedAt.toISOString(),
+  hero, pool: packPool(pool), precon: setup?.precon, deckId: deck?.id, version: deck?.updatedAt,
   openStrategy: params.get('strategy') === '1' && !(session && params.get('teamPlan') === '1'),
   initial: {
     name: deck?.name ?? `${hero.name} deck`, aspects: seat?.aspects ?? deck?.aspects ?? [], cards, sideboard,

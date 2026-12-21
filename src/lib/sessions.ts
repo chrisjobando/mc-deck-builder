@@ -1,20 +1,47 @@
 import { createHash } from 'node:crypto';
 
 import { loadDeckCards } from '@/lib/builder-data';
-import { prisma } from '@/lib/db';
+import { rpc } from '@/lib/db';
 import { isDeckJson, isSignatureCard } from '@/lib/deckRules';
 import { displayHeroName, primaryHeroImage } from '@/lib/heroForms';
 import { activePacks, ALWAYS_OWNED_CODES } from '@/lib/packs';
+import { notifySession } from '@/lib/realtime';
 import { buildProgress, planningSeats } from '@/lib/sessionBuild';
-import { MAX_PLAYERS, seatKey } from '@/lib/sessionConstants';
+import { seatKey } from '@/lib/sessionConstants';
 import { teamConflicts } from '@/lib/teamOptimizer';
 
-import type { Prisma } from '@prisma/client';
+import type { Deck, HeroCard, HeroIdentity, Session, SessionParticipant } from '@/lib/db';
+import type { SessionEvent } from '@/lib/realtimeEvents';
 
 export { STATUS_LABEL } from '@/lib/sessionConstants';
 
 export type LobbySession = ReturnType<typeof formatSessionForClient>;
 export type LobbySnapshot = Awaited<ReturnType<typeof lobbySnapshot>>;
+type SessionRow = Omit<Session, 'updatedAt'> & {
+  createdAt: string;
+  participants: (Omit<SessionParticipant, 'joinedAt'> & {
+    deck: Pick<
+      Deck,
+      'aspects' | 'cards' | 'heroCardId' | 'id' | 'name' | 'sideboard' | 'updatedAt' | 'userId'
+    > | null;
+    heroCard:
+      | (Pick<HeroCard, 'health' | 'id' | 'isMultiAspect' | 'name'> & {
+          identities: Pick<HeroIdentity, 'identityType' | 'imageUrl' | 'name' | 'traits'>[];
+        })
+      | null;
+    joinedAt: string;
+    requestedBy: { id: string; name: string | null } | null;
+    user: {
+      collectionTracking: boolean;
+      id: string;
+      image: string | null;
+      name: string | null;
+      ownedPacks: string[];
+    };
+  })[];
+  revision: unknown[];
+  updatedAt: string;
+};
 export type SessionWithParticipants = NonNullable<Awaited<ReturnType<typeof getSessionByCode>>>;
 
 export function computeSessionCollection(
@@ -95,65 +122,25 @@ export function formatSessionForClient(session: SessionWithParticipants, viewerI
   };
 }
 
-export async function getSessionByCode(code: string, db: Prisma.TransactionClient = prisma) {
-  return db.session.findUnique({
-    where: { inviteCode: code },
-    include: {
-      participants: {
-        include: {
-          requestedBy: { select: { id: true, name: true } },
-          user: {
-            select: {
-              id: true,
-              name: true,
-              image: true,
-              collectionTracking: true,
-              ownedPacks: true,
-            },
-          },
-          heroCard: {
-            select: {
-              id: true,
-              health: true,
-              isMultiAspect: true,
-              name: true,
-              identities: {
-                select: { identityType: true, imageUrl: true, name: true, traits: true },
-              },
-            },
-          },
-          deck: {
-            select: {
-              id: true,
-              name: true,
-              cards: true,
-              sideboard: true,
-              aspects: true,
-              heroCardId: true,
-              userId: true,
-              updatedAt: true,
-            },
-          },
-        },
-        orderBy: { joinedAt: 'asc' },
-      },
-    },
-  });
+export async function getSessionByCode(code: string) {
+  const row = await rpc<SessionRow | null>('mc_session', { p_code: code });
+  if (!row) return null;
+  return {
+    ...row,
+    createdAt: new Date(row.createdAt),
+    updatedAt: new Date(row.updatedAt),
+    participants: row.participants.map(({ deck, joinedAt, ...seat }) => ({
+      ...seat,
+      deck: deck ? { ...deck, updatedAt: new Date(deck.updatedAt) } : null,
+      joinedAt: new Date(joinedAt),
+    })),
+  };
 }
 
 export async function joinSession(code: string, userId: string) {
-  return prisma.$transaction(async (tx) => {
-    const room = await lockSession(tx, code);
-    if (!room) return 'missing';
-    const session = await tx.session.findUniqueOrThrow({
-      where: { id: room.id },
-      select: { status: true, participants: { select: { userId: true } } },
-    });
-    if (session.participants.some((p) => p.userId === userId)) return 'member';
-    if (session.status === 'completed' || session.status === 'building') return 'closed';
-    if (session.participants.length >= MAX_PLAYERS) return 'full';
-    await tx.sessionParticipant.create({ data: { sessionId: room.id, userId } });
-    return 'joined';
+  return rpc<'closed' | 'full' | 'joined' | 'member' | 'missing'>('mc_session_join', {
+    p_code: code,
+    p_actor: userId,
   });
 }
 
@@ -166,10 +153,7 @@ export async function lobbySnapshot(
   const [pool, result] = await Promise.all([
     session.status === 'building' || session.status === 'completed' ? sessionCards(session) : [],
     view !== 'full' && session.status === 'completed' && viewerId
-      ? prisma.game.findFirst({
-          where: { sessionId: session.id, players: { some: { userId: viewerId } } },
-          select: { id: true },
-        })
+      ? rpc<boolean>('mc_session_has_result', { p_session: session.id, p_actor: viewerId })
       : null,
   ]);
   const progress = pool.length ? buildProgress(session.participants, pool) : [];
@@ -206,24 +190,13 @@ export async function lobbySnapshot(
   };
 }
 
-// Joins, claims and phase changes must read the roster under the same row lock.
-async function lockSession(tx: Prisma.TransactionClient, code: string) {
-  const [room] = await tx.$queryRaw<
-    { id: string }[]
-  >`SELECT id FROM sessions WHERE invite_code = ${code} FOR UPDATE`;
-  return room;
-}
-
 function protectedCards(player: SessionWithParticipants['participants'][number]) {
   const cards = player.deck?.cards;
   if (!player.reserved?.length || !isDeckJson(cards)) return [];
   return player.reserved.filter((id) => cards.some((card) => card.cardId === id));
 }
 
-async function sessionCards(
-  session: SessionWithParticipants,
-  db: Prisma.TransactionClient = prisma
-) {
+async function sessionCards(session: SessionWithParticipants) {
   const heroes: string[] = [];
   const ids = new Set<string>();
   for (const { deck, userId, heroCardId } of session.participants) {
@@ -235,24 +208,33 @@ async function sessionCards(
     }
   }
   if (!heroes.length) return [];
-  return loadDeckCards(heroes, [...ids], db);
+  return loadDeckCards(heroes, [...ids]);
 }
 
-export async function sessionProgress(
-  session: SessionWithParticipants,
-  db: Prisma.TransactionClient = prisma
-) {
-  return buildProgress(session.participants, await sessionCards(session, db));
+export async function sessionProgress(session: SessionWithParticipants) {
+  return buildProgress(session.participants, await sessionCards(session));
 }
 
-export function withLockedRoster(
+// Every write rechecks this snapshot under the roster and deck locks in SQL.
+export function sessionWrite(session: SessionWithParticipants, actor: string) {
+  return { p_code: session.inviteCode, p_actor: actor, p_revision: session.revision };
+}
+
+export function staleSession() {
+  return Response.json(
+    { error: 'The session or a deck changed. Refresh and try again.' },
+    { status: 409 }
+  );
+}
+
+export async function withSession(
   code: string,
-  update: (session: SessionWithParticipants, tx: Prisma.TransactionClient) => Promise<Response>
+  event: SessionEvent,
+  update: (session: SessionWithParticipants) => Promise<Response>
 ) {
-  return prisma.$transaction(async (tx) => {
-    const room = await lockSession(tx, code);
-    const session = room && (await getSessionByCode(code, tx));
-    if (!session) return Response.json({ error: 'Session not found.' }, { status: 404 });
-    return update(session, tx);
-  });
+  const session = await getSessionByCode(code);
+  if (!session) return Response.json({ error: 'Session not found.' }, { status: 404 });
+  const response = await update(session);
+  if (response.ok) await notifySession(session.id, event);
+  return response;
 }

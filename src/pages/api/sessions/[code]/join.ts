@@ -1,5 +1,5 @@
 import { requireAuth } from '@/lib/auth';
-import { EVENTS, notifySession } from '@/lib/pusher';
+import { EVENTS, notifySession } from '@/lib/realtime';
 import { inviteCode } from '@/lib/sessionConstants';
 import { formatSessionForClient, getSessionByCode, joinSession } from '@/lib/sessions';
 
@@ -53,6 +53,6 @@ export const POST: APIRoute = async (context) => {
   const session = await getSessionByCode(code);
   if (!session || !session.participants.some((player) => player.userId === user.id))
     return Response.json({ error: 'This session is no longer available.' }, { status: 404 });
-  if (result === 'joined') await notifySession(code, EVENTS.PARTICIPANT_JOINED);
+  if (result === 'joined') await notifySession(session.id, EVENTS.PARTICIPANT_JOINED);
   return Response.json(formatSessionForClient(session));
 };

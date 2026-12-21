@@ -1,14 +1,17 @@
 import { requireAuth } from '@/lib/auth';
 import { loadDeckCards } from '@/lib/builder-data';
+import { rpc } from '@/lib/db';
 import { createDeckCatalog, DeckInputError, prepareDeck } from '@/lib/deckInput';
 import { handleDeckRequest } from '@/lib/deckRequest';
 import { isDeckJson } from '@/lib/deckRules';
-import { EVENTS, notifySession } from '@/lib/pusher';
+import { EVENTS } from '@/lib/realtime';
 import { sameAspects } from '@/lib/sessionBuild';
 import { inviteCode } from '@/lib/sessionConstants';
-import { controlledSeat, withLockedRoster } from '@/lib/sessions';
+import { controlledSeat, sessionWrite, withSession } from '@/lib/sessions';
 
 import type { APIRoute } from 'astro';
+
+import type { SavedDeck } from '@/lib/deckRequest';
 
 export const POST: APIRoute = async (context) => {
   const user = await requireAuth(context);
@@ -18,8 +21,8 @@ export const POST: APIRoute = async (context) => {
   const code = inviteCode(context.params.code ?? '');
   if (!code) return Response.json({ error: 'Invalid invite code.' }, { status: 400 });
 
-  const response = await handleDeckRequest(context.request, (body) =>
-    withLockedRoster(code, async (session, tx) => {
+  return handleDeckRequest(context.request, (body) =>
+    withSession(code, EVENTS.PARTICIPANT_UPDATED, async (session) => {
       const player = controlledSeat(session, userId, body.seatId);
       if (!player) throw new DeckInputError('Not a participant.', {}, 403);
       if (session.status !== 'building' || !player.isLocked || !player.heroCard)
@@ -44,43 +47,25 @@ export const POST: APIRoute = async (context) => {
         throw new DeckInputError('Invalid card quantities.');
       const pool = await loadDeckCards(
         [heroCard.id],
-        [...cards, ...sideboard].map((entry) => entry.cardId),
-        tx
+        [...cards, ...sideboard].map((entry) => entry.cardId)
       );
       const { data } = prepareDeck({ ...body, aspects }, createDeckCatalog(pool, [heroCard]));
-      const select = { id: true, updatedAt: true };
-      const saved = deck
-        ? (
-            await tx.deck.updateManyAndReturn({
-              where: { id: deck.id, userId, updatedAt: deck.updatedAt },
-              data: { ...data, isPublic: undefined },
-              select,
-            })
-          )[0]
-        : await tx.deck.create({ data: { ...data, userId, isPublic: false }, select });
+      const saved = await rpc<SavedDeck | null>('mc_session_save', {
+        ...sessionWrite(session, userId),
+        p_seat: player.id,
+        p_mode: 'save',
+        p_data: { ...data, isPublic: deck ? undefined : false },
+      });
       if (!saved)
         throw new DeckInputError(
           'This deck changed elsewhere. Reload before editing further.',
           {},
           409
         );
-      const reserved = player.reserved?.filter((id) =>
-        data.cards.some((card) => card.cardId === id)
-      );
-      if (!deck || reserved?.length !== player.reserved?.length)
-        await tx.sessionParticipant.update({
-          where: { id: player.id },
-          data: {
-            deckId: saved.id,
-            ...(reserved?.length !== player.reserved?.length && { reserved }),
-          },
-        });
       return Response.json(
-        { deckId: saved.id, version: saved.updatedAt.toISOString() },
+        { deckId: saved.id, version: saved.updatedAt },
         { status: deck ? 200 : 201 }
       );
     })
   );
-  if (response.ok) await notifySession(code, EVENTS.PARTICIPANT_UPDATED);
-  return response;
 };

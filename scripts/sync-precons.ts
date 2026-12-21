@@ -1,5 +1,7 @@
+import 'dotenv/config';
+
 import { loadDeckCatalog } from '@/lib/builder-data';
-import { prisma } from '@/lib/db';
+import { rpc } from '@/lib/db';
 import { parseMarvelDeck, resolveImport } from '@/lib/deckImport';
 import { DeckInputError } from '@/lib/deckInput';
 import { isSignatureCard } from '@/lib/deckRules';
@@ -82,25 +84,11 @@ async function syncPrecons() {
       skipped++;
     }
   }
-  if (!dryRun) {
-    await prisma.$transaction(
-      rows.map((row) =>
-        prisma.precon.upsert({
-          where: { heroId: row.heroId },
-          create: row,
-          update: { ...row, syncedAt: new Date() },
-        })
-      )
-    );
-  }
+  if (!dryRun && rows.length) await rpc<void>('mc_sync_starters', { p_rows: rows });
   console.log(
     `${dryRun ? '[dry-run] Would sync' : 'Synced'} ${rows.length} starter ${rows.length === 1 ? 'deck' : 'decks'}; ${skipped} skipped.`
   );
   if (skipped) process.exitCode = 1;
 }
 
-try {
-  await syncPrecons();
-} finally {
-  await prisma.$disconnect();
-}
+await syncPrecons();

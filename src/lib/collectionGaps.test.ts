@@ -7,7 +7,7 @@ import { GET } from '@/pages/api/user/collection-gaps';
 const { cards, find } = vi.hoisted(() => ({ cards: vi.fn(), find: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ requireAuth: async () => ({ id: 'viewer' }) }));
 vi.mock('@/lib/builder-data', () => ({ loadDeckCards: cards }));
-vi.mock('@/lib/db', () => ({ prisma: { deck: { findFirst: find } } }));
+vi.mock('@/lib/db', () => ({ rpc: find }));
 
 it('combines printings for a private deck, caps gains by unmet copies and leaves sideboards out', async () => {
   const ctx = createContext({
@@ -24,7 +24,7 @@ it('combines printings for a private deck, caps gains by unmet copies and leaves
   });
   expect((await GET(ctx)).status).toBe(404);
   expect(cards).not.toHaveBeenCalled();
-  expect(find.mock.lastCall?.[0].where).toEqual({ id: 'mine', userId: 'viewer' });
+  expect(find).toHaveBeenLastCalledWith('mc_owned_deck', { p_id: 'mine', p_owner: 'viewer' });
   cards.mockResolvedValueOnce([
     {
       id: 'a',

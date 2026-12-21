@@ -13,14 +13,14 @@ const { findDeck, loadCards, remove, update } = vi.hoisted(() => ({
 
 vi.mock('@/lib/auth', () => ({ requireAuth: async () => ({ id: 'visitor' }) }));
 vi.mock('@/lib/db', () => ({
-  prisma: {
-    deck: {
-      delete: remove,
-      findFirst: findDeck,
-      findUnique: async () => ({ id: 'saved', userId: 'creator', isPublic: true }),
-      update,
-    },
-    deckCard: { findMany: loadCards },
+  rpc(name: string, args: Record<string, unknown>) {
+    if (name === 'mc_deck_view') return findDeck(args);
+    if (name === 'mc_deck_exists') return true;
+    if (name === 'mc_owned_deck') return null;
+    if (name === 'mc_cards') return loadCards(args);
+    if (name === 'mc_delete_deck') return remove(args);
+    if (name === 'mc_save_deck') return update(args);
+    throw new Error(name);
   },
 }));
 
@@ -44,25 +44,21 @@ it('keeps a public deck read-only for a signed-in visitor', async () => {
   expect((await PUT(ctx('PUT'))).status).toBe(403);
   expect((await DELETE(ctx('DELETE'))).status).toBe(403);
   expect(update).not.toHaveBeenCalled();
-  expect(remove).not.toHaveBeenCalled();
+  expect(remove).toHaveBeenCalledExactlyOnceWith({ p_id: 'saved', p_owner: 'visitor' });
 });
 
 it('requires public visibility for anonymous readers before loading any card data', async () => {
   findDeck.mockResolvedValue(null);
   expect(await loadDeckView('private')).toBeNull();
-  expect(findDeck).toHaveBeenCalledWith(
-    expect.objectContaining({
-      where: { id: 'private', isPublic: true },
-    })
-  );
+  expect(findDeck).toHaveBeenCalledWith({ p_id: 'private', p_viewer: null });
   expect(loadCards).not.toHaveBeenCalled();
 });
 
 it('scopes reads to public or owned decks and keeps owner identifiers out of view props', async () => {
   const deck = {
     id: 'saved',
-    userId: 'creator',
-    user: { name: 'Player' },
+    owner: false,
+    author: 'Player',
     isPublic: true,
     updatedAt: new Date(),
     name: 'Starter',
@@ -74,16 +70,11 @@ it('scopes reads to public or owned decks and keeps owner identifiers out of vie
   findDeck.mockResolvedValue(deck);
   loadCards.mockResolvedValue([]);
   const view = await loadDeckView('saved', 'visitor');
-  expect(findDeck).toHaveBeenCalledWith(
-    expect.objectContaining({
-      where: { id: 'saved', OR: [{ userId: 'visitor' }, { isPublic: true }] },
-      select: expect.objectContaining({ user: { select: { name: true } } }),
-    })
-  );
+  expect(findDeck).toHaveBeenCalledWith({ p_id: 'saved', p_viewer: 'visitor' });
   expect(view).toMatchObject({ owner: false, author: 'Player', contents: { cards: deck.cards } });
   expect(view).not.toHaveProperty('userId');
   expect(view).not.toHaveProperty('user');
-  findDeck.mockResolvedValue({ ...deck, isPublic: false });
+  findDeck.mockResolvedValue({ ...deck, owner: true, isPublic: false });
   expect(await loadDeckView('saved', 'creator')).toMatchObject({ owner: true, isPublic: false });
 });
 
@@ -91,8 +82,8 @@ it('loads referenced alternatives for readers without adding them to the playabl
   const cards = [{ cardId: 'main', quantity: 1 }];
   findDeck.mockResolvedValue({
     id: 'guide',
-    userId: 'owner',
-    user: { name: 'Player' },
+    owner: false,
+    author: 'Player',
     updatedAt: new Date(),
     isPublic: true,
     heroCard: { id: 'hero', name: 'Test', identities: [{ identityType: 'hero' }] },
@@ -107,7 +98,7 @@ it('loads referenced alternatives for readers without adding them to the playabl
   const view = await loadDeckView('guide');
   expect(loadCards).toHaveBeenNthCalledWith(
     1,
-    expect.objectContaining({ where: { id: { in: ['main', 'other', 'extra'] } } })
+    expect.objectContaining({ p_ids: ['main', 'other', 'extra'] })
   );
   expect(view).toMatchObject({
     owner: false,
@@ -119,27 +110,25 @@ it('loads referenced alternatives for readers without adding them to the playabl
 it('loads equivalent printings for an owned reprint but excludes same-name variants', async () => {
   findDeck.mockResolvedValue({
     id: 'saved',
-    userId: 'creator',
-    user: { name: 'Player' },
+    owner: true,
+    author: 'Player',
     updatedAt: new Date(),
     heroCard: { id: 'hero', name: 'Test', identities: [{ identityType: 'hero' }] },
     cards: [{ cardId: 'printed', quantity: 2 }],
     sideboard: [],
   });
   const card = { id: 'printed', name: 'Reprinted', quantity: 1, packCode: 'core' };
-  loadCards
-    .mockResolvedValueOnce([{ name: card.name }])
-    .mockResolvedValueOnce([
-      card,
-      { ...card, id: 'other', packCode: 'jj', quantity: 2 },
-      { ...card, id: 'different', resourceWild: 1 },
-    ]);
+  loadCards.mockResolvedValueOnce([
+    card,
+    { ...card, id: 'other', packCode: 'jj', quantity: 2 },
+    { ...card, id: 'different', resourceWild: 1 },
+  ]);
   const view = await loadDeckView('saved', 'creator');
-  expect(loadCards).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      where: { OR: expect.arrayContaining([{ name: { in: [card.name] } }]) },
-    })
-  );
+  expect(loadCards).toHaveBeenLastCalledWith({
+    p_scope: 'deck',
+    p_heroes: ['hero'],
+    p_ids: ['printed'],
+  });
   expect(view?.contents?.pool).toMatchObject([
     { allIds: ['printed', 'other'], packQuantities: { core: 1, jj: 2 } },
   ]);
@@ -153,8 +142,8 @@ it.each([
   async ({ identities, sideboard }) => {
     findDeck.mockResolvedValue({
       id: 'legacy',
-      userId: 'creator',
-      user: { name: null },
+      owner: true,
+      author: null,
       updatedAt: new Date(),
       isPublic: true,
       heroCard: { identities },

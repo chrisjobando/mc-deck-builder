@@ -5,7 +5,7 @@ export type BuilderPool = {
   rows: BuilderCard[keyof BuilderCard][][];
 };
 
-// The Prisma projection is uniform. Send field names once rather than repeating
+// The catalog projection is uniform. Send field names once rather than repeating
 // and HTML-escaping every key for every card in the hydrated island.
 export function packPool(cards: BuilderCard[]): BuilderPool {
   const columns = Object.keys(cards[0] ?? {}) as (keyof BuilderCard)[];

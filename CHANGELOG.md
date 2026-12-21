@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 - 2026-12-20
+
+- Create an account with email and password, confirm it with an emailed code and reset or change your password without a social login.
+- Move Google and Discord sign-in, application data access and multiplayer notifications to Supabase. Existing account data keeps its original IDs. Players will need to sign in again after cutover.
+- Track schema changes in ordered SQL migrations and pin pnpm for local and deployment builds. See the [upgrade instructions](README.md#database-migrations) before deploying over 1.0.0.
+
 ## 1.0.0 - 2026-12-20
 
 [Open MC Deckbuilder](https://mcdeckbuilder.chrisobando.dev) to build a solo deck or prepare up to four decks from a shared collection.

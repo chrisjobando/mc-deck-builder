@@ -5,7 +5,9 @@ import { getUser } from '@/lib/auth';
 import { loadEncounterSets } from '@/lib/builder-data';
 import { loadCampaigns } from '@/lib/campaignData';
 import { signInWithReturn } from '@/lib/clientFetch';
-import { prisma } from '@/lib/db';
+import { rpc } from '@/lib/db';
+
+import type { SessionSummary } from '@/lib/lobby';
 
 Astro.response.headers.set('Cache-Control', 'private, no-store');
 const user = await getUser(Astro);
@@ -13,14 +15,7 @@ if (!user?.id) return Astro.redirect(signInWithReturn(Astro.url.pathname + Astro
 const [campaigns, sets, sessions] = await Promise.all([
   loadCampaigns(user.id),
   loadEncounterSets(),
-  prisma.session.findMany({
-    where: { OR: [{ hostId: user.id }, { participants: { some: { userId: user.id } } }] },
-    orderBy: { updatedAt: 'desc' },
-    select: {
-      inviteCode: true, hostId: true, name: true, status: true, villainSetCode: true,
-      _count: { select: { participants: true } },
-    },
-  }),
+  rpc<SessionSummary[]>('mc_session_list', { p_actor: user.id }),
 ]);
 ---
 

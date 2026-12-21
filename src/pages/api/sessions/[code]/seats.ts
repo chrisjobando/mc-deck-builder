@@ -1,12 +1,13 @@
 import { requireAuth } from '@/lib/auth';
 import { loadDeckCards } from '@/lib/builder-data';
+import { rpc } from '@/lib/db';
 import { createDeckCatalog, DeckInputError, prepareDeck } from '@/lib/deckInput';
 import { handleDeckRequest } from '@/lib/deckRequest';
 import { isDeckJson } from '@/lib/deckRules';
-import { EVENTS, notifySession } from '@/lib/pusher';
+import { EVENTS } from '@/lib/realtime';
 import { sameAspects } from '@/lib/sessionBuild';
 import { inviteCode, MAX_PLAYERS } from '@/lib/sessionConstants';
-import { controlledSeat, withLockedRoster } from '@/lib/sessions';
+import { controlledSeat, sessionWrite, staleSession, withSession } from '@/lib/sessions';
 
 import type { APIRoute } from 'astro';
 
@@ -17,12 +18,20 @@ export const POST: APIRoute = async (context) => {
   if (!userId) return new Response(null, { status: 401 });
   const code = inviteCode(context.params.code ?? '');
   if (!code) return Response.json({ error: 'Invalid invite code.' }, { status: 400 });
-  const response = await handleDeckRequest(context.request, (body) =>
-    withLockedRoster(code, async (session, tx) => {
+  return handleDeckRequest(context.request, (body) =>
+    withSession(code, EVENTS.LOBBY_UPDATED, async (session) => {
       const { action, seatId } = body;
       const { participants, hostId, status } = session;
       const host = userId === hostId;
-      const ok = () => Response.json({ ok: true });
+      const apply = async (id: string | null, data: Record<string, unknown> = {}) => {
+        const updated = await rpc<boolean>('mc_session_seat', {
+          ...sessionWrite(session, userId),
+          p_action: action,
+          p_seat: id,
+          p_data: data,
+        });
+        return updated ? Response.json({ ok: true }) : staleSession();
+      };
       if (action === 'reserve') {
         const player = controlledSeat(session, userId, seatId);
         if (!player) throw new DeckInputError('Not your seat.', {}, 403);
@@ -43,11 +52,7 @@ export const POST: APIRoute = async (context) => {
           !reserved.every((id) => cards.some((card) => card.cardId === id))
         )
           throw new DeckInputError('Only main deck cards can be protected.');
-        await tx.sessionParticipant.update({
-          where: { id: player.id },
-          data: { reserved: [...new Set<string>(reserved)] },
-        });
-        return ok();
+        return apply(player.id, { reserved: [...new Set<string>(reserved)] });
       }
       if (action !== 'request' && !host)
         throw new DeckInputError('Only the host can manage seats.', {}, 403);
@@ -65,19 +70,14 @@ export const POST: APIRoute = async (context) => {
           )
         )
           throw new DeckInputError('Choose a distinct seat name of 1–40 characters.');
-        await tx.sessionParticipant.create({
-          data: { sessionId: session.id, userId, managedName: name },
-        });
-        return ok();
+        return apply(null, { name });
       }
       const seat = participants.find(
         (p) => p.id === seatId && p.managedName && p.userId === hostId
       );
       if (!seat) throw new DeckInputError('This prepared seat is no longer available.', {}, 409);
-      const where = { id: seat.id };
       if (action === 'remove' && (status === 'draft' || status === 'drafting')) {
-        await tx.sessionParticipant.delete({ where });
-        return ok();
+        return apply(seat.id);
       }
       if (
         status !== 'building' ||
@@ -99,8 +99,7 @@ export const POST: APIRoute = async (context) => {
             {},
             409
           );
-        await tx.sessionParticipant.update({ where, data: { requestedById: userId } });
-        return ok();
+        return apply(seat.id);
       }
       const requester = seat.requestedById;
       if (
@@ -109,10 +108,7 @@ export const POST: APIRoute = async (context) => {
         participants.some((p) => p.userId === requester)
       )
         throw new DeckInputError('This request has changed. Refresh the lobby.', {}, 409);
-      if (action === 'decline') {
-        await tx.sessionParticipant.update({ where, data: { requestedById: null } });
-        return ok();
-      }
+      if (action === 'decline') return apply(seat.id);
       if (action !== 'approve') throw new DeckInputError('Unknown seat action.');
       const { deck, heroCard } = seat;
       if (
@@ -129,8 +125,7 @@ export const POST: APIRoute = async (context) => {
         );
       const pool = await loadDeckCards(
         [heroCard.id],
-        deck.cards.map((c) => c.cardId),
-        tx
+        deck.cards.map((c) => c.cardId)
       );
       // Hand off only the shared main list. The original, sideboard and notes stay with the host.
       const { data } = prepareDeck(
@@ -142,17 +137,7 @@ export const POST: APIRoute = async (context) => {
         },
         createDeckCatalog(pool, [heroCard])
       );
-      const copy = await tx.deck.create({
-        data: { ...data, userId: requester },
-        select: { id: true },
-      });
-      await tx.sessionParticipant.update({
-        where,
-        data: { userId: requester, managedName: null, requestedById: null, deckId: copy.id },
-      });
-      return ok();
+      return apply(seat.id, { name: data.name, cards: data.cards });
     })
   );
-  if (response.ok) await notifySession(code, EVENTS.LOBBY_UPDATED);
-  return response;
 };

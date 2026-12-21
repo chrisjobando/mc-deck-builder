@@ -1,4 +1,4 @@
-import { subscribeSession } from '@/lib/pusherClient';
+import { subscribeSession } from '@/lib/realtimeClient';
 import { STATUS_LABEL } from '@/lib/sessionConstants';
 
 import type { LobbyView, readLobby } from '@/components/sessions/requests';
@@ -155,7 +155,7 @@ export function watchLobby(
   }
 
   schedule();
-  const unsubscribe = subscribeSession(initial.inviteCode, update, (healthy) => {
+  const unsubscribe = subscribeSession(initial.id, update, (healthy) => {
     if (signal.aborted || healthy === subscribed) return;
     subscribed = healthy;
     schedule();

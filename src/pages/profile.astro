@@ -68,7 +68,11 @@ const collectionLabel = !profile.collectionTracking
           <h2 class="text-xl font-semibold">Account</h2>
           <p class="text-sm text-muted-foreground [overflow-wrap:anywhere]">Signed in as {profile.email}</p>
         </div>
-        <a class="mc-action" href="/api/auth/signout"><LogOut aria-hidden className="size-4" /> Sign out</a>
+        <div class="flex flex-wrap items-center gap-x-5">
+          <a class="mc-action" href="/account/change-password?callbackUrl=%2Fprofile">Change password</a>
+          <a class="mc-action" href="/api/auth/signout"><LogOut aria-hidden className="size-4" /> Sign out</a>
+        </div>
+        {Astro.url.searchParams.get('password') === 'changed' && <p class="w-full text-sm" role="status">Password updated.</p>}
       </section>
     </div>
   </div>

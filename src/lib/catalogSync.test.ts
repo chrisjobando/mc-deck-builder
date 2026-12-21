@@ -15,7 +15,7 @@ vi.mock('postgres', () => ({
     ),
 }));
 vi.mock('@/lib/builder-data', () => ({ loadDeckCatalog: () => ({ cards: [] }) }));
-vi.mock('@/lib/db', () => ({ prisma: { $disconnect: vi.fn(), $transaction: transaction } }));
+vi.mock('@/lib/db', () => ({ rpc: transaction }));
 
 const argv = process.argv;
 let artwork = '';

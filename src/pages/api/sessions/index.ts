@@ -1,8 +1,7 @@
 import { requireAuth } from '@/lib/auth';
 import { loadEncounterSets } from '@/lib/builder-data';
-import { validateScenario } from '@/lib/campaignData';
 import { campaignPlan } from '@/lib/campaigns';
-import { prisma } from '@/lib/db';
+import { rpc } from '@/lib/db';
 import { isRecord } from '@/lib/deckInput';
 import { lobbySettings } from '@/lib/lobby';
 
@@ -38,35 +37,32 @@ export const POST: APIRoute = async (context) => {
   for (let attempt = 0; attempt < 5; attempt++) {
     const inviteCode = crypto.randomUUID().slice(0, 6).toUpperCase();
     try {
-      const session = await prisma.$transaction(async (tx) => {
-        if (campaignId) {
-          const error = await validateScenario(tx, hostId, campaignId, settings.villainSetCode);
-          if (error) return error;
+      const session = await rpc<{ id: string; inviteCode: string } | { error: 404 | 409 }>(
+        'mc_session_create',
+        {
+          p_host: hostId,
+          p_code: inviteCode,
+          p_settings: settings,
+          p_campaign: campaignId ?? null,
+          p_plan: plan,
         }
-        const campaign = plan
-          ? await tx.campaign.create({
-              data: { ...plan, ownerId: hostId },
-              select: { id: true },
-            })
-          : null;
-        return tx.session.create({
-          data: {
-            ...settings,
-            campaignId: campaign?.id ?? campaignId,
-            inviteCode,
-            hostId,
-            participants: { create: { userId: hostId } },
+      );
+      if ('error' in session)
+        return Response.json(
+          {
+            error:
+              session.error === 404
+                ? 'Campaign not found.'
+                : 'Campaign progress changed. Reload to see the next scenario.',
           },
-          select: { id: true, inviteCode: true },
-        });
-      });
-      if (session instanceof Response) return session;
+          { status: session.error }
+        );
       return Response.json(
         { sessionId: session.id, inviteCode: session.inviteCode },
         { status: 201 }
       );
     } catch (error) {
-      if (!(error instanceof Error && 'code' in error && error.code === 'P2002')) throw error;
+      if (!(error instanceof Error && 'code' in error && error.code === '23505')) throw error;
     }
   }
   return Response.json({ error: 'Could not reserve a code. Try again.' }, { status: 503 });

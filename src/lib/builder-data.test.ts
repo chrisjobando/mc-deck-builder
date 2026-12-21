@@ -22,25 +22,28 @@ const db = vi.hoisted(() => ({
   cards: vi.fn(),
   create: vi.fn(),
   deck: vi.fn(),
-  facets: vi.fn(),
   heroes: vi.fn(),
   update: vi.fn(),
 }));
 
 vi.mock('@/lib/auth', () => ({ requireAuth: async () => ({ id: 'owner' }) }));
 vi.mock('@/lib/db', () => ({
-  prisma: {
-    deck: { create: db.create, findUnique: db.deck, updateManyAndReturn: db.update },
-    deckCard: { findMany: db.cards, groupBy: db.facets },
-    heroCard: { findMany: db.heroes },
-    precon: { findMany: async () => [{ heroId: '31001a' }] },
-    syncedPack: {
-      findMany: async () => [
-        { code: 'core', name: 'Core' },
-        { code: 'a', name: 'Another' },
-        { code: 'kit', name: 'Hero pack' },
-      ],
-    },
+  rpc(name: string, args: Record<string, unknown> = {}) {
+    if (name === 'mc_cards') return db.cards(args);
+    if (name === 'mc_owned_deck') return db.deck(args);
+    if (name === 'mc_save_deck') return args.p_id ? db.update(args) : db.create(args);
+    if (name === 'mc_heroes') return db.heroes(args);
+    if (name === 'mc_browse_facets')
+      return {
+        heroPacks: ['Hero pack'],
+        heroTypes: ['upgrade'],
+        releases: [
+          { code: 'core', name: 'Core' },
+          { code: 'a', name: 'Another' },
+          { code: 'kit', name: 'Hero pack' },
+        ],
+      };
+    throw new Error(name);
   },
 }));
 
@@ -129,25 +132,20 @@ beforeEach(() => {
     { id: 'dual', name: 'Dual', isMultiAspect: true },
     { id: '18001a', name: 'Exception', isMultiAspect: false },
   ]);
-  db.cards.mockImplementation(({ where }) => {
-    if (!where) return rows;
-    if (where.id) return rows.filter(({ id }) => where.id.in.includes(id));
-    if (!where.OR) return where.heroId === null ? general : heroRows;
-    const [hero, print] = where.OR;
-    if (print.name)
-      return rows.filter(
-        (row) => hero.heroId.in.includes(row.heroId) || print.name.in.includes(row.name)
-      );
-    return [...general, ...heroRows.filter((row) => row.heroId === hero.heroId)];
+  db.cards.mockImplementation(({ p_scope, p_ids = [], p_heroes = [] }) => {
+    if (p_scope === 'heroes') return heroRows;
+    if (p_scope === 'general') return general;
+    if (p_scope === 'deck') {
+      const names = rows.filter((row) => p_ids.includes(row.id)).map((row) => row.name);
+      return rows.filter((row) => p_heroes.includes(row.heroId) || names.includes(row.name));
+    }
+    return [...general, ...heroRows.filter((row) => p_heroes.includes(row.heroId))];
   });
 });
 
 it('loads general rows and complete pack facets first, then restores hero stacks without changing reprint quantities', async () => {
-  db.facets.mockResolvedValue([{ packName: 'Hero pack', type: 'upgrade' }]);
   const { cards, heroPacks, heroTypes } = await loadBrowseCards();
-  expect(db.cards).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ where: { heroId: null } })
-  );
+  expect(db.cards).toHaveBeenCalledExactlyOnceWith({ p_scope: 'general' });
   expect(heroPacks).toEqual(['Hero pack']);
   expect(heroTypes).toEqual(['upgrade']);
   expect(cards[0]).toMatchObject({
@@ -183,12 +181,13 @@ it('keeps aliases, Core ownership and starter presence separate from hero eligib
       id: '31001a',
       name: 'Suit',
       packCode: 'spdr',
+      starter: true,
       identities: [
         { identityType: 'hero_1', name: 'Suit', imageUrl: 'suit' },
         { identityType: 'alter_ego', name: 'Peni Parker', imageUrl: 'peni' },
       ],
     },
-    { id: 'core', name: 'Core hero', packCode: 'core', identities: [] },
+    { id: 'core', name: 'Core hero', packCode: 'core', identities: [], starter: false },
   ]);
   expect(await loadHeroGrid(['other'])).toMatchObject([
     { name: 'SP//dr', owned: false, starter: true, imageUrl: 'suit' },
@@ -236,17 +235,17 @@ it('matches full-catalog validation and errors, including aliases, signatures an
 });
 
 it('scopes create and merged publication reads and skips card work for metadata edits', async () => {
-  const updatedAt = new Date('2026-01-01');
+  const updatedAt = new Date('2026-01-01').toISOString();
   db.create.mockResolvedValue({ id: 'saved', updatedAt });
   db.deck.mockResolvedValue({ ...draft, userId: 'owner', updatedAt });
-  db.update.mockResolvedValue([{ updatedAt }]);
+  db.update.mockResolvedValue({ updatedAt });
   expect((await POST(context('POST', draft))).status).toBe(201);
-  expect(db.create.mock.calls[0][0].data.cards).toEqual([
+  expect(db.create.mock.calls[0][0].p_data.cards).toEqual([
     { cardId: 'b', quantity: 2 },
     draft.cards[2],
   ]);
   expect((await PUT(context('PUT', { isPublic: true }))).status).toBe(204);
-  const ids = db.cards.mock.calls.flatMap(([{ where }]) => (where.id ? [where.id.in] : []));
+  const ids = db.cards.mock.calls.map(([{ p_ids }]) => p_ids);
   expect(ids).toEqual([
     ['a', 'b', 'lead', 'side'],
     ['a', 'b', 'lead', 'side'],

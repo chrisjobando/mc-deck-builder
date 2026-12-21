@@ -29,7 +29,9 @@ pnpm-debug.log*
 !.vscode/settings.json
 !.vscode/extensions.json
 
-/src/generated/prisma
+supabase/.temp/
+supabase/.branches/
+supabase/.env*
 
 # TypeScript build cache
 *.tsbuildinfo

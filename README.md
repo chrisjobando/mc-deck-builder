@@ -9,29 +9,28 @@ Build Marvel Champions decks for 1–4 players using the cards you own. Import a
 - **Astro 7** (SSR, Vercel adapter) + **React 19**
 - **Tailwind CSS v4**
 - **[Obando UI](https://github.com/chrisjobando/obando-ui)** — shared CSS, local fonts and themes; Astro and React own the interactions
-- **Prisma** + **Supabase** (PostgreSQL)
-- **Auth.js (`@auth/core`)** — Google & Discord OAuth
+- **Supabase** — Postgres, versioned SQL functions, Auth (email/password, Google and Discord) and Realtime Broadcast
+- **pnpm** — pinned in `package.json`; commit `pnpm-lock.yaml` when changing dependencies
 
 ## Getting Started
 
-Use Node.js 22.23.4 or later in the 22.x line, or Node.js 24+. For a new database, [enable the `vector` extension](prisma/enable-pgvector.sql) before running `pnpm exec prisma db push`. The schema retains the `vector(768)` column on `document_chunks` to preserve existing rules data.
+Use Node.js 22.23.4 or later in the 22.x line, or Node.js 24+, with pnpm 10.33.1. Use a Supabase project with the [SQL migrations](supabase/migrations) applied. **Do not run the baseline on an existing database.** See [Database migrations](#database-migrations) first.
 
 ```sh
 pnpm install --frozen-lockfile
 cp .env.example .env   # fill in your credentials
-pnpm exec prisma generate
 pnpm dev
 ```
 
-Register `http://localhost:4321/api/auth/callback/google` and `http://localhost:4321/api/auth/callback/discord` with their respective providers. Use the same paths with your HTTPS origin in production. Keep `AUTH_SECRET` stable across deployments to preserve existing sessions.
+For a disposable local Supabase stack, configure Docker and run `pnpm exec supabase start` separately. Use its local API URL and keys in `.env`. In `supabase/config.jsonc`, enable only the OAuth providers you have configured locally. Hosted projects use the provider settings in Supabase, not the local CLI settings. After populating a development catalog, check `/browse` and `/heroes`.
 
-Production builds on Vercel from `main` using Astro, Node.js 24 and `pnpm build`. Configure the variables in `.env.example` for Production only. The Google and Discord redirect URIs are `https://mcdeckbuilder.chrisobando.dev/api/auth/callback/google` and `https://mcdeckbuilder.chrisobando.dev/api/auth/callback/discord`. The build generates Prisma Client but does not update the database or sync the catalog.
+Vercel builds from `main` using Astro, `pnpm install --frozen-lockfile` and `pnpm build`. Installation, tests and builds do not migrate, link, seed or sync a database. Use a separate project for preview data. Do not push a cutover to `main` until the database, provider redirects and production settings are ready.
 
 Run `pnpm test` to run the Vitest unit tests and the Node.js auth suite without a database or OAuth credentials. To run just one suite, use `pnpm exec vitest run` or `pnpm exec tsx --test scripts/auth.test.ts`.
 
 ### Deck builder release checks
 
-Run `pnpm lint`, `pnpm exec tsc --noEmit`, `pnpm format:check`, `pnpm test`, `pnpm exec prisma validate` and `pnpm build`. For a Windows symlink error, use a clean copy, run `pnpm install --frozen-lockfile --config.node-linker=hoisted` and retry the build.
+Run `pnpm lint`, `pnpm exec tsc --noEmit`, `pnpm format:check`, `pnpm test` and `pnpm build`. Tests replay the migrations in disposable PostgreSQL with pgvector and stand-ins for managed Supabase objects. For a Windows symlink error, use a clean copy, run `pnpm install --frozen-lockfile --config.node-linker=hoisted` and retry the build.
 
 Check the following at desktop and phone widths. A local demo with browser storage can verify the controls and calculations, but not OAuth, database persistence or who can access a saved deck. Use a disposable test deck and a test account for those checks.
 
@@ -45,17 +44,43 @@ Check the following at desktop and phone widths. A local demo with browser stora
 
 ## Environment Variables
 
-| Variable                                      | Description                               |
-| --------------------------------------------- | ----------------------------------------- |
-| `DATABASE_URL`                                | Supabase PostgreSQL connection string     |
-| `AUTH_SECRET`                                 | Random secret for Auth.js session signing |
-| `AUTH_TRUST_HOST`                             | Set to `true`                             |
-| `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET`       | Google OAuth credentials                  |
-| `AUTH_DISCORD_ID` / `AUTH_DISCORD_SECRET`     | Discord OAuth credentials                 |
-| `PUSHER_APP_ID` / `PUSHER_SECRET`             | Optional server-only Pusher credentials   |
-| `PUBLIC_PUSHER_KEY` / `PUBLIC_PUSHER_CLUSTER` | Optional browser channel configuration    |
+| Variable                          | Description                                                                                    |
+| --------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `PUBLIC_SUPABASE_URL`             | Project API URL, not a Postgres connection string                                              |
+| `PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser-safe project key for Auth and Realtime                                                 |
+| `SUPABASE_SECRET_KEY`             | Server-only API key for the app's SQL functions and Broadcast. Never prefix it with `PUBLIC_`. |
+| `PUBLIC_TURNSTILE_SITE_KEY`       | Optional public widget key. Configure the matching secret in Supabase Auth, not in the app.    |
+| `DATABASE_URL`                    | Maintenance scripts only: card sync and missing-art report. Not used by the deployed app.      |
 
-For live session updates, set all four Pusher values for the same app, or omit all four to use polling. Never expose the server secret to the browser. Channel messages are invalidations, not deck lists.
+Set the first three variables from the same Supabase project. Starter sync and training also use that project's API; verify it matches the catalog database before operating on it. The web server never needs a Postgres pooler connection.
+
+### Database migrations
+
+Create changes with `pnpm exec supabase migration new <name>`. Commit the timestamped SQL in `supabase/migrations`; do not edit applied files. Review SQL and run `pnpm exec vitest run src/lib/db/migrations.test.ts src/lib/gameData.test.ts` offline. Validate against a disposable Supabase stack before rollout. The pinned CLI targets local by default; `--remote` selects a linked project. Confirm the project reference, back up the database and obtain approval before **any** remote write, including history repair.
+
+1. **Empty project:** preview `pnpm exec supabase db push --dry-run --skip-vault --remote`. The first migration creates the 1.0.0 schema, including pgvector, rules documents, chunks, and `embedding vector(768)`. Apply all pending migrations in order only after review.
+2. **Existing 1.0.0 project:** inspect `pnpm exec supabase migration list --remote` and compare the public schema against `20261221000000_baseline.sql` on a restored copy first. Check enum values, IDs, constraints, column types, existing RLS and pgvector. Stop on drift or conflicting history. If the schema matches and the baseline is unrecorded, use `pnpm exec supabase migration repair 20261221000000 --status applied --remote` with approval. This records history only. Never reset or recreate existing tables.
+3. **Deploy changes:** preview `pnpm exec supabase db push --dry-run --skip-vault --remote` again. On an existing project, the baseline must **not** be pending. After approval use `pnpm exec supabase db push --skip-vault --remote` and review history again. No catalog sync is required for an existing populated database.
+
+### Account and Realtime cutover
+
+1. Configure [Google](https://supabase.com/docs/guides/auth/social-login/auth-google) and [Discord](https://supabase.com/docs/guides/auth/social-login/auth-discord) in Supabase Auth. Add the Supabase provider callback (`https://<project-ref>.supabase.co/auth/v1/callback`) at both providers. Keep the old direct callbacks during the rollback window. In Supabase URL Configuration, set the site origin and allowlist `/api/auth/callback/google` and `/api/auth/callback/discord` as exact URLs on that origin, e.g. `https://mcdeckbuilder.chrisobando.dev/api/auth/callback/google`. For local testing the app origin is `http://localhost:4321`.
+2. Existing users sign in again. The server verifies the Supabase user and matching provider identity. A verified, unique email can link a non-admin profile once. The `user_auth_links` table maps the Auth UUID to the original application ID; decks, ownership, collections and history keep their existing IDs. Changed emails never move an existing link. For administrators, ambiguous matches or missing verification, independently verify both identities and review the exact `user_id` and `auth_user_id` pair before an approved insert into `public.user_auth_links`. Never bulk-link by email, overwrite a link or reset account data.
+3. Enable Realtime with private channels. The browser's publishable key permits only receipt of Broadcast notifications on opaque room UUID topics via the supplied policy; it does not authenticate membership. Keep public channels disabled on a dedicated project. No table replication or browser access to application tables is needed. The server publishes empty invalidations; only authorized member requests return session data. Polling continues on disconnect.
+4. Complete [email setup](#email-and-password) before production. Verify all three sign-ins, a returning profile and an admin, a private deck, a two-account lobby, a handoff and an existing campaign. Keep the 1.0.0 deployment and its original environment available for rollback. Stop writes during cutover; if validation fails restore the previous deployment and provider settings, preserve new links and investigate before applying any corrective migration.
+
+### Email and password
+
+Choose **Create an account**, enter a display name, email and password, then enter the code from the verification email. Use the original tab to continue a pending invite. **Resend code** requests another message. Codes expire after 15 minutes. No Google or Discord account is required.
+
+Use **Forgot password?** to request a reset code, then enter it with the new password. Sign in again after resetting. To change an existing password, use **Profile & settings → Change password**. If you previously used Google or Discord, sign in with that provider once after the migration, then use recovery with its confirmed email to set a password. Password sign-in uses the existing Supabase user ID link only. Only signup confirmation or a verified social callback can establish a new link.
+
+Local Supabase uses the settings in `supabase/config.jsonc` and the local mail inbox. Hosted projects must be configured separately:
+
+1. Enable signups, the email provider, **Confirm email**, secure password changes and current-password verification. Set a minimum of 12 characters and an eight-digit code lifetime of 900 seconds. Use the correct application origin as Site URL.
+2. In Supabase Auth, set **Confirm signup** and **Reset password** to the [confirmation](supabase/templates/confirmation.html) and [recovery](supabase/templates/recovery.html) templates. They use `{{ .Token }}`; the links only open forms and never consume codes. Default link-only templates will not work with these forms.
+3. Configure [Resend SMTP](https://resend.com/docs/send-with-supabase-smtp) in Supabase after verifying the sender domain and checking the plan's domain allowance. Suggested sender: `MC Deckbuilder <noreply@mcdeckbuilder.chrisobando.dev>`. Use `smtp.resend.com`, port `465`, username `resend`, and a scoped Resend API key as the SMTP password. Keep that key out of the web app. The default Supabase mailer is restricted to project team addresses.
+4. Review Supabase Auth rate limits: local defaults here are 60 seconds between messages, 30 emails/hour, 30 signup/sign-in requests and 30 verification attempts per five minutes per IP. Hosted limits are independent; server-rendered requests can share an outbound IP. To add [Turnstile](https://supabase.com/docs/guides/auth/auth-captcha), configure its secret in Supabase Auth and its public site key in the matching deployment together. Verify registration, delivery, expiry, resend, recovery and social-account linking on a nonproduction project.
 
 ## Commands
 
@@ -97,8 +122,6 @@ Use **Filters** to narrow history and **Performance → Group by** to compare re
 
 Expand a result and choose **Log rematch** to start a manual entry with the same heroes, aspects and encounter setup. It starts with today’s date, no result and empty notes. It does not reuse the previous session or copy anyone’s saved deck.
 
-Database setup: review the Prisma schema diff and apply the `games` and `game_players` tables with approval. After `pnpm exec prisma db push`, run `pnpm exec prisma db execute --file prisma/enable-game-rls.sql` and `pnpm exec prisma generate` before deployment. The app uses authenticated server routes, not direct Supabase client policies. The server database role must own these tables or have permission to bypass row-level security.
-
 ### Campaigns
 
 Open **Games → Campaigns → New campaign** and choose a box. Name the run to distinguish it from other plays of the same box. For **Fear No Evil**, select villains in play order; select a villain again to remove it. Kingpin is always last.
@@ -108,8 +131,6 @@ Choose **Log attempt** to record the current scenario. A loss counts as an attem
 **Archive** hides a campaign from the list for this account in this browser. Use **Show archived → Restore** to bring it back. Archiving never deletes games or changes campaign progress.
 
 For group play, choose **New multiplayer session** from a campaign, or start or resume a campaign in **Multiplayer → New session**. The host logs the completed session once. Only the owner sees the campaign; teammates see the shared game and notes. If another game has already advanced the campaign, the older session can still be logged separately.
-
-Database setup: review and apply the Prisma diff with approval, then run `pnpm exec prisma db execute --file prisma/enable-campaign-rls.sql` and `pnpm exec prisma generate`. Existing games and sessions have no campaign by default.
 
 ## Multiplayer lobby
 
@@ -132,8 +153,6 @@ As host, use **Add seat** in the lobby or draft to name each extra player. The l
 Use **Build deck** in the lineup or **Switch deck** in the builder. Each seat has its own deck in your library. You can import a list, use a starter or build from scratch. Choose **Save & switch** to keep pending changes. If a save is already running, switching waits for it. Nobody else needs an account if you manage all the decks.
 
 To hand off a saved seat during building, give your friend the invite code. Even at a full table they can sign in, choose **Join**, select the seat and **Request seat**. Review their display name and the deck in the lobby, then approve or decline. They choose **Check approval** to enter. Approval gives them a private copy of the main deck, not your sideboard or strategy. Your original stays in your library and is no longer linked to that seat. The new player contributes their own collection according to the session settings.
-
-Database setup: after reviewing and applying the Prisma schema with approval, enable server-only participant access with `pnpm exec prisma db execute --file prisma/enable-seat-rls.sql` and regenerate Prisma Client. The server role must own the table or bypass RLS.
 
 ### Live hero draft
 
@@ -241,7 +260,7 @@ For databases synced before the Spider-Woman fix, preview `pnpm db:sync --pack t
 
 For an existing catalog missing SP//dr, preview `pnpm db:sync --pack spdr --dry-run` and apply the approved sync. The pack feed omits Peni Parker, so the script also fetches her individual card and its permanent upgrade. Preview just that hero’s starter with `pnpm db:sync-precons --hero 31001a --dry-run` before running the same command without `--dry-run`.
 
-When upgrading an existing catalog to player side scheme threat, apply the reviewed `deck_cards` schema additions and regenerate Prisma Client first. Preview `pnpm db:sync --only deck --pack angel --pack bp --pack deadpool --pack elektra --pack fne --pack hercules --pack iceman --pack jj --pack jubilee --pack magneto --pack ncrawler --pack next_evol --pack psylocke --pack silk --pack x23 --dry-run`. Explicit pack codes revisit unchanged packs without forcing every card to update. Confirm the target and changes before running without `--dry-run`.
+When upgrading an existing catalog to player side scheme threat, verify the `deck_cards` schema first. Preview `pnpm db:sync --only deck --pack angel --pack bp --pack deadpool --pack elektra --pack fne --pack hercules --pack iceman --pack jj --pack jubilee --pack magneto --pack ncrawler --pack next_evol --pack psylocke --pack silk --pack x23 --dry-run`. Explicit pack codes revisit unchanged packs without forcing every card to update. Confirm the target and changes before running without `--dry-run`.
 
 - `GET /api/precons/{heroId}` returns the starter's aspects, chosen cards and source decklist ID, or 404 if there is no curated list.
 - `POST /api/decks/import` accepts JSON with `input` (a MarvelCDB decklist ID, `/decklist/view/` or `/deck/view/` URL, or one card per line). For text, provide `heroCardId` and `aspects`, e.g. `{"input":"2x Clear the Area","heroCardId":"01001a","aspects":["Justice"]}`. The response contains `deckId` for a new private deck. Unknown or ambiguous names must be resolved before a deck is created.
@@ -262,8 +281,8 @@ Use native controls with the shared classes, e.g. `<button type="button" class="
 | Overlays | Use the Radix wrappers in `src/components/ui` for dialogs, menus, tooltips and popovers, and the Vaul drawer on mobile. Label each dialog, preserve Escape and focus return, and share filter state across widths as in `/browse`. |
 | Feedback | Use `ob-notice` with `role="status"` for results and `ErrorAlert` for failures. Keep recovery actions accessible outside live regions.                                                                                             |
 
-Auth.js uses `/account/signin`, `/account/signout` and `/account/error` for presentation. Keep links, form actions, provider callbacks and CSRF handling under `/api/auth`.
+Supabase Auth uses `/account/signin`, `/account/signout` and `/account/error` for presentation. Keep links, form actions, PKCE callbacks and CSRF handling under `/api/auth`.
 
 - [Copilot instructions](.github/copilot-instructions.md) cover project conventions and database workflows. Review and accept [the Copilot app configuration](.github/github-app.yml) to use its manual commands. Nothing runs automatically. The sync preview reads the configured database and calls MarvelCDB.
-- In VS Code, open **Extensions: Show Recommended Extensions** for [the workspace recommendations](.vscode/extensions.json). Astro and Tailwind CSS IntelliSense help with templates and design tokens, Prisma supports schema editing, and ESLint and Prettier power the existing save actions.
+- In VS Code, open **Extensions: Show Recommended Extensions** for [the workspace recommendations](.vscode/extensions.json). Astro and Tailwind CSS IntelliSense help with templates and design tokens, and ESLint and Prettier power the existing save actions.
 - For UI work, use Playwright to check card filters, overlays and hero pages at desktop and mobile widths, in both themes and with reduced motion.

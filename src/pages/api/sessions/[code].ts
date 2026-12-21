@@ -1,22 +1,23 @@
 import { requireAuth } from '@/lib/auth';
 import { loadEncounterSets } from '@/lib/builder-data';
-import { prisma } from '@/lib/db';
+import { rpc } from '@/lib/db';
 import { lobbySettings } from '@/lib/lobby';
-import { EVENTS, notifySession } from '@/lib/pusher';
+import { EVENTS, notifySession } from '@/lib/realtime';
 import { kitHeroes } from '@/lib/sessionBuild';
 import { inviteCode } from '@/lib/sessionConstants';
-import { getSessionByCode, lobbySnapshot } from '@/lib/sessions';
+import { getSessionByCode, lobbySnapshot, sessionWrite, staleSession } from '@/lib/sessions';
 
 import type { APIContext, APIRoute } from 'astro';
 
 export const DELETE: APIRoute = async (context) => {
   const session = await authorizedSession(context, true);
   if (session instanceof Response) return session;
-  await prisma.$transaction([
-    prisma.sessionParticipant.deleteMany({ where: { sessionId: session.id } }),
-    prisma.session.delete({ where: { id: session.id } }),
-  ]);
-  await notifySession(session.inviteCode, EVENTS.LOBBY_UPDATED);
+  const deleted = await rpc<boolean>('mc_session_host', {
+    ...sessionWrite(session, session.viewerId),
+    p_action: 'delete',
+  });
+  if (!deleted) return staleSession();
+  await notifySession(session.id, EVENTS.LOBBY_UPDATED);
   return Response.json({ success: true });
 };
 
@@ -74,13 +75,15 @@ export const PATCH: APIRoute = async (context) => {
       { error: 'The campaign sets the villain for this session.' },
       { status: 409 }
     );
-  const result = await prisma.session.updateMany({
-    where: { id: session.id, hostId: session.hostId, status: 'draft' },
-    data: settings,
-  });
-  if (!result.count)
+  if (session.status !== 'draft')
     return Response.json({ error: 'Settings can only be changed in the lobby.' }, { status: 409 });
-  await notifySession(session.inviteCode, EVENTS.LOBBY_UPDATED);
+  const updated = await rpc<boolean>('mc_session_host', {
+    ...sessionWrite(session, session.viewerId),
+    p_action: 'settings',
+    p_data: settings,
+  });
+  if (!updated) return staleSession();
+  await notifySession(session.id, EVENTS.LOBBY_UPDATED);
   return Response.json({ inviteCode: session.inviteCode });
 };
 

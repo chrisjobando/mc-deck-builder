@@ -3,17 +3,10 @@
 /// <reference types="astro/client" />
 
 interface ImportMetaEnv {
-  readonly AUTH_DISCORD_ID: string;
-  readonly AUTH_DISCORD_SECRET: string;
-  readonly AUTH_GOOGLE_ID: string;
-  readonly AUTH_GOOGLE_SECRET: string;
-  readonly AUTH_SECRET: string;
-  readonly AUTH_TRUST_HOST: string;
-  readonly DATABASE_URL: string;
-  readonly PUBLIC_PUSHER_CLUSTER?: string;
-  readonly PUBLIC_PUSHER_KEY?: string;
-  readonly PUSHER_APP_ID?: string;
-  readonly PUSHER_SECRET?: string;
+  readonly PUBLIC_SUPABASE_PUBLISHABLE_KEY: string;
+  readonly PUBLIC_SUPABASE_URL: string;
+  readonly PUBLIC_TURNSTILE_SITE_KEY?: string;
+  readonly SUPABASE_SECRET_KEY: string;
 }
 
 interface ImportMeta {

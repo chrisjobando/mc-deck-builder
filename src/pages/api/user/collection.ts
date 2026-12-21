@@ -1,9 +1,11 @@
 import { requireAuth } from '@/lib/auth';
-import { prisma } from '@/lib/db';
+import { rpc } from '@/lib/db';
 import { isRecord } from '@/lib/deckInput';
 import { collectionCodes } from '@/lib/packs';
 
 import type { APIRoute } from 'astro';
+
+import type { CollectionSettings } from '@/lib/packs';
 
 export const PUT: APIRoute = async (context) => {
   const user = await requireAuth(context);
@@ -27,13 +29,13 @@ export const PUT: APIRoute = async (context) => {
     return Response.json({ error: 'Choose products from the current catalog.' }, { status: 400 });
   }
 
-  const result = await prisma.user.update({
-    where: { id: user.id },
-    data: {
+  const result = await rpc<CollectionSettings | null>('mc_update_collection', {
+    p_user_id: user.id,
+    p_collection: {
       ownedPacks: codes,
       ...(settings && { collectionTracking: settings.collectionTracking === true }),
     },
-    select: { ownedPacks: true, collectionTracking: true },
   });
+  if (!result) return new Response(null, { status: 401 });
   return Response.json(result);
 };

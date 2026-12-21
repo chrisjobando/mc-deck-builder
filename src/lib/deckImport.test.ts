@@ -259,13 +259,21 @@ it('checks the hero kit and combined deck and sideboard copies without changing 
         ...options,
         id: 'saved',
         isPublic: false,
-        updatedAt: new Date(),
+        updatedAt: new Date().toISOString(),
         cards: [{ cardId: 'a', quantity: 1 }],
         sideboard: [{ cardId: 'b', quantity: 2 }],
       },
     ],
     heroes: [
-      { ...hero, aliases: [], imageUrl: null, packCode: 'other', packName: 'Other', slug: 'test' },
+      {
+        ...hero,
+        aliases: [],
+        imageUrl: null,
+        packCode: 'other',
+        packName: 'Other',
+        slug: 'test',
+        starter: false,
+      },
     ],
   };
   expect(summarizeDecks(library)[0].ownership).toBeNull();
@@ -332,7 +340,7 @@ describe('deck imports', () => {
     const deck = {
       ...data,
       id: 'saved',
-      updatedAt: new Date(),
+      updatedAt: new Date().toISOString(),
       sideboard: [{ cardId: 'd', quantity: 1 }],
     };
     const summaries = summarizeDecks({
@@ -347,6 +355,7 @@ describe('deck imports', () => {
           ...hero,
           aliases: [],
           slug: 'spider-man',
+          starter: false,
           imageUrl: null,
           packCode: 'core',
           packName: 'Core',

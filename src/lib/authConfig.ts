@@ -1,65 +1,69 @@
-import Discord from '@auth/core/providers/discord';
-import Google from '@auth/core/providers/google';
+import { createServerClient, parseCookieHeader } from '@supabase/ssr';
 
-import { prisma } from '@/lib/db';
+import type { APIContext } from 'astro';
 
-import type { AuthConfig } from '@auth/core';
+export const AUTH_PATH = '/api/auth';
 
-declare module '@auth/core/jwt' {
-  interface JWT {
-    dbUserId?: string;
-  }
+export const MIN_PASSWORD_LENGTH = 12;
+
+export const PROVIDERS = [
+  { id: 'google', name: 'Google' },
+  { id: 'discord', name: 'Discord' },
+] as const;
+
+export function authClient({ cookies, request, url }: APIContext) {
+  const jar = new Map(
+    parseCookieHeader(request.headers.get('cookie') ?? '').map(({ name, value }) => [name, value])
+  );
+  return createServerClient(
+    import.meta.env.PUBLIC_SUPABASE_URL,
+    import.meta.env.PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    {
+      cookieOptions: { name: cookieName(url, 'session'), ...cookieOptions(url) },
+      cookies: {
+        encode: 'tokens-only',
+        getAll: () => Array.from(jar, ([name, value]) => ({ name, value })),
+        setAll(updates, headers) {
+          if (Object.keys(headers).length) refreshHeaders.set(request, headers);
+          for (const { name, value, options } of updates) {
+            if (options.maxAge === 0) jar.delete(name);
+            else jar.set(name, value);
+            cookies.set(name, value, { ...options, ...cookieOptions(url) });
+          }
+        },
+      },
+    }
+  ).auth;
 }
 
-export const authConfig = {
-  basePath: '/api/auth',
-  pages: { signIn: '/account/signin', signOut: '/account/signout', error: '/account/error' },
-  secret: import.meta.env.AUTH_SECRET,
-  trustHost:
-    import.meta.env.AUTH_TRUST_HOST === undefined
-      ? import.meta.env.DEV || Boolean(import.meta.env.VERCEL)
-      : import.meta.env.AUTH_TRUST_HOST === 'true',
-  providers: [
-    Google({
-      clientId: import.meta.env.AUTH_GOOGLE_ID,
-      clientSecret: import.meta.env.AUTH_GOOGLE_SECRET,
-    }),
-    Discord({
-      clientId: import.meta.env.AUTH_DISCORD_ID,
-      clientSecret: import.meta.env.AUTH_DISCORD_SECRET,
-    }),
-  ],
-  callbacks: {
-    jwt: async ({ token, user }) => {
-      if (user) {
-        if (user.image) token.picture = user.image;
-        if (user.name) token.name = user.name;
-        const email = token.email;
-        if (email) {
-          const dbUser = await prisma.user.upsert({
-            where: { email },
-            // Provider details seed new accounts; returning players own their profile.
-            update: {},
-            create: {
-              email,
-              name: user.name ?? null,
-              image: user.image ?? null,
-            },
-            select: { id: true },
-          });
-          token.dbUserId = dbUser.id;
-        }
-      }
-      return token;
-    },
-    session: ({ session, token }) => ({
-      ...session,
-      user: {
-        ...session.user,
-        id: token.dbUserId ?? token.sub,
-        image: token.picture ?? session.user?.image ?? null,
-        name: token.name ?? session.user?.name ?? null,
-      },
-    }),
-  },
-} satisfies AuthConfig;
+export function callbackPath(requested: unknown, url: URL) {
+  if (typeof requested !== 'string' || !URL.canParse(requested, url.origin)) return '/';
+  const target = new URL(requested, url.origin);
+  if (target.origin !== url.origin || !/^\/(?!\/)/.test(target.pathname)) return '/';
+  const path = target.pathname + target.search + target.hash;
+  return encodeURIComponent(path).length <= 3000 ? path : '/';
+}
+
+export function cookieName(url: URL, key: 'csrf' | 'email' | 'return' | 'session') {
+  return `${url.protocol === 'https:' ? '__Host-' : ''}mc-${key}`;
+}
+
+export function cookieOptions(url: URL) {
+  return { httpOnly: true, path: '/', sameSite: 'lax' as const, secure: url.protocol === 'https:' };
+}
+
+export function formToken({ cookies, url }: APIContext) {
+  const name = cookieName(url, 'csrf');
+  const existing = cookies.get(name)?.value;
+  const token = existing && /^[0-9a-f-]{36}$/.test(existing) ? existing : crypto.randomUUID();
+  cookies.set(name, token, { ...cookieOptions(url), maxAge: 3600 });
+  return token;
+}
+
+export function hasSession({ cookies, url }: APIContext) {
+  const name = cookieName(url, 'session');
+  return cookies.has(name) || cookies.has(`${name}.0`);
+}
+
+// Endpoint responses and Astro pages both need the SDK's refresh/cache headers.
+export const refreshHeaders = new WeakMap<Request, Record<string, string>>();

@@ -6,21 +6,18 @@ import PageShell from '@/layouts/PageShell.astro';
 import { getUser } from '@/lib/auth';
 import { loadHeroList } from '@/lib/builder-data';
 import { signInWithReturn } from '@/lib/clientFetch';
-import { prisma } from '@/lib/db';
+import { rpc } from '@/lib/db';
 import { ALWAYS_OWNED_CODES } from '@/lib/packs';
 
 import { version } from '../../package.json';
 
 const viewer = getUser(Astro);
-const [user, heroes, cardCount, recent] = await Promise.all([
+const [user, heroes, { cardCount, recent }] = await Promise.all([
   viewer,
   loadHeroList(),
-  prisma.deckCard.count({ where: { heroId: null } }),
-  viewer.then((player) => player?.id ? prisma.deck.findFirst({
-    where: { userId: player.id },
-    orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
-    select: { id: true, name: true },
-  }) : null),
+  viewer.then((player) => rpc<{ cardCount: number; recent: { id: string; name: string } | null }>(
+    'mc_home', { p_owner: player?.id ?? null }
+  )),
 ]);
 if (user?.id) Astro.response.headers.set('Cache-Control', 'private, no-store');
 const core = heroes.filter(hero => hero.packCode && ALWAYS_OWNED_CODES.has(hero.packCode));
@@ -78,7 +75,7 @@ const featured = core.filter(hero => hero.imageUrl).slice(0, 3);
     </div>
   </section> : <p class="ob-notice mt-6 bg-card" role="status">Core Set heroes are not available yet.</p>}
   <footer class="mt-8 text-sm text-muted-foreground">
-    <a class="mc-action" href={`https://github.com/chrisjobando/mc-deck-builder/releases/tag/v${version}`}>
+    <a class="mc-action" href="https://github.com/chrisjobando/mc-deck-builder/releases">
       MC Deckbuilder v{version}
     </a>
   </footer>
