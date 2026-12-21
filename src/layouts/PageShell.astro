@@ -18,7 +18,10 @@ const { description, title } = Astro.props;
     <slot />
   </main>
   <footer class="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 pb-6 text-sm text-muted-foreground">
-    <a class="mc-action" href="/privacy">Privacy policy</a>
+    <div class="flex flex-wrap gap-x-6 gap-y-2">
+      <a class="mc-action" href="/privacy">Privacy policy</a>
+      <a class="mc-action" href="/terms">Terms of use</a>
+    </div>
     <a class="mc-action" href="https://github.com/chrisjobando/mc-deck-builder/releases">
       MC Deckbuilder v{version}
     </a>

@@ -49,6 +49,7 @@ test('Astro serves the account routes without a Supabase connection', async (t) 
   assert.match(signIn.headers.get('cache-control') ?? '', /no-store/);
   const html = await signIn.text();
   assert.match(html, /href="\/privacy"[^>]*>Privacy policy<\/a>/);
+  assert.match(html, /href="\/terms"[^>]*>Terms of use<\/a>/);
   assert.equal(authForm(html, '/api/auth/signin/email').callbackUrl, '/heroes');
   for (const action of ['signup', 'verify', 'forgot-password', 'reset-password']) {
     const page = await fetch(`${origin}/account/${action}?callbackUrl=%2Fdecks`);
@@ -56,6 +57,7 @@ test('Astro serves the account routes without a Supabase connection', async (t) 
     assert.match(page.headers.get('cache-control') ?? '', /no-store/);
     const accountHtml = await page.text();
     assert.match(accountHtml, /href="\/privacy"[^>]*>Privacy policy<\/a>/);
+    assert.match(accountHtml, /href="\/terms"[^>]*>Terms of use<\/a>/);
     assert.equal(authForm(accountHtml, `/api/auth/${action}`).callbackUrl, '/decks');
   }
   const privacy = await fetch(`${origin}/privacy`, { redirect: 'manual' });
@@ -64,7 +66,25 @@ test('Astro serves the account routes without a Supabase connection', async (t) 
   const policy = await privacy.text();
   assert.match(policy, /<h1\b[^>]*>Privacy policy<\/h1>/);
   assert.match(policy, /<footer\b[^>]*>[\s\S]*href="\/privacy"/);
-  assert.doesNotMatch(policy, /<form\b|challenges\.cloudflare\.com|mailto:/);
+  assert.match(policy, /<footer\b[^>]*>[\s\S]*href="\/terms"/);
+  assert.match(policy, /href="mailto:obando-app-support@googlegroups\.com"/);
+  assert.match(policy, /no self-service account-deletion control/);
+  assert.match(
+    policy,
+    /Contacting support does not automatically delete your account or shared content\./
+  );
+  assert.doesNotMatch(
+    policy,
+    /<form\b|challenges\.cloudflare\.com|no dedicated private privacy-request/
+  );
+  const terms = await fetch(`${origin}/terms`, { redirect: 'manual' });
+  assert.equal(terms.status, 200);
+  assert.equal(terms.headers.get('location'), null);
+  const conditions = await terms.text();
+  assert.match(conditions, /<h1\b[^>]*>Terms of use<\/h1>/);
+  assert.match(conditions, /href="\/privacy"[^>]*>Privacy policy<\/a>/);
+  assert.match(conditions, /href="mailto:obando-app-support@googlegroups\.com"/);
+  assert.doesNotMatch(conditions, /<form\b|challenges\.cloudflare\.com/);
   for (const action of [
     'signup',
     'signin/email',
