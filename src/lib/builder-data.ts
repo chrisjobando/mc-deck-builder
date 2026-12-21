@@ -146,6 +146,30 @@ export async function loadBuilderData() {
   return { heroOptions, cardPool };
 }
 
+export async function loadBuilderHero(id: string) {
+  const record = await prisma.heroCard.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      name: true,
+      health: true,
+      isMultiAspect: true,
+      packName: true,
+      identities: { orderBy: { identityType: 'asc' }, omit: { dataHash: true, heroId: true } },
+      precon: { select: { aspects: true, cards: true } },
+    },
+  });
+  if (!record?.identities.length) return null;
+  const { precon, ...hero } = record;
+  return {
+    hero: { ...hero, name: displayHeroName(hero) },
+    precon:
+      precon && isDeckJson(precon.cards)
+        ? { aspects: precon.aspects, cards: precon.cards }
+        : undefined,
+  };
+}
+
 export async function loadBuilderPool(heroId?: string) {
   return loadCards(heroId ? { OR: [{ heroId }, { heroId: null, setType: null }] } : undefined);
 }

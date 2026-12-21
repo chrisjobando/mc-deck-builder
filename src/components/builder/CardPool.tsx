@@ -1,13 +1,13 @@
 import { Layers, Search, SlidersHorizontal } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 
 import CardPeek from '@/components/builder/CardPeek';
 import PoolDetails from '@/components/builder/PoolDetails';
 import { PoolRow } from '@/components/builder/PoolRow';
-import AspectChip from '@/components/cards/AspectChip';
 import AspectMark from '@/components/cards/AspectMark';
 import CardGrid from '@/components/cards/CardGrid';
 import { useCardPickup } from '@/components/cards/useCardPickup';
+import { Button } from '@/components/ui/button';
 import FilterResults from '@/components/ui/FilterResults';
 import { compareCardNames, formatType } from '@/lib/cardFormatting';
 import { countOwned, matchesPoolFilters, POOL_COSTS } from '@/lib/cardPool';
@@ -20,6 +20,8 @@ import {
 } from '@/lib/deckRules';
 import { cn, WARLOCK_ID } from '@/lib/utils';
 
+import type { ReactNode } from 'react';
+
 import type { Peek } from '@/components/builder/CardPeek';
 import type { PoolSelection } from '@/components/builder/PoolDetails';
 import type { Target, useDeckBuilder } from '@/components/builder/useDeckBuilder';
@@ -30,6 +32,7 @@ import type { TeamCard } from '@/lib/sessionBuild';
 
 export default function CardPool({
   builder,
+  changePick,
   hero,
   kit,
   onChange,
@@ -41,13 +44,18 @@ export default function CardPool({
 }: Props) {
   const { dispatch, draft, saving, setTarget, target } = builder;
   const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const filterId = useId();
   const [expanded, setExpanded] = useState(false);
   const [ownedOnly, setOwnedOnly] = useState(tracking);
   const [peek, setPeek] = useState<Peek | null>(null);
   const [selection, setSelection] = useState<PoolSelection | null>(null);
   const pickup = useCardPickup<HTMLDivElement>(selection?.trigger);
   const [visible, setVisible] = useState(PAGE);
-  const active = filters.types.length + filters.costs.length + Number(!!filters.origin);
+  const active = [
+    filters.origin,
+    ...filters.types.map(formatType),
+    ...filters.costs.map((cost) => `Cost ${cost === 5 ? '5+' : cost}`),
+  ].filter(Boolean);
   const limit = getMaxAspects(hero);
   const selected = draft.aspects;
   const ready = selected.length === limit;
@@ -118,64 +126,74 @@ export default function CardPool({
     [loadMore]
   );
 
+  const clearFilters = (
+    <button
+      className="mc-action ml-auto shrink-0 justify-center min-w-11"
+      onClick={() => {
+        updateFilters(EMPTY_FILTERS);
+        setOwnedOnly(false);
+      }}
+      type="button"
+    >
+      <span>
+        Clear<span className={expanded ? '@max-sm:sr-only' : undefined}> filters</span>
+      </span>
+    </button>
+  );
+
+  const aspectOptions = (
+    <fieldset className="min-w-0" data-pool-aspects disabled={saving}>
+      <legend className="sr-only">Aspects</legend>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-semibold">
+          {limit === 1 ? 'Choose an aspect' : `Choose ${limit} aspects`}{' '}
+          <span className="text-sm font-normal text-muted-foreground">· Basic is included</span>
+        </p>
+        {changePick}
+        <div className="order-last flex w-full flex-wrap gap-2">
+          {[...available].map((aspect) => {
+            const active = selected.includes(aspect);
+            return (
+              <button
+                aria-pressed={active}
+                className="ob-button gap-1.5 px-2 @xl:px-4"
+                data-variant="secondary"
+                disabled={!active && limit > 1 && selected.length >= limit}
+                key={aspect}
+                onClick={() => {
+                  dispatch({ type: 'aspect', aspect, limit });
+                  updateFilters({ origin: '' });
+                }}
+                type="button"
+              >
+                <AspectMark aspect={aspect} />
+                {aspect}
+              </button>
+            );
+          })}
+        </div>
+        {!ready && onStarter && (
+          <button className="mc-action" onClick={onStarter} type="button">
+            <Layers className="size-4" />
+            Use starter deck
+          </button>
+        )}
+      </div>
+      {hero.id === WARLOCK_ID && (
+        <p className="mt-3 text-sm text-muted-foreground">
+          <strong className="text-foreground">Avatar of Life:</strong> Use equal numbers of cards
+          from all four aspects. You can add only one copy of each non-signature card, including
+          Basic cards.
+        </p>
+      )}
+    </fieldset>
+  );
+
   return (
     <section aria-label="Card pool" className="@container min-w-0 space-y-3">
-      <fieldset className="ob-surface mc-panel min-w-0 p-3" data-pool-aspects disabled={saving}>
-        <legend className="sr-only">Aspects</legend>
-        {shared ? (
-          <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-            Locked aspects
-            {selected.map((aspect) => (
-              <AspectChip aspect={aspect} key={aspect} />
-            ))}
-            <span className="font-normal text-muted-foreground">Basic included</span>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className={cn('font-semibold', ready && 'sr-only')}>
-              {limit === 1 ? 'Choose an aspect' : `Choose ${limit} aspects`}{' '}
-              <span className="text-sm font-normal text-muted-foreground">· Basic is included</span>
-            </p>
-            <div className={cn('flex flex-wrap gap-2', !ready && 'order-last w-full')}>
-              {[...available].map((aspect) => {
-                const active = selected.includes(aspect);
-                return (
-                  <button
-                    aria-pressed={active}
-                    className="ob-button gap-1.5 px-2 @xl:px-4"
-                    data-variant="secondary"
-                    disabled={!active && limit > 1 && selected.length >= limit}
-                    key={aspect}
-                    onClick={() => {
-                      dispatch({ type: 'aspect', aspect, limit });
-                      updateFilters({ origin: '' });
-                    }}
-                    type="button"
-                  >
-                    <AspectMark aspect={aspect} />
-                    {aspect}
-                  </button>
-                );
-              })}
-            </div>
-            {!ready && onStarter && (
-              <button className="mc-action" onClick={onStarter} type="button">
-                <Layers className="size-4" />
-                Use starter deck
-              </button>
-            )}
-          </div>
-        )}
-        {hero.id === WARLOCK_ID && (
-          <p className="mt-3 text-sm text-muted-foreground">
-            <strong className="text-foreground">Avatar of Life:</strong> Use equal numbers of cards
-            from all four aspects. You can add only one copy of each non-signature card, including
-            Basic cards.
-          </p>
-        )}
-      </fieldset>
       {!ready ? (
         <div className="space-y-3">
+          {aspectOptions}
           <h2 className="text-xl font-semibold">Signature cards</h2>
           <p className="text-sm text-muted-foreground">
             These cards are already in your deck. Choose{' '}
@@ -193,31 +211,47 @@ export default function CardPool({
             className="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 bg-background py-1"
             data-pool-toolbar
           >
-            <h2 className="font-heading text-xl font-semibold">
-              Card pool{' '}
-              <span aria-live="polite" className="text-sm font-medium text-muted-foreground">
-                {countLabel}
-              </span>
-            </h2>
-            <div aria-label="Add cards to" className="mc-segments" role="group">
-              {(['cards', 'sideboard'] as const).map((value) => (
-                <button
-                  aria-pressed={target === value}
-                  className="max-sm:px-2"
-                  key={value}
-                  onClick={() => setTarget(value)}
-                  type="button"
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h2 className="flex items-baseline gap-2 font-heading text-xl font-semibold">
+                Card pool
+                <span
+                  aria-live="polite"
+                  className="text-sm font-medium text-muted-foreground tabular-nums"
                 >
-                  {value === 'cards'
-                    ? 'Add to deck'
-                    : `Add to sideboard (${sideCount}/${MAX_SIDEBOARD})`}
-                </button>
-              ))}
+                  {countLabel}
+                </span>
+              </h2>
+              {changePick}
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-muted-foreground">Add to</span>
+              <div
+                aria-label="Add cards to"
+                className="mc-segments [&>button]:min-h-11"
+                role="group"
+              >
+                {(['cards', 'sideboard'] as const).map((value) => (
+                  <button
+                    aria-label={
+                      value === 'cards'
+                        ? 'Add to deck'
+                        : `Add to sideboard (${sideCount}/${MAX_SIDEBOARD})`
+                    }
+                    aria-pressed={target === value}
+                    className="max-sm:px-2"
+                    key={value}
+                    onClick={() => setTarget(value)}
+                    type="button"
+                  >
+                    {value === 'cards' ? 'Deck' : `Sideboard ${sideCount}/${MAX_SIDEBOARD}`}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
-          <div className="ob-surface mc-panel space-y-2 p-3 [&_button]:scroll-mt-28 [&_input]:scroll-mt-28">
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <label className="relative min-w-0 basis-full @xl:flex-1">
+          <div className="space-y-2 [&_button]:scroll-mt-48 [&_input]:scroll-mt-48">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <label className="relative min-w-0 flex-1 basis-36">
                 <Search
                   aria-hidden
                   className="absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground"
@@ -226,22 +260,23 @@ export default function CardPool({
                   aria-label="Search the card pool by name, trait or text"
                   className="ob-control pl-10 placeholder:text-[0.8125rem] @xl:placeholder:text-base"
                   onChange={(e) => updateFilters({ query: e.target.value })}
-                  placeholder={`Search ${countLabel} by name, trait or text`}
+                  placeholder="Search name, trait or text…"
                   type="search"
                   value={filters.query}
                 />
               </label>
-              <button
+              <Button
+                aria-controls={filterId}
                 aria-expanded={expanded}
-                className="mc-action @xl:hidden"
+                className={cn('px-3', (expanded || active.length > 0) && 'border-ring text-ring')}
                 onClick={() => setExpanded(!expanded)}
-                type="button"
+                variant="secondary"
               >
                 <SlidersHorizontal aria-hidden className="size-4" /> Filters
-                {active > 0 && ` (${active})`}
-              </button>
+                {active.length > 0 && ` (${active.length})`}
+              </Button>
               {tracking && (
-                <label className="ob-choice">
+                <label className="ob-choice min-h-11 @lg:ml-2">
                   <input
                     checked={ownedOnly}
                     onChange={(e) => {
@@ -255,26 +290,27 @@ export default function CardPool({
                   {shared ? 'Shared collection only' : 'Owned only'}
                 </label>
               )}
-              {(active > 0 || filters.query || ownedOnly) && (
-                <button
-                  className="mc-action"
-                  onClick={() => {
-                    updateFilters(EMPTY_FILTERS);
-                    setOwnedOnly(false);
-                  }}
-                  type="button"
-                >
-                  Clear filters
-                </button>
-              )}
             </div>
-            <div className={cn('space-y-1.5 @xl:block', !expanded && 'hidden')}>
-              <FilterRow
-                label="Origin"
-                onSelect={(origin) => updateFilters({ origin })}
-                options={['', ...selected, 'Basic']}
-                selected={[filters.origin]}
-              />
+            {!expanded && active.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm">
+                <span className="text-muted-foreground">{active.join(' · ')}</span>
+                {clearFilters}
+              </div>
+            )}
+            <div
+              className="space-y-2 rounded-lg border bg-card p-3"
+              hidden={!expanded}
+              id={filterId}
+            >
+              <div className="flex items-center gap-2">
+                <FilterRow
+                  label="Origin"
+                  onSelect={(origin) => updateFilters({ origin })}
+                  options={['', ...selected, 'Basic']}
+                  selected={[filters.origin]}
+                />
+                {(active.length > 0 || filters.query || ownedOnly) && clearFilters}
+              </div>
               <FilterRow
                 label="Type"
                 onSelect={(type) => updateFilters({ types: toggle(filters.types, type) })}
@@ -297,7 +333,7 @@ export default function CardPool({
           )}
           <FilterResults
             as="ul"
-            className="ob-surface divide-y overflow-clip p-0 [&_button]:scroll-mt-28 [&_button]:scroll-mb-24"
+            className="ob-surface divide-y overflow-clip p-0 [&_button]:scroll-mt-48 [&_button]:scroll-mb-24"
             label="Matching cards"
             results={results}
           >
@@ -405,6 +441,7 @@ type Props = {
     ReturnType<typeof useDeckBuilder>,
     'dispatch' | 'draft' | 'saving' | 'setTarget' | 'target'
   >;
+  changePick: ReactNode;
   hero: Pick<HeroCard, 'id' | 'isMultiAspect'>;
   kit: BuilderCard[];
   onChange: (cardId: string, delta: 1 | -1, target: Target) => void;

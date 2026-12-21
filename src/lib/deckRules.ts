@@ -141,6 +141,13 @@ export function getMaxCopies(
   return card.isUnique || heroId === WARLOCK_ID ? 1 : card.deckLimit;
 }
 
+export function getOffAspectLimits(heroId?: string) {
+  return {
+    copies: heroId === GAMORA_ID ? 6 : Infinity,
+    titles: heroId === MARIA_HILL_ID ? 3 : Infinity,
+  };
+}
+
 export function isAspect(value: unknown): value is Exclude<Aspect, 'Basic'> {
   return SELECTABLE_ASPECTS.some((aspect) => aspect === value);
 }
@@ -299,16 +306,17 @@ export function validateDeck(input: ValidationInput): ValidationResult {
         });
       }
     }
-    if (hero?.id === GAMORA_ID && offAspectCopies > 6) {
+    const limits = getOffAspectLimits(hero?.id);
+    if (offAspectCopies > limits.copies) {
       errors.push({
         code: 'OFF_ASPECT_LIMIT',
-        message: `${label}: Gamora can include at most 6 off-aspect Attack or Thwart events.`,
+        message: `${label}: Gamora can include at most ${limits.copies} off-aspect Attack or Thwart events.`,
       });
     }
-    if (hero?.id === MARIA_HILL_ID && offAspectNames.size > 3) {
+    if (offAspectNames.size > limits.titles) {
       errors.push({
         code: 'OFF_ASPECT_LIMIT',
-        message: `${label}: Maria Hill can include up to 3 different off-aspect S.H.I.E.L.D. supports.`,
+        message: `${label}: Maria Hill can include up to ${limits.titles} different off-aspect S.H.I.E.L.D. supports.`,
       });
     }
   }

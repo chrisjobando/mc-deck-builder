@@ -94,21 +94,49 @@ describe('builder edits', () => {
 describe('builder saves', () => {
   const body = { ...draft, heroCardId: '01001a' };
 
+  it('saves an explicitly switched solo draft to its existing deck ID and revision', async () => {
+    const version = new Date().toISOString();
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ deckId: 'saved', version: 'new' }));
+    vi.stubGlobal('fetch', request);
+    const pick = {
+      ...body,
+      heroCardId: '01010a',
+      aspects: ['Leadership'] satisfies Draft['aspects'],
+    };
+    const switched = editDeck(draft, { type: 'switch', pick });
+    expect(switched).toMatchObject({ aspects: ['Leadership'], strategy: draft.strategy });
+    expect(request).not.toHaveBeenCalled();
+    expect(
+      await saveDeck({ ...switched, heroCardId: pick.heroCardId }, 'saved', version, true)
+    ).toEqual({ deckId: 'saved', version: 'new' });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(request.mock.calls[0][1].body)).toMatchObject({
+      currentId: 'saved',
+      version,
+      mode: 'switch',
+      deck: { heroCardId: pick.heroCardId },
+    });
+  });
+
   it('creates once and updates the saved ID, including the sideboard', async () => {
     const request = vi
       .fn()
-      .mockResolvedValueOnce(Response.json({ deckId: 'saved' }, { status: 201 }))
-      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      .mockResolvedValueOnce(Response.json({ deckId: 'saved', version: 'first' }, { status: 201 }))
+      .mockResolvedValueOnce(
+        new Response(null, { status: 204, headers: { 'X-Deck-Version': 'second' } })
+      );
     vi.stubGlobal('fetch', request);
-    const id = await saveDeck(body);
-    expect(id).toBe('saved');
+    const { deckId, version } = await saveDeck(body);
+    expect(deckId).toBe('saved');
     const updated = { ...body, sideboard: draft.cards };
-    expect(await saveDeck(updated, id)).toBe(id);
+    expect(await saveDeck(updated, deckId, version)).toEqual({ deckId, version: 'second' });
     expect(request).toHaveBeenLastCalledWith(
       '/api/decks/saved',
       expect.objectContaining({
         method: 'PUT',
-        body: JSON.stringify(updated),
+        body: JSON.stringify({ ...updated, version: 'first' }),
       })
     );
   });
@@ -121,7 +149,7 @@ describe('builder saves', () => {
       .mockResolvedValueOnce(Response.json({}, { status: 201 }));
     vi.stubGlobal('fetch', request);
     await expect(saveDeck(body)).rejects.toMatchObject({ status: 401 });
-    await expect(saveDeck(body, 'saved')).rejects.toThrow(/not confirm/);
+    await expect(saveDeck(body, 'saved', 'first')).rejects.toThrow(/not confirm/);
     await expect(saveDeck(body)).rejects.toThrow(/not confirm/);
   });
 });

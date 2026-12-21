@@ -2,8 +2,37 @@ import { DeckInputError, isRecord, prepareDeck } from '@/lib/deckInput';
 import { getMaxAspects, isAspect, isCardLegalForDeck, SELECTABLE_ASPECTS } from '@/lib/deckRules';
 import { displayHeroName } from '@/lib/heroForms';
 
+import type { PickChange } from '@/lib/changePick';
 import type { DeckCatalog } from '@/lib/deckInput';
-import type { DeckJson } from '@/lib/types';
+import type { Guide } from '@/lib/deckStrategy';
+import type { Aspect, DeckJson } from '@/lib/types';
+
+export type BuilderImport = {
+  currentId?: string;
+  deck: PickChange;
+  guide?: Guide;
+  mode: 'copy' | 'replace' | 'switch';
+  sessionCode?: string;
+  sourceDeckId?: string;
+  version?: string;
+};
+
+export type ImportChoices = {
+  decks: {
+    aspects: Aspect[];
+    heroCardId: string;
+    id: string;
+    isPublic: boolean;
+    name: string;
+  }[];
+  heroes: {
+    id: string;
+    isMultiAspect: boolean;
+    name: string;
+    packCode: string | null;
+    packName: string | null;
+  }[];
+};
 
 type ImportEntry = { key: string; quantity: number };
 type ImportList = {
@@ -13,7 +42,29 @@ type ImportList = {
   kind: 'codes' | 'text';
   name?: string;
 };
+export type ImportPreview = {
+  aspects: Aspect[];
+  cards: DeckJson;
+  heroCardId: string;
+  name: string;
+  sideboard: DeckJson;
+  totalCards: number;
+  valid: boolean;
+};
 type ImportSource = ImportList | { id: number; kind: 'remote'; url: string };
+
+export function importPreview({ data, validation }: ReturnType<typeof prepareDeck>): ImportPreview {
+  const { aspects, cards, heroCardId, name, sideboard } = data;
+  return {
+    aspects,
+    cards,
+    heroCardId,
+    name,
+    sideboard,
+    totalCards: validation.totalCards,
+    valid: validation.valid,
+  };
+}
 
 export function parseImportSource(input: unknown): ImportSource {
   if (typeof input !== 'string' || !input.trim())
@@ -86,6 +137,42 @@ export function parseMarvelDeck(value: unknown, expectedId: number): ImportList 
     kind: 'codes',
     name: typeof value.name === 'string' ? value.name : undefined,
   };
+}
+
+// A pasted list can identify a different hero by signature cards. Only suggest
+// an alternative when every required aspect is unambiguous and the list validates.
+export function resolveBuilderImport(
+  list: ImportList,
+  options: Record<string, unknown>,
+  catalog: DeckCatalog
+) {
+  try {
+    return resolveImport(list, options, catalog);
+  } catch (error) {
+    if (!(error instanceof DeckInputError) || list.kind !== 'text') throw error;
+    const names = new Map<string, DeckCatalog['cards'][number] | null>();
+    for (const card of catalog.cards) {
+      const name = card.name.toLowerCase();
+      names.set(name, names.has(name) ? null : card);
+    }
+    const matches = list.entries.map(
+      ({ key }) => catalog.cardLookup.get(key) ?? names.get(key.toLowerCase())
+    );
+    const heroIds = new Set(matches.flatMap((card) => (card?.heroId ? [card.heroId] : [])));
+    const heroCardId = heroIds.size === 1 ? [...heroIds][0] : options.heroCardId;
+    const hero = typeof heroCardId === 'string' && catalog.heroes.get(heroCardId);
+    if (!hero || heroIds.size > 1) throw error;
+    const needed = new Set(
+      matches.flatMap((card) =>
+        card && isAspect(card.aspect) && !isCardLegalForDeck(card, { heroId: hero.id, aspects: [] })
+          ? [card.aspect]
+          : []
+      )
+    );
+    const aspects = needed.size === getMaxAspects(hero) ? [...needed] : options.aspects;
+    if (hero.id === options.heroCardId && aspects === options.aspects) throw error;
+    return resolveImport(list, { ...options, heroCardId, aspects }, catalog);
+  }
 }
 
 export function resolveImport(

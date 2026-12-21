@@ -4,12 +4,11 @@ import HeroGrid from '@/components/heroes/HeroGrid';
 import SessionBuilder from '@/components/sessions/SessionBuilder';
 import PageShell from '@/layouts/PageShell.astro';
 import { getUser, getUserCollection } from '@/lib/auth';
-import { loadBuilderPool, loadHeroList } from '@/lib/builder-data';
+import { loadBuilderHero, loadBuilderPool, loadHeroList } from '@/lib/builder-data';
 import { signInWithReturn } from '@/lib/clientFetch';
 import { prisma } from '@/lib/db';
 import { parseStrategy } from '@/lib/deckInput';
 import { isDeckJson } from '@/lib/deckRules';
-import { displayHeroName } from '@/lib/heroForms';
 import { inviteCode } from '@/lib/sessionConstants';
 import { getSessionByCode, lobbySnapshot } from '@/lib/sessions';
 
@@ -39,36 +38,24 @@ const deck = deckId
 if (deckId !== null && !deck) return Astro.rewrite('/404');
 
 const heroId = seat?.heroCardId ?? deck?.heroCardId ?? params.get('hero');
-const record = heroId
-  ? await prisma.heroCard.findUnique({
-      where: { id: heroId },
-      select: {
-        id: true, name: true, health: true, isMultiAspect: true, packName: true,
-        identities: { orderBy: { identityType: 'asc' }, omit: { dataHash: true, heroId: true } },
-      },
-    })
-  : null;
-const hero = record && { ...record, name: displayHeroName(record) };
-if (heroId !== null && !hero?.identities.length) return Astro.rewrite('/404');
+const setup = heroId ? await loadBuilderHero(heroId) : null;
+const hero = setup?.hero;
+if (heroId !== null && !hero) return Astro.rewrite('/404');
 
 const cards = deck ? deck.cards : [];
 const sideboard = deck ? deck.sideboard : [];
 const malformed = !isDeckJson(cards) || !isDeckJson(sideboard);
 if (malformed) Astro.response.status = 422;
-const [pool, collection, starter, session] = hero && !malformed
+const [pool, collection, session] = hero && !malformed
   ? await Promise.all([
       loadBuilderPool(hero.id),
       room ? null : getUserCollection(user.id),
-      prisma.precon.findUnique({ where: { heroId: hero.id }, select: { aspects: true, cards: true } }),
       room ? lobbySnapshot(room) : null,
     ])
-  : [[], null, null, null];
+  : [[], null, null];
 const heroes = hero ? [] : await loadHeroList();
-const precon = starter && isDeckJson(starter.cards)
-  ? { aspects: starter.aspects, cards: starter.cards }
-  : undefined;
 const builder = hero && !malformed ? {
-  hero, pool, precon, deckId: deck?.id, openStrategy: params.get('strategy') === '1',
+  hero, pool, precon: setup?.precon, deckId: deck?.id, version: deck?.updatedAt.toISOString(), openStrategy: params.get('strategy') === '1',
   initial: {
     name: deck?.name ?? `${hero.name} deck`, aspects: seat?.aspects ?? deck?.aspects ?? [], cards, sideboard,
     description: deck?.description ?? null, strategy: parseStrategy(deck?.strategy),
@@ -86,7 +73,7 @@ const builder = hero && !malformed ? {
       <HeroGrid client:load heroes={heroes} pickForDeck />
     </div>
   ) : builder && session ? (
-    <SessionBuilder client:load {...builder} room={session} userId={user.id} version={deck?.updatedAt.toISOString()} />
+    <SessionBuilder client:load {...builder} room={session} userId={user.id} />
   ) : builder ? (
     <DeckBuilder client:load {...builder} collection={collection} />
   ) : (

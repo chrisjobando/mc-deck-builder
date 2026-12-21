@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { countOwned, groupPrintings } from '@/lib/cardPool';
-import { parseImportSource, parseMarvelDeck, resolveImport } from '@/lib/deckImport';
+import { previewPickChange } from '@/lib/changePick';
+import {
+  parseImportSource,
+  parseMarvelDeck,
+  resolveBuilderImport,
+  resolveImport,
+} from '@/lib/deckImport';
 import {
   createDeckCatalog,
   DeckInputError,
@@ -62,6 +68,71 @@ const pool = groupPrintings([
   { ...card, id: 'e', name: 'Ally', resourceEnergy: 0, resourceWild: 1 },
 ]);
 const catalog = createDeckCatalog(pool, [hero]);
+
+describe('changing hero or aspects', () => {
+  const basic = { ...card, id: 'basic', name: 'Basic card', aspect: 'Basic' };
+  const second = { ...card, id: 'second', name: 'Second card', aspect: 'Leadership' };
+  const cards = [
+    { cardId: 'a', quantity: 3 },
+    { cardId: 'second', quantity: 2 },
+    { cardId: 'basic', quantity: 2 },
+  ];
+  const destination = createDeckCatalog([...pool, ...groupPrintings([basic, second])], [hero]);
+
+  it('keeps compatible cards in both piles without mutating the original or storing signatures', () => {
+    const input = { ...options, cards, sideboard: cards };
+    const result = previewPickChange(input, destination);
+    expect(result.cards).toEqual([cards[0], cards[2]]);
+    expect(result.sideboard).toEqual(result.cards);
+    expect(result.totalCards).toBe(7);
+    expect(input.cards).toHaveLength(3);
+    expect(() => previewPickChange({ ...input, aspects: [] }, destination)).toThrow(
+      /required aspects/
+    );
+  });
+
+  it('balances only the main deck and applies a new hero’s copy limit to both piles', () => {
+    const dual = { ...hero, id: '04031a', isMultiAspect: true };
+    const warlock = { ...hero, id: '21031a', isMultiAspect: true };
+    const heroes = createDeckCatalog(destination.cards, [dual, warlock]);
+    const input = {
+      ...options,
+      heroCardId: dual.id,
+      aspects: ['Justice', 'Leadership'],
+      cards,
+      sideboard: [cards[0]],
+    };
+    const result = previewPickChange(input, heroes);
+    expect(result.cards).toEqual([{ cardId: 'a', quantity: 2 }, cards[1], cards[2]]);
+    expect(result.sideboard).toEqual([cards[0]]);
+    const changed = previewPickChange(
+      { ...input, heroCardId: warlock.id, aspects: [...input.aspects, 'Protection', 'Aggression'] },
+      heroes
+    );
+    expect(changed.cards).toEqual([{ cardId: 'basic', quantity: 1 }]);
+    expect(changed.sideboard).toEqual([{ cardId: 'a', quantity: 1 }]);
+  });
+
+  it('keeps the first six eligible off-aspect events per pile for Gamora', () => {
+    const gamora = { ...hero, id: '18001a' };
+    const events = groupPrintings(
+      ['one', 'two', 'three'].map((id) => ({ ...card, id, name: id, traits: 'Attack.' }))
+    );
+    const entries = events.map(({ id }) => ({ cardId: id, quantity: 3 }));
+    const result = previewPickChange(
+      {
+        ...options,
+        heroCardId: gamora.id,
+        aspects: ['Protection'],
+        cards: entries,
+        sideboard: entries,
+      },
+      createDeckCatalog(events, [gamora])
+    );
+    expect(result.cards).toEqual(entries.slice(0, 2));
+    expect(result.sideboard).toEqual(result.cards);
+  });
+});
 
 describe('deck strategy', () => {
   const cards = [
@@ -297,6 +368,27 @@ describe('deck imports', () => {
     expect(parseImportSource(input)).toMatchObject({
       url: `https://marvelcdb.com/api/public/${kind}/42`,
     });
+  });
+
+  it('suggests a matching hero and aspect for pasted cards without changing library imports', () => {
+    const input = parseImportSource('1x Backflip\n2x Clear the Area');
+    if (input.kind === 'remote') throw new Error('Expected a card list');
+    const other = { ...hero, id: 'different', name: 'Other' };
+    const choices = { heroCardId: other.id, aspects: ['Aggression'] };
+    const heroes = createDeckCatalog(pool, [hero, other]);
+    expect(() => resolveImport(input, choices, heroes)).toThrow();
+    expect(resolveBuilderImport(input, choices, heroes).data).toMatchObject({
+      heroCardId: hero.id,
+      aspects: ['Justice'],
+      cards: [{ cardId: 'a', quantity: 2 }],
+    });
+    expect(() =>
+      resolveBuilderImport(
+        { ...input, entries: [...input.entries, { key: 'Missing', quantity: 1 }] },
+        choices,
+        heroes
+      )
+    ).toThrow(/missing or ambiguous/);
   });
 
   it('rejects other hosts and mismatched deck responses', () => {

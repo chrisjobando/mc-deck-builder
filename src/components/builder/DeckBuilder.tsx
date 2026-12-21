@@ -1,12 +1,13 @@
 import { ArrowLeft, ChevronRight, Layers, Save, TriangleAlert, X } from 'lucide-react';
 import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react';
 
+import BuilderImportDialog from '@/components/builder/BuilderImportDialog';
 import CardPool from '@/components/builder/CardPool';
 import DeckPanel, { DeckTotal } from '@/components/builder/DeckPanel';
 import StrategyEditor from '@/components/builder/StrategyEditor';
 import { useCardTransfer } from '@/components/builder/useCardTransfer';
 import { canMoveCopy, saveDeck, useDeckBuilder } from '@/components/builder/useDeckBuilder';
-import HeroHeaderStrip from '@/components/cards/HeroHeaderStrip';
+import HeroHeaderStrip, { AlterEgoPreload } from '@/components/cards/HeroHeaderStrip';
 import { useCardPickup } from '@/components/cards/useCardPickup';
 import {
   Dialog,
@@ -35,6 +36,7 @@ import type { ComponentProps } from 'react';
 
 import type { Draft, SaveDeck, Target } from '@/components/builder/useDeckBuilder';
 import type { BuilderCard } from '@/lib/builder-data';
+import type { PickSetup } from '@/lib/changePick';
 import type { HeroCard } from '@/lib/db';
 import type { CollectionSettings } from '@/lib/packs';
 import type { TeamCard } from '@/lib/sessionBuild';
@@ -43,14 +45,26 @@ import type { LobbySnapshot } from '@/lib/sessions';
 export default function DeckBuilder({
   collection,
   deckId,
-  hero,
+  hero: originalHero,
+  importActions,
   initial,
   onSave = saveDeck,
   openStrategy,
-  pool,
-  precon,
+  pool: originalPool,
+  precon: originalPrecon,
   team,
+  version,
 }: Props) {
+  const [setup, setSetup] = useState<PickSetup>();
+  const hero = setup?.hero ?? originalHero;
+  const precon = setup ? setup.precon : originalPrecon;
+  const pool = useMemo(
+    () =>
+      setup
+        ? [...originalPool.filter((card) => !card.heroId && !card.setType), ...setup.kit]
+        : originalPool,
+    [originalPool, setup]
+  );
   const { cardLookup } = useMemo(() => createDeckCatalog(pool, [hero]), [pool, hero]);
   const normalized = useMemo(
     () => ({
@@ -60,11 +74,12 @@ export default function DeckBuilder({
     }),
     [initial, cardLookup]
   );
-  const builder = useDeckBuilder(normalized, hero.id, deckId, onSave, !!team);
+  const builder = useDeckBuilder(normalized, hero.id, deckId, onSave, !!team, version);
   const { dirty, dispatch, draft, error, id, pending, save, setTarget } = builder;
   const saving = builder.saving || (!!team && team.session.status !== 'building');
   const startTransfer = useCardTransfer(draft);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [dialog, setDialog] = useState<'import' | 'change' | null>(null);
   const [confirmStarter, setConfirmStarter] = useState(false);
   const [starterVersion, setStarterVersion] = useState(0);
   const identityPickup = useCardPickup();
@@ -91,7 +106,8 @@ export default function DeckBuilder({
     );
   const canSave = !!draft.name.trim() && validation.canSave && !saving && !pending;
   const saved = !dirty && !!id && !pending;
-  const autosave = !!team && dirty && canSave && !builder.failedCurrent && !builder.leaveUrl;
+  const autosave =
+    !!team && dirty && canSave && !dialog && !builder.failedCurrent && !builder.leaveUrl;
   const sync = useEffectEvent(() => {
     if (autosave) void save('auto');
   });
@@ -143,6 +159,23 @@ export default function DeckBuilder({
     }
   }
 
+  const reviewProps = {
+    actions: importActions,
+    aspects: draft.aspects,
+    currentId: id,
+    dirty,
+    disabled: saving || !!pending,
+    heroId: hero.id,
+    onImported: (nextId: string) =>
+      builder.leave(
+        team
+          ? `/build?session=${team.session.inviteCode}`
+          : `/build?deck=${encodeURIComponent(nextId)}`
+      ),
+    ownedPacks,
+    team,
+    version: builder.version,
+  };
   const identity = <HeroHeaderStrip detailsOnly hero={hero} identities={hero.identities} />;
   const identityLabel = (
     <>
@@ -221,40 +254,46 @@ export default function DeckBuilder({
   );
 
   return (
-    <div className="space-y-4 pb-24 lg:space-y-6 lg:pb-0">
-      <header className="space-y-3 lg:space-y-4">
+    <div className="space-y-3 pb-24 lg:space-y-5 lg:pb-0">
+      <AlterEgoPreload identities={hero.identities} />
+      <header className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <a
-            className="mc-action min-w-0 [overflow-wrap:anywhere]"
+            className="mc-action min-w-0 gap-1 [overflow-wrap:anywhere]"
             href={team ? `/sessions/${team.session.inviteCode}` : '/build'}
           >
-            <ArrowLeft className="size-4" />
-            {team ? team.session.name : 'Change hero'}
+            <ArrowLeft aria-hidden className="size-4 shrink-0" />
+            {team ? (
+              <>
+                <span className="sm:hidden">Lobby</span>
+                <span className="max-sm:hidden">{team.session.name}</span>
+              </>
+            ) : (
+              'All heroes'
+            )}
           </a>
-          <StrategyEditor
-            deck={{
-              ...deck,
-              pile: drawPile(draft.cards, cardLookup, sets.signature.cards),
-              handSize: openingHandSize(hero.identities),
-            }}
-            disabled={saving}
-            guide={draft}
-            initialOpen={openStrategy}
-            onChange={(guide) => dispatch({ type: 'strategy', guide })}
-          />
-          <span aria-live="polite" className="text-sm text-muted-foreground">
-            {pending
-              ? 'Saving…'
-              : autosave
-                ? 'Autosaving soon…'
-                : team && dirty && !validation.canSave
-                  ? 'Autosave paused · Fix deck errors'
-                  : dirty
-                    ? 'Unsaved changes'
-                    : id
-                      ? 'Saved'
-                      : 'New deck'}
-          </span>
+          <div
+            aria-label="Deck actions"
+            className="ml-auto flex flex-wrap items-center gap-2"
+            role="group"
+          >
+            <BuilderImportDialog
+              {...reviewProps}
+              onOpenChange={(open) => setDialog(open ? 'import' : null)}
+              open={dialog === 'import'}
+            />
+            <StrategyEditor
+              deck={{
+                ...deck,
+                pile: drawPile(draft.cards, cardLookup, sets.signature.cards),
+                handSize: openingHandSize(hero.identities),
+              }}
+              disabled={saving}
+              guide={draft}
+              initialOpen={openStrategy}
+              onChange={(guide) => dispatch({ type: 'strategy', guide })}
+            />
+          </div>
         </div>
         {team && (
           <section
@@ -281,7 +320,7 @@ export default function DeckBuilder({
             </p>
           </section>
         )}
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Dialog>
             <DialogTrigger
               aria-label={`View ${hero.name} identity`}
@@ -321,18 +360,37 @@ export default function DeckBuilder({
             </DrawerContent>
           </Drawer>
           <h1 className="sr-only">Build a deck with {hero.name}</h1>
-          <label className="ob-field min-w-0 flex-[1_1_18rem] sm:ml-3">
-            <span className="text-sm font-semibold max-sm:sr-only">Deck name</span>
+          <div className="ob-field min-w-0 flex-[1_1_18rem] sm:ml-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
+              <label className="font-semibold" htmlFor="deck-name">
+                Deck name
+              </label>
+              <span aria-live="polite" className="text-muted-foreground">
+                {pending
+                  ? 'Saving…'
+                  : autosave
+                    ? 'Autosaving soon…'
+                    : team && dirty && !validation.canSave
+                      ? 'Autosave paused · Fix deck errors'
+                      : dirty
+                        ? 'Unsaved changes'
+                        : id
+                          ? ''
+                          : 'New deck'}
+              </span>
+            </div>
             <input
               aria-invalid={!draft.name.trim()}
               className="ob-control"
               disabled={saving}
+              id="deck-name"
+              name="deckName"
               onChange={(e) => dispatch({ type: 'name', name: e.target.value })}
               placeholder="Deck name"
               required
               value={draft.name}
             />
-          </label>
+          </div>
           <div className="hidden gap-2 self-end lg:flex">
             {saveButton}
             {viewButton}
@@ -346,6 +404,24 @@ export default function DeckBuilder({
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         <CardPool
           builder={saving ? { ...builder, saving } : builder}
+          changePick={
+            <BuilderImportDialog
+              {...reviewProps}
+              change={{
+                cardLookup,
+                draft,
+                heroName: hero.name,
+                onSwitch: (pick, next) => {
+                  if (next) setSetup(next);
+                  builder.switchPick(pick);
+                  setStarterVersion((value) => value + 1);
+                  setDialog(null);
+                },
+              }}
+              onOpenChange={(open) => setDialog(open ? 'change' : null)}
+              open={dialog === 'change'}
+            />
+          }
           hero={hero}
           key={starterVersion}
           kit={sets.signature.cards}
@@ -446,7 +522,7 @@ export default function DeckBuilder({
               className="ob-button"
               data-variant="secondary"
               disabled={!!pending}
-              onClick={builder.leave}
+              onClick={() => builder.leave()}
               type="button"
             >
               {dirty ? 'Discard changes' : 'Leave deck'}
@@ -464,10 +540,16 @@ type Props = {
   hero: Pick<HeroCard, 'id' | 'name' | 'health' | 'packName' | 'isMultiAspect'> & {
     identities: ComponentProps<typeof HeroHeaderStrip>['identities'];
   };
+  importActions?: ComponentProps<typeof BuilderImportDialog>['actions'];
   initial: Draft;
   onSave?: SaveDeck;
   openStrategy?: boolean;
   pool: BuilderCard[];
   precon?: Pick<Draft, 'aspects' | 'cards'>;
-  team?: { availability: Map<string, TeamCard>; session: LobbySnapshot; userId: string };
+  team?: {
+    availability: Map<string, TeamCard>;
+    session: LobbySnapshot;
+    userId: string;
+  };
+  version?: string;
 };

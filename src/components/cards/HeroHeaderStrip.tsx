@@ -20,6 +20,19 @@ import { cn } from '@/lib/utils';
 
 import type { HeroCard, HeroIdentity } from '@/lib/db';
 
+// Keep the actual alter-ego URLs warm even before the identity dialog mounts.
+export function AlterEgoPreload({ identities }: Pick<Props, 'identities'>) {
+  return (
+    <>
+      {identities.map(({ id, identityType, imageUrl }) =>
+        !isHeroSide(identityType) && imageUrl ? (
+          <img alt="" decoding="async" fetchPriority="low" hidden key={id} src={imageUrl} />
+        ) : null
+      )}
+    </>
+  );
+}
+
 type Identity = Pick<
   HeroIdentity,
   | 'attack'
@@ -158,6 +171,7 @@ export default function HeroHeaderStrip({ className, detailsOnly, hero, identiti
     >
       {!detailsOnly && (
         <header className="space-y-2 md:col-start-2 md:self-end">
+          <AlterEgoPreload identities={identities} />
           <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{hero.name}</h1>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
             {hero.packName ? <span>{hero.packName}</span> : null}

@@ -139,7 +139,10 @@ function Editor({ deck, guide, onChange }: EditorProps) {
       <div className="min-h-0 overflow-y-auto overscroll-contain px-1.5 pb-2" hidden={!preview}>
         {preview && <StrategyGuide deck={deck} guide={guide} />}
       </div>
-      <div className="min-h-0 overflow-y-auto overscroll-contain px-1.5" hidden={preview}>
+      <div
+        className="min-h-0 overflow-y-auto overscroll-contain px-1.5 motion-safe:scroll-smooth"
+        hidden={preview}
+      >
         <div className="space-y-4 pb-4">
           <p className="text-sm text-muted-foreground">
             Type @ to link a card. Use **bold** or *italic* for emphasis.
@@ -402,7 +405,12 @@ function Section({
   title: string;
 }) {
   return (
-    <details className="mc-disclosure border-t">
+    <details
+      className="mc-disclosure border-t"
+      onToggle={({ currentTarget }) => {
+        if (currentTarget.open) currentTarget.scrollIntoView({ block: 'start' });
+      }}
+    >
       <summary>
         <span className="flex-1">{title}</span>
         {filled && <span className="text-xs font-normal text-muted-foreground">Included</span>}
@@ -420,9 +428,19 @@ export default function StrategyEditor({
 }: EditorProps & { disabled: boolean; initialOpen?: boolean }) {
   return (
     <Dialog defaultOpen={initialOpen}>
-      <DialogTrigger className="mc-action shrink-0" disabled={disabled}>
-        <BookOpen aria-hidden className="size-4" />{' '}
-        {hasStrategy(props.guide) ? 'Edit strategy' : 'Add strategy'}
+      <DialogTrigger asChild>
+        <Button
+          aria-label={hasStrategy(props.guide) ? 'Edit strategy' : 'Add strategy'}
+          className="gap-2 px-3 max-sm:px-2"
+          disabled={disabled}
+          variant="secondary"
+        >
+          <BookOpen aria-hidden className="size-4" />
+          <span className="sm:hidden">Strategy</span>
+          <span className="max-sm:hidden">
+            {hasStrategy(props.guide) ? 'Edit strategy' : 'Add strategy'}
+          </span>
+        </Button>
       </DialogTrigger>
       <DialogContent
         className="flex h-[90dvh] max-h-[50rem] flex-col gap-3 overflow-hidden p-4 sm:max-w-2xl sm:p-6"

@@ -182,7 +182,7 @@ export async function prepareDeckUpdate(
   deck: { description?: string | null; heroCardId: string; strategy?: unknown },
   patch: Record<string, unknown>,
   loadCatalog: (heroId: string) => Promise<DeckCatalog>
-) {
+): Promise<Partial<Omit<ReturnType<typeof prepareDeck>['data'], 'heroCardId'>>> {
   if (patch.heroCardId !== undefined && patch.heroCardId !== deck.heroCardId) {
     throw new DeckInputError('Cannot change the hero of a saved deck.');
   }

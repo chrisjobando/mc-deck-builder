@@ -1,13 +1,16 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 
+import { builderImports } from '@/components/decks/deckActions';
 import { ApiError } from '@/lib/clientFetch';
 import { isRecord } from '@/lib/deckInput';
 import { MAX_SIDEBOARD } from '@/lib/deckRules';
 
+import type { PickChange } from '@/lib/changePick';
 import type { Guide } from '@/lib/deckStrategy';
 import type { Aspect, DeckJson } from '@/lib/types';
 
 type Action =
+  | { pick: PickChange; type: 'switch' }
   | { guide: Guide; type: 'strategy' }
   | { name: string; type: 'name' }
   | { aspect: Aspect; limit: number; type: 'aspect' }
@@ -22,7 +25,12 @@ export type Draft = Guide & {
   sideboard: DeckJson;
 };
 
-export type SaveDeck = (draft: Draft & { heroCardId: string }, id?: string) => Promise<string>;
+export type SaveDeck = (
+  draft: Draft & { heroCardId: string },
+  id?: string,
+  version?: string,
+  switchHero?: boolean
+) => Promise<{ deckId: string; version: string }>;
 export type Target = 'cards' | 'sideboard';
 
 export function canMoveCopy(draft: Draft, cardId: string, from: Target, max: number) {
@@ -40,6 +48,10 @@ export function canMoveCopy(draft: Draft, cardId: string, from: Target, max: num
 
 export function editDeck(draft: Draft, action: Action): Draft {
   switch (action.type) {
+    case 'switch': {
+      const { name, aspects, cards, sideboard } = action.pick;
+      return { ...draft, name, aspects, cards, sideboard };
+    }
     case 'strategy':
       return { ...draft, description: action.guide.description, strategy: action.guide.strategy };
     case 'name':
@@ -103,11 +115,22 @@ export function sameDeck(a: Draft, b: Draft) {
   );
 }
 
-export const saveDeck: SaveDeck = async (draft, id) => {
+export const saveDeck: SaveDeck = async (draft, id, version, switchHero) => {
+  if (id && !version) throw new Error('Reload this deck before saving. Its version is missing.');
+  if (id && switchHero) {
+    const { description, strategy, ...deck } = draft;
+    return builderImports.apply({
+      currentId: id,
+      deck,
+      guide: { description, strategy },
+      mode: 'switch',
+      version,
+    });
+  }
   const response = await fetch(id ? `/api/decks/${encodeURIComponent(id)}` : '/api/builder/save', {
     method: id ? 'PUT' : 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(draft),
+    body: JSON.stringify({ ...draft, version }),
     redirect: 'manual',
   });
   if (
@@ -118,7 +141,8 @@ export const saveDeck: SaveDeck = async (draft, id) => {
   ) {
     throw new ApiError(401, 'Your session expired. Sign in in another tab, then retry here.');
   }
-  if (id && response.status === 204) return id;
+  const updated = response.headers.get('X-Deck-Version');
+  if (id && response.status === 204 && updated) return { deckId: id, version: updated };
   const json: unknown = response.headers.get('content-type')?.includes('application/json')
     ? await response.json()
     : null;
@@ -127,9 +151,11 @@ export const saveDeck: SaveDeck = async (draft, id) => {
     response.status === 201 &&
     isRecord(json) &&
     typeof json.deckId === 'string' &&
-    json.deckId
+    json.deckId &&
+    typeof json.version === 'string' &&
+    json.version
   ) {
-    return json.deckId;
+    return { deckId: json.deckId, version: json.version };
   }
   throw new ApiError(
     response.status,
@@ -144,10 +170,13 @@ export function useDeckBuilder(
   heroId: string,
   deckId: string | undefined,
   onSave: SaveDeck,
-  sessionMode = false
+  sessionMode = false,
+  initialVersion?: string
 ) {
   const [draft, dispatch] = useReducer(editDeck, initial);
   const [saved, setSaved] = useState(initial);
+  const [savedHeroId, setSavedHeroId] = useState(heroId);
+  const [version, setVersion] = useState(initialVersion);
   const [id, setId] = useState(deckId);
   const [target, setTarget] = useState<Target>('cards');
   const [pending, setPending] = useState<'manual' | 'auto' | null>(null);
@@ -155,7 +184,7 @@ export function useDeckBuilder(
   const inFlight = useRef(false);
   const [leaveUrl, setLeaveUrl] = useState<string | null>(null);
   const leaving = useRef(false);
-  const dirty = !sameDeck(draft, saved);
+  const dirty = heroId !== savedHeroId || !sameDeck(draft, saved);
 
   useEffect(() => {
     if (!dirty && !pending) {
@@ -203,10 +232,10 @@ export function useDeckBuilder(
     };
   }, [dirty, pending]);
 
-  function leave() {
-    if (!leaveUrl) return;
+  function leave(url = leaveUrl) {
+    if (!url) return;
     leaving.current = true;
-    window.location.assign(leaveUrl);
+    window.location.assign(url);
   }
 
   async function save(afterSave?: 'view' | 'auto') {
@@ -216,8 +245,15 @@ export function useDeckBuilder(
     setFailure(null);
     const snapshot = { ...draft, name: draft.name.trim() };
     try {
-      const nextId = await onSave({ ...snapshot, heroCardId: heroId }, id);
+      const { deckId: nextId, version: nextVersion } = await onSave(
+        { ...snapshot, heroCardId: heroId },
+        id,
+        version,
+        heroId !== savedHeroId
+      );
       setId(nextId);
+      setSavedHeroId(heroId);
+      setVersion(nextVersion);
       setSaved(afterSave === 'auto' ? draft : snapshot);
       if (afterSave !== 'auto') dispatch({ type: 'name', name: snapshot.name });
       if (!id && !sessionMode)
@@ -237,6 +273,12 @@ export function useDeckBuilder(
     }
   }
 
+  function switchPick(pick: PickChange) {
+    dispatch({ type: 'switch', pick });
+    setFailure(null);
+    setTarget('cards');
+  }
+
   return {
     dirty,
     dispatch,
@@ -251,6 +293,8 @@ export function useDeckBuilder(
     saving: pending === 'manual',
     setLeaveUrl,
     setTarget,
+    switchPick,
     target,
+    version,
   };
 }

@@ -56,6 +56,8 @@ test('Astro serves the Auth.js routes without a database connection', async (t) 
     ['POST', '/api/sessions/ABC123/save-deck'],
     ['PATCH', '/api/sessions/ABC123/status'],
     ['POST', '/api/builder/save'],
+    ['GET', '/api/builder/import'],
+    ['POST', '/api/builder/import'],
     ['POST', '/api/decks/import'],
     ['PUT', '/api/decks/example'],
     ['DELETE', '/api/decks/example'],

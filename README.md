@@ -89,7 +89,7 @@ Players, picks and setup refresh automatically via Pusher when configured, with 
 
 The host chooses **Start draft**. Everyone can choose at once. Search by hero or alter-ego, or switch on **Shared collection only** to narrow the list. Heroes outside the collection carry a warning but can still be picked. The team lineup shows tentative choices and locked picks. Players can share aspects, but the first person to confirm **Lock in** reserves that hero. If another player gets there first, choose a different hero.
 
-Choose one aspect, two for Spider-Woman or four for Adam Warlock. Basic is implicit. Pool requires Deadpool in the shared collection. Locks are permanent for the session, even if the host returns to the lobby. When everyone has locked in, the host can select **Start building** to finish the draft.
+Choose one aspect, two for Spider-Woman or four for Adam Warlock. Basic is implicit. Pool requires Deadpool in the shared collection. Picks stay locked even if the host returns to the lobby. When everyone has locked in, the host can select **Start building**. During building, your current hero stays reserved until you confirm a change or import.
 
 ### Cooperative deck building
 
@@ -105,7 +105,11 @@ Use the session name to return to the lobby. The host can **Complete session** o
 
 Sign in at `/build` to choose a hero, or use `/build?hero=01001a` to start with Spider-Man. Choose the required aspects or load a starter when available. Selecting a card opens its details; use the separate plus and minus buttons to change quantities. The deck panel stays alongside the pool on desktop and opens from **View deck** on mobile.
 
-Search the card pool by name, trait or rules text. Choose an origin, then combine type and cost filters (on phones, tap **Filters**). **5+** includes higher costs; resources without a printed cost are not zero-cost cards. **Owned only** starts on when you’ve set up your collection. The count covers all matches, including rows that load as you scroll.
+Search the card pool by name, trait or rules text. Select **Filters** to combine origin, type and cost. Closing the filters keeps your choices visible above the results. **5+** includes higher costs; resources without a printed cost are not zero-cost cards. **Owned only** starts on when you’ve set up your collection. The count covers all matches, including rows that load as you scroll.
+
+Select **Change** beside the aspects in either builder to choose a different hero or aspects. **Review changes** lists copies that would leave your deck or sideboard. Compatible cards stay in deck order, subject to copy and off-aspect limits. Multi-aspect heroes keep equal counts from each chosen aspect in the main deck. Changing heroes swaps signature sets automatically. Close the dialog to cancel.
+
+**Switch** never makes a duplicate. In solo play, the switch stays in the editor until you choose **Save** or **Save & view**. In multiplayer it updates your pick and session deck together, creating a first private deck only if you don’t have one yet. Autosave continues. Change a linked deck’s locked hero or aspects from its session, not from the solo editor. If another tab saves first, reload before continuing. Use **Import deck** instead when you want a separate copy of an imported list.
 
 Hover or focus a row on desktop to preview the card beside it. Press Escape to dismiss the preview, or open the row to see full details. Closing a dialog returns the artwork to its original tile or row when the same face is still visible. On phones, tap the row to open the details drawer. Card motion follows your device’s reduced-motion setting.
 
@@ -117,7 +121,7 @@ Browse and the builder’s card pool ignore punctuation and a leading **A**, **A
 
 Player side schemes fit portrait slots in grids, then turn to landscape in the dialog. Floating previews stay landscape. **Threat** shows the printed starting value; “per player” scales with player count and `*` refers to the card’s rules. Allies show HP, THW and ATK. Each star beneath an ally’s THW or ATK represents one consequential damage for using that action. As on the printed cards, THW is blue, ATK red, DEF green and alter-ego REC yellow. `X` is variable and `—` means no printed value.
 
-Select **Add to deck** or **Add to sideboard** to set the destination for the +/− controls. Adding a copy moves it into that list; removing it sends it back to the pool. Counts update immediately, without waiting for the animation. Use the down arrow on a deck row or the up arrow on a sideboard row to move one copy, or use **Move one** in the card pool’s details. Copy limits and the 15-card sideboard limit still apply.
+Under **Add to**, select **Deck** or **Sideboard** to set the destination for the +/− controls. Adding a copy moves it into that list; removing it sends it back to the pool. Counts update immediately, without waiting for the animation. Use the down arrow on a deck row or the up arrow on a sideboard row to move one copy, or use **Move one** in the card pool’s details. Copy limits and the 15-card sideboard limit still apply.
 
 Deck rows show cost, aspect color, name, printed resources and quantity. Hover or focus the name to preview stats on desktop, or select it for full details. The deck panel and mobile bar show the count against the 50-card maximum. A green checkmark means the deck is legal.
 
@@ -149,6 +153,10 @@ Saved decks with a guide have **Deck list** and **Strategy** tabs. Existing desc
 
 Choose **Import** and paste a shared MarvelCDB deck link, a published decklist ID, or a card list with one entry per line (for example, `2x Clear the Area`). Choose a hero and aspects for text lists or when prompted. Correct unknown names in place; for ambiguous names, substitute the suggested card code with a quantity, such as `1x 04045`. **Import & edit** creates a private copy and opens it immediately, without a second save.
 
+In either builder, **Import deck** also lets you choose another deck from **My decks**. **Review deck** checks the list and shows any hero or aspect switch before you save. **Back** keeps the input for corrections. Close the dialog to cancel without changing your deck.
+
+**Keep both** creates a private copy. With the same hero, you can instead replace the current saved deck’s cards, sideboard and aspects while keeping its name, strategy, link and visibility. Different heroes always get a new deck. Save any unsaved edits you want to keep before confirming. In multiplayer, confirmation updates the deck and locked pick together. You cannot take a teammate’s hero.
+
 ### Viewing and sharing a deck
 
 Select the fanned cards to inspect the identity, or a card row for its full details. **Deck statistics** includes the signature cards, but not the identity, separate hero sets or sideboard. In both the builder and deck view, **Printed resources** shows the total number of icons and each resource’s share of that total. A card with two printed icons contributes both.
@@ -169,6 +177,7 @@ When upgrading an existing catalog to player side scheme threat, apply the revie
 
 - `GET /api/precons/{heroId}` returns the starter's aspects, chosen cards and source decklist ID, or 404 if there is no curated list.
 - `POST /api/decks/import` accepts JSON with `input` (a MarvelCDB decklist ID, `/decklist/view/` or `/deck/view/` URL, or one card per line). For text, provide `heroCardId` and `aspects`, e.g. `{"input":"2x Clear the Area","heroCardId":"01001a","aspects":["Justice"]}`. The response contains `deckId` for a new private deck. Unknown or ambiguous names must be resolved before a deck is created.
+- With `preview: true`, `POST /api/decks/import` returns a validated preview without saving. It also accepts an owned `sourceDeckId` or a proposed `change` instead of `input`. `GET /api/builder/import` lists eligible heroes and the player’s decks; `?hero=<id>` loads that hero’s kit. `POST /api/builder/import` validates `copy` or `replace` for imports and `switch` for manual changes, checking the current revision on updates and the locked roster for sessions.
 - `POST /api/builder/save` and `PUT /api/decks/{id}` accept `cards` and `sideboard` arrays of `{cardId, quantity}`. Only store chosen cards, not the fixed hero kit. Size-only drafts are allowed. The sideboard holds up to 15 copies and is excluded from deck statistics. Collection shortfalls are warnings, not legality errors.
 - The optional guide uses `description` for the overview and `strategy` for structured sections and card IDs. Omitted fields on a deck update preserve the corresponding data. Apply the reviewed `decks.strategy` JSONB column with its empty-object default before deploying this version.
 

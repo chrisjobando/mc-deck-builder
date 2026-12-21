@@ -10,13 +10,92 @@ import { getMaxAspects, isAspect } from '@/lib/deckRules';
 
 import type { FormEvent } from 'react';
 
+import type { ImportRequest } from '@/components/decks/deckActions';
 import type { HeroListItem } from '@/components/heroes/HeroCardTile';
 import type { Aspect } from '@/lib/types';
 
-export default function ImportDeck({ available, heroes, onImport = importDeck }: Props) {
+export function HeroAspectFields({
+  aspects,
+  available,
+  heroId,
+  heroes,
+  locked,
+  onChange,
+  unavailable,
+}: Pick<Props, 'heroes' | 'available'> & {
+  aspects: Aspect[];
+  heroId: string;
+  locked?: boolean;
+  onChange: (id: string, aspects: Aspect[]) => void;
+  unavailable?: (id: string) => string | undefined;
+}) {
+  const hero = heroes.find(({ id }) => id === heroId);
+  const limit = getMaxAspects(hero ?? null);
+  return (
+    <div className="min-w-0 space-y-3">
+      <label className="ob-field">
+        <span>Hero</span>
+        <select
+          className="ob-control"
+          disabled={locked}
+          onChange={(event) => onChange(event.target.value, [])}
+          required
+          value={heroId}
+        >
+          <option value="">Choose a hero</option>
+          {heroes.map(({ id, name, packName }) => {
+            const taken = unavailable?.(id);
+            return (
+              <option disabled={!!taken} key={id} value={id}>
+                {name}
+                {packName && ` · ${packName}`}
+                {taken && ` · Taken by ${taken}`}
+              </option>
+            );
+          })}
+        </select>
+      </label>
+      {hero && (
+        <fieldset className="min-w-0">
+          <legend className="mb-2 font-semibold">
+            {limit === 1 ? 'Choose an aspect' : `Choose ${limit} aspects`}
+          </legend>
+          <div className="flex flex-wrap gap-2">
+            {[...new Set([...available, ...aspects])].map((aspect) => {
+              const active = aspects.includes(aspect);
+              return (
+                <Button
+                  aria-pressed={active}
+                  disabled={!active && limit > 1 && aspects.length >= limit}
+                  key={aspect}
+                  onClick={() =>
+                    onChange(
+                      heroId,
+                      active
+                        ? aspects.filter((item) => item !== aspect)
+                        : limit === 1
+                          ? [aspect]
+                          : [...aspects, aspect]
+                    )
+                  }
+                  variant="secondary"
+                >
+                  <AspectMark aspect={aspect} compact />
+                  {aspect}
+                </Button>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
+    </div>
+  );
+}
+
+export default function ImportDeck({ available, heroes, onImport = importDeck, review }: Props) {
   const [input, setInput] = useState('');
-  const [heroId, setHeroId] = useState('');
-  const [aspects, setAspects] = useState<Aspect[]>([]);
+  const [heroId, setHeroId] = useState(review?.heroCardId ?? '');
+  const [aspects, setAspects] = useState<Aspect[]>(review?.aspects ?? []);
   const [remoteHero, setRemoteHero] = useState<string | null>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
@@ -32,7 +111,13 @@ export default function ImportDeck({ available, heroes, onImport = importDeck }:
     setBusy(true);
     setError(null);
     try {
-      const id = await onImport({ input, ...(choose && { heroCardId: heroId, aspects }) });
+      const request = { input, ...(choose && { heroCardId: heroId, aspects }) };
+      if (review) {
+        await review.onPreview(request);
+        setBusy(false);
+        return;
+      }
+      const id = await onImport(request);
       window.location.assign(`/build?deck=${encodeURIComponent(id)}`);
     } catch (cause) {
       if (!(cause instanceof Error)) throw cause;
@@ -48,14 +133,22 @@ export default function ImportDeck({ available, heroes, onImport = importDeck }:
   }
 
   return (
-    <form className="ob-surface mc-panel space-y-4 p-4 sm:p-6" onSubmit={submit}>
-      <div>
-        <h2 className="text-xl font-semibold">Import a deck</h2>
-        <p className="text-sm text-muted-foreground">
-          Import creates a private deck and opens it in the builder.
-        </p>
-      </div>
-      <fieldset className="grid min-w-0 gap-4 md:grid-cols-2" disabled={busy}>
+    <form
+      className={review ? 'space-y-4' : 'ob-surface mc-panel space-y-4 p-4 sm:p-6'}
+      onSubmit={submit}
+    >
+      {!review && (
+        <div>
+          <h2 className="text-xl font-semibold">Import a deck</h2>
+          <p className="text-sm text-muted-foreground">
+            Import creates a private deck and opens it in the builder.
+          </p>
+        </div>
+      )}
+      <fieldset
+        className={review ? 'grid min-w-0 gap-4' : 'grid min-w-0 gap-4 md:grid-cols-2'}
+        disabled={busy}
+      >
         <label className="ob-field min-w-0">
           <span>MarvelCDB link, decklist ID or card list</span>
           <textarea
@@ -66,8 +159,8 @@ export default function ImportDeck({ available, heroes, onImport = importDeck }:
               setInput(event.target.value);
               if (remoteHero !== undefined) {
                 setRemoteHero(undefined);
-                setHeroId('');
-                setAspects([]);
+                setHeroId(review?.heroCardId ?? '');
+                setAspects(review?.aspects ?? []);
               }
               setError(null);
             }}
@@ -78,64 +171,19 @@ export default function ImportDeck({ available, heroes, onImport = importDeck }:
           />
         </label>
         {choose ? (
-          <div className="min-w-0 space-y-3">
-            <label className="ob-field">
-              <span>Hero</span>
-              <select
-                className="ob-control"
-                disabled={!!remoteHero}
-                onChange={(event) => {
-                  setHeroId(event.target.value);
-                  setAspects([]);
-                  setError(null);
-                }}
-                required
-                value={heroId}
-              >
-                <option value="">Choose a hero</option>
-                {heroes.map(({ id, name, packName }) => (
-                  <option key={id} value={id}>
-                    {name}
-                    {packName && ` · ${packName}`}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {hero && (
-              <fieldset className="min-w-0">
-                <legend className="mb-2 font-semibold">
-                  {limit === 1 ? 'Choose an aspect' : `Choose ${limit} aspects`}
-                </legend>
-                <div className="flex flex-wrap gap-2">
-                  {[...new Set([...available, ...aspects])].map((aspect) => {
-                    const active = aspects.includes(aspect);
-                    return (
-                      <Button
-                        aria-pressed={active}
-                        disabled={!active && limit > 1 && aspects.length >= limit}
-                        key={aspect}
-                        onClick={() => {
-                          setError(null);
-                          setAspects(
-                            active
-                              ? aspects.filter((item) => item !== aspect)
-                              : limit === 1
-                                ? [aspect]
-                                : [...aspects, aspect]
-                          );
-                        }}
-                        variant="secondary"
-                      >
-                        <AspectMark aspect={aspect} compact />
-                        {aspect}
-                      </Button>
-                    );
-                  })}
-                </div>
-              </fieldset>
-            )}
-          </div>
-        ) : (
+          <HeroAspectFields
+            aspects={aspects}
+            available={available}
+            heroes={heroes}
+            heroId={heroId}
+            locked={!textList && !!remoteHero}
+            onChange={(id, next) => {
+              setHeroId(id);
+              setAspects(next);
+              setError(null);
+            }}
+          />
+        ) : review ? null : (
           <div className="space-y-2 text-sm text-muted-foreground md:pt-7">
             <p>Use a shared MarvelCDB link or the number from a published decklist.</p>
             <p>
@@ -197,7 +245,7 @@ export default function ImportDeck({ available, heroes, onImport = importDeck }:
         disabled={busy || !input.trim() || (choose && (!hero || aspects.length !== limit))}
         type="submit"
       >
-        {busy ? 'Importing…' : 'Import & edit'}
+        {review ? (busy ? 'Checking…' : 'Review deck') : busy ? 'Importing…' : 'Import & edit'}
       </Button>
     </form>
   );
@@ -207,4 +255,9 @@ type Props = {
   available: Aspect[];
   heroes: Pick<HeroListItem, 'id' | 'isMultiAspect' | 'name' | 'packName'>[];
   onImport?: typeof importDeck;
+  review?: {
+    aspects: Aspect[];
+    heroCardId: string;
+    onPreview: (input: ImportRequest) => Promise<void>;
+  };
 };

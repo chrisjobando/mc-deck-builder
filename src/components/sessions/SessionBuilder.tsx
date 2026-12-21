@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 
 import DeckBuilder from '@/components/builder/DeckBuilder';
 import { LobbyError } from '@/components/sessions/LobbyForm';
@@ -16,7 +16,6 @@ type Props = Omit<ComponentProps<typeof DeckBuilder>, 'collection' | 'team' | 'o
   onSave?: typeof saveSessionDeck;
   room: LobbySnapshot;
   userId: string;
-  version?: string;
 };
 
 export default function SessionBuilder({
@@ -24,11 +23,9 @@ export default function SessionBuilder({
   onSave = saveSessionDeck,
   room,
   userId,
-  version,
   ...builder
 }: Props) {
   const { session, error } = useLobby(room, onRead);
-  const revision = useRef(version);
   const { initial, pool, precon } = builder;
   const availability = useMemo(
     () =>
@@ -63,11 +60,7 @@ export default function SessionBuilder({
       <DeckBuilder
         {...builder}
         collection={{ collectionTracking: true, ownedPacks: Object.keys(session.productCounts) }}
-        onSave={async (draft, id) => {
-          const saved = await onSave(session.inviteCode, draft, id, revision.current);
-          revision.current = saved.version;
-          return saved.deckId;
-        }}
+        onSave={(draft, id, version) => onSave(session.inviteCode, draft, id, version)}
         precon={precon && sameAspects(initial.aspects, precon.aspects) ? precon : undefined}
         team={{ availability, session, userId }}
       />

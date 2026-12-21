@@ -6,7 +6,7 @@ import { DeckStatistics, getDeckStats } from '@/components/builder/DeckBreakdown
 import AspectChip from '@/components/cards/AspectChip';
 import CardRowName from '@/components/cards/CardRowName';
 import CardTile from '@/components/cards/CardTile';
-import HeroHeaderStrip from '@/components/cards/HeroHeaderStrip';
+import HeroHeaderStrip, { AlterEgoPreload } from '@/components/cards/HeroHeaderStrip';
 import ResourcePips from '@/components/cards/ResourcePips';
 import DeckCollection from '@/components/decks/DeckCollection';
 import DeckToolbar from '@/components/decks/DeckToolbar';
@@ -118,6 +118,7 @@ function DeckContents({
 
   return (
     <>
+      <AlterEgoPreload identities={hero.identities} />
       <header className="ob-surface mc-panel grid items-center gap-5 p-5 sm:p-8 md:grid-cols-2">
         <div className="min-w-0 space-y-3">
           <div className="flex flex-wrap items-center gap-2">

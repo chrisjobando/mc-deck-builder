@@ -13,6 +13,9 @@ import {
 } from '@/lib/scenario';
 import { teamAvailability, teamWarnings } from '@/lib/sessionBuild';
 import { computeSessionCollection, joinSession } from '@/lib/sessions';
+import { POST as applyImport } from '@/pages/api/builder/import';
+import { PUT as editDeck } from '@/pages/api/decks/[id]';
+import { POST as previewImport } from '@/pages/api/decks/import';
 import { GET, PATCH } from '@/pages/api/sessions/[code]';
 import { POST as join } from '@/pages/api/sessions/[code]/join';
 import { PATCH as pick } from '@/pages/api/sessions/[code]/participant';
@@ -22,8 +25,10 @@ import { POST as create } from '@/pages/api/sessions/index';
 
 const db = vi.hoisted(() => ({
   cards: vi.fn(),
+  catalog: vi.fn(),
   create: vi.fn(),
   createDeck: vi.fn(),
+  findDeck: vi.fn(),
   findUnique: vi.fn(),
   findUniqueOrThrow: vi.fn(),
   hero: vi.fn(),
@@ -31,6 +36,7 @@ const db = vi.hoisted(() => ({
   lock: vi.fn(),
   notify: vi.fn(),
   pick: vi.fn(),
+  replace: vi.fn(),
   update: vi.fn(),
   updateDeck: vi.fn(),
   updateMany: vi.fn(),
@@ -39,6 +45,13 @@ const db = vi.hoisted(() => ({
 vi.mock('@/lib/auth', () => ({ requireAuth: db.user }));
 vi.mock('@/lib/db', () => ({
   prisma: {
+    deck: {
+      create: db.createDeck,
+      findFirst: db.findDeck,
+      findUnique: db.findDeck,
+      updateManyAndReturn: db.replace,
+    },
+    heroCard: { findFirst: db.hero },
     session: db,
     $transaction: (fn: (client: unknown) => unknown) =>
       fn({
@@ -62,6 +75,7 @@ vi.mock('@/lib/pusher', () => ({
 }));
 vi.mock('@/lib/builder-data', () => ({
   loadDeckCards: db.cards,
+  loadDeckCatalog: db.catalog,
   loadEncounterSets: async () => sets,
 }));
 
@@ -150,6 +164,16 @@ function context(method: string, body?: unknown) {
       body: JSON.stringify(body),
     }),
   });
+}
+
+function importCatalog() {
+  return {
+    cards: buildCards,
+    cardLookup: new Map(buildCards.flatMap((card) => card.allIds.map((id) => [id, card] as const))),
+    heroes: new Map(
+      ['host', 'guest', 'other'].map((id) => [id, { id, isMultiAspect: false, name: id }])
+    ),
+  };
 }
 
 beforeEach(() => {
@@ -426,6 +450,141 @@ it('requires the host and fully locked distinct picks before building, allowing 
   expect((await change('building')).status).toBe(200);
   expect(db.update).toHaveBeenCalledTimes(2);
   expect(db.notify).toHaveBeenLastCalledWith('ABC123', 'phase');
+});
+
+it('previews only an owned deck without saving or exposing strategy fields', async () => {
+  db.catalog.mockResolvedValue(importCatalog());
+  const preview = () => previewImport(context('POST', { sourceDeckId: 'source', preview: true }));
+  db.findDeck
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ ...draft, description: 'Private notes' });
+  expect((await preview()).status).toBe(404);
+  expect(db.findDeck).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { id: 'source', userId: 'host' } })
+  );
+  const result = await (await preview()).json();
+  expect(result).toMatchObject({
+    heroCardId: 'host',
+    aspects: ['Justice'],
+    totalCards: 40,
+    sideboard: draft.sideboard,
+  });
+  expect(result).not.toHaveProperty('description');
+  expect(db.createDeck).not.toHaveBeenCalled();
+  expect(db.pick).not.toHaveBeenCalled();
+});
+
+it('checks the live roster before creating a private copy and switching the locked pick together', async () => {
+  db.catalog.mockResolvedValue(importCatalog());
+  db.hero.mockResolvedValue({ id: 'other' });
+  db.createDeck.mockResolvedValue({ id: 'copy', updatedAt: new Date() });
+  db.findUnique.mockResolvedValue(build);
+  const apply = (heroCardId: string, aspects = ['Aggression']) =>
+    applyImport(
+      context('POST', {
+        mode: 'copy',
+        sessionCode: 'ABC123',
+        deck: { ...draft, heroCardId, aspects, cards: [], sideboard: [], isPublic: true },
+      })
+    );
+  expect((await apply('guest')).status).toBe(409);
+  expect((await apply('other', ['Pool'])).status).toBe(400);
+  db.findUnique.mockResolvedValueOnce({ ...build, status: 'completed' });
+  expect((await apply('other')).status).toBe(409);
+  expect(db.createDeck).not.toHaveBeenCalled();
+  expect(db.pick).not.toHaveBeenCalled();
+  expect((await apply('other')).status).toBe(201);
+  expect(db.createDeck.mock.calls[0][0].data).toMatchObject({ userId: 'host', isPublic: false });
+  expect(db.pick).toHaveBeenCalledWith({
+    where: { id: 'host' },
+    data: { heroCardId: 'other', aspects: ['Aggression'], deckId: 'copy' },
+  });
+  expect(db.notify).toHaveBeenCalledWith('ABC123', 'pick');
+});
+
+it('switches a session hero in place and never falls back to a copy on a stale revision', async () => {
+  const updatedAt = new Date();
+  const version = updatedAt.toISOString();
+  const player = { ...build.participants[0], deckId: 'mine', deck: { id: 'mine', updatedAt } };
+  db.findUnique.mockResolvedValue({ ...build, participants: [player, build.participants[1]] });
+  db.catalog.mockResolvedValue(importCatalog());
+  db.hero.mockResolvedValue({ id: 'other' });
+  const change = {
+    mode: 'switch',
+    sessionCode: 'ABC123',
+    currentId: 'mine',
+    version,
+    guide: { description: 'Keep my notes', strategy: {} },
+    deck: { ...draft, heroCardId: 'other' },
+  };
+  db.updateDeck.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 'mine', updatedAt }]);
+  expect((await applyImport(context('POST', change))).status).toBe(409);
+  expect(db.pick).not.toHaveBeenCalled();
+  const response = await applyImport(context('POST', change));
+  expect(await response.json()).toEqual({ deckId: 'mine', version });
+  expect(db.updateDeck.mock.calls[1][0]).toMatchObject({
+    where: { id: 'mine', userId: 'host', updatedAt },
+    data: { heroCardId: 'other', description: 'Keep my notes', aspects: ['Justice'] },
+  });
+  expect(db.pick).toHaveBeenCalledWith({
+    where: { id: 'host' },
+    data: { heroCardId: 'other', aspects: ['Justice'], deckId: 'mine' },
+  });
+  expect(db.createDeck).not.toHaveBeenCalled();
+});
+
+it('limits replacement to the current owned revision and hero, preserving metadata and the source', async () => {
+  db.catalog.mockResolvedValue(importCatalog());
+  db.hero.mockResolvedValue({ id: 'host' });
+  const version = new Date().toISOString();
+  const replace = (sourceDeckId: string) =>
+    applyImport(
+      context('POST', { mode: 'replace', currentId: 'target', sourceDeckId, deck: draft, version })
+    );
+  expect((await replace('target')).status).toBe(400);
+  expect(db.replace).not.toHaveBeenCalled();
+  db.replace
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([{ id: 'target', updatedAt: new Date() }]);
+  expect((await replace('source')).status).toBe(409);
+  expect((await replace('source')).status).toBe(200);
+  expect(db.replace.mock.calls[1][0].where).toEqual({
+    id: 'target',
+    userId: 'host',
+    heroCardId: 'host',
+    updatedAt: new Date(version),
+    sessionParticipants: {
+      none: {
+        isLocked: true,
+        OR: [{ heroCardId: { not: 'host' } }, { NOT: { aspects: { hasEvery: ['Justice'] } } }],
+      },
+    },
+  });
+  expect(Object.keys(db.replace.mock.calls[1][0].data).sort()).toEqual([
+    'aspects',
+    'cards',
+    'sideboard',
+  ]);
+  expect(db.createDeck).not.toHaveBeenCalled();
+});
+
+it('rejects an old editor revision and returns the saved version for the next operation', async () => {
+  const updatedAt = new Date('2026-12-19T10:00:00Z');
+  const next = new Date('2026-12-19T10:01:00Z');
+  db.findDeck.mockResolvedValue({ ...draft, id: 'mine', userId: 'host', updatedAt });
+  db.catalog.mockResolvedValue(importCatalog());
+  const submit = (version: string) => {
+    const ctx = context('PUT', { ...draft, version });
+    ctx.params.id = 'mine';
+    return editDeck(ctx);
+  };
+  expect((await submit(new Date(0).toISOString())).status).toBe(409);
+  expect(db.replace).not.toHaveBeenCalled();
+  db.replace.mockResolvedValueOnce([]).mockResolvedValueOnce([{ updatedAt: next }]);
+  expect((await submit(updatedAt.toISOString())).status).toBe(409);
+  const result = await submit(updatedAt.toISOString());
+  expect(result.status).toBe(204);
+  expect(result.headers.get('X-Deck-Version')).toBe(next.toISOString());
 });
 
 it('creates a private deck for the locked seat and rejects stale or competing saves', async () => {

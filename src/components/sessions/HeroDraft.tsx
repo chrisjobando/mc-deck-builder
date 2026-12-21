@@ -344,8 +344,8 @@ export default function HeroDraft({
             <DialogContent>
               <DialogTitle>Lock in {draftHeroName(heroes, hero.id)}?</DialogTitle>
               <DialogDescription>
-                {aspects.join(' / ')} · You won’t be able to change your hero or aspects in this
-                session.
+                {aspects.join(' / ')} · Your pick stays reserved until you confirm a change while
+                building.
               </DialogDescription>
               <DialogFooter>
                 <DialogClose asChild>
