@@ -1,6 +1,8 @@
 # Marvel Champions Deck Builder
 
-A deck builder for the Marvel Champions LCG. Browse heroes and player cards and build decks for 1–4 players using your collection.
+[Open MC Deckbuilder](https://mcdeckbuilder.chrisobando.dev) · [Release notes](CHANGELOG.md)
+
+Build Marvel Champions decks for 1–4 players using the cards you own. Import a list from MarvelCDB, compare it with the other decks at your table and review swaps when two players need the same copy.
 
 ## Stack
 
@@ -22,6 +24,8 @@ pnpm dev
 ```
 
 Register `http://localhost:4321/api/auth/callback/google` and `http://localhost:4321/api/auth/callback/discord` with their respective providers. Use the same paths with your HTTPS origin in production. Keep `AUTH_SECRET` stable across deployments to preserve existing sessions.
+
+Production builds on Vercel from `main` using Astro, Node.js 24 and `pnpm build`. Configure the variables in `.env.example` for Production only. The Google and Discord redirect URIs are `https://mcdeckbuilder.chrisobando.dev/api/auth/callback/google` and `https://mcdeckbuilder.chrisobando.dev/api/auth/callback/discord`. The build generates Prisma Client but does not update the database or sync the catalog.
 
 Run `pnpm test` to run the Vitest unit tests and the Node.js auth suite without a database or OAuth credentials. To run just one suite, use `pnpm exec vitest run` or `pnpm exec tsx --test scripts/auth.test.ts`.
 
