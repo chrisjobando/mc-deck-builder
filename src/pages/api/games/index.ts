@@ -1,5 +1,7 @@
 import { requireAuth } from '@/lib/auth';
 import { loadDeckCards, loadEncounterSets, loadHeroList } from '@/lib/builder-data';
+import { lockCampaign } from '@/lib/campaignData';
+import { nextScenario } from '@/lib/campaigns';
 import { prisma } from '@/lib/db';
 import { isRecord } from '@/lib/deckInput';
 import { isDeckJson } from '@/lib/deckRules';
@@ -29,7 +31,9 @@ export const POST: APIRoute = async (context) => {
     return invalid('Invalid JSON.');
   }
   if (!isRecord(body)) return invalid('Expected a game.');
-  const { deckId, sessionCode, players, version } = body;
+  const { campaignId, deckId, sessionCode, players, version } = body;
+  if (campaignId !== undefined && (typeof campaignId !== 'string' || !campaignId))
+    return invalid('Choose a campaign.');
   if (deckId !== undefined && (typeof deckId !== 'string' || !deckId || sessionCode !== undefined))
     return invalid('Choose one source.');
   const [sets, heroes] = await Promise.all([loadEncounterSets(), loadHeroList()]);
@@ -40,10 +44,26 @@ export const POST: APIRoute = async (context) => {
     db: Prisma.TransactionClient,
     lineup: unknown,
     seats: Seat[],
-    session?: { id: string; name: string }
+    session?: { campaignId: string | null; id: string; name: string; villainSetCode: string | null }
   ) => {
     const picks = gameLineup(lineup, heroes);
     if (typeof picks === 'string') return invalid(picks);
+    if (session?.campaignId && campaignId && session.campaignId !== campaignId)
+      return invalid('This session belongs to a different campaign.', 409);
+    const runId = session?.campaignId ?? campaignId;
+    if (runId) {
+      const campaign = await lockCampaign(db, runId, userId);
+      if (!campaign) return invalid('Campaign not found.', 404);
+      const next = nextScenario(campaign.scenarios, campaign.games);
+      // An older session can still be recorded separately after the campaign moves on.
+      if (
+        campaignId
+          ? next !== details.villainSetCode ||
+            (session?.villainSetCode && session.villainSetCode !== next)
+          : next === session?.villainSetCode
+      )
+        return invalid('Campaign progress changed. Reload to see the next scenario.', 409);
+    }
     const ids = new Set<string>();
     for (const { deck } of seats) {
       if (!deck) continue;
@@ -85,6 +105,7 @@ export const POST: APIRoute = async (context) => {
     const game = await db.game.create({
       data: {
         ...details,
+        campaignId,
         recorderId: userId,
         sessionId: session?.id,
         sessionName: session?.name,
@@ -135,7 +156,8 @@ export const POST: APIRoute = async (context) => {
   if (deck && deck.updatedAt.toISOString() !== version)
     return invalid('The deck changed. Reload before logging.', 409);
   const lineup = deck && Array.isArray(players) ? [deck, ...players.slice(1)] : players;
-  return record(prisma, lineup, [{ userId, deck }]);
+  const save = (db: Prisma.TransactionClient) => record(db, lineup, [{ userId, deck }]);
+  return campaignId ? prisma.$transaction(save) : save(prisma);
 };
 
 type Seat = {

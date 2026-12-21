@@ -3,13 +3,15 @@ import Sessions from '@/components/sessions/Sessions';
 import PageShell from '@/layouts/PageShell.astro';
 import { getUser } from '@/lib/auth';
 import { loadEncounterSets } from '@/lib/builder-data';
+import { loadCampaigns } from '@/lib/campaignData';
 import { signInWithReturn } from '@/lib/clientFetch';
 import { prisma } from '@/lib/db';
 
 Astro.response.headers.set('Cache-Control', 'private, no-store');
 const user = await getUser(Astro);
 if (!user?.id) return Astro.redirect(signInWithReturn(Astro.url.pathname + Astro.url.search));
-const [sets, sessions] = await Promise.all([
+const [campaigns, sets, sessions] = await Promise.all([
+  loadCampaigns(user.id),
   loadEncounterSets(),
   prisma.session.findMany({
     where: { OR: [{ hostId: user.id }, { participants: { some: { userId: user.id } } }] },
@@ -23,5 +25,5 @@ const [sets, sessions] = await Promise.all([
 ---
 
 <PageShell title="Multiplayer · MC Deckbuilder">
-  <Sessions client:load initialCode={Astro.url.searchParams.get('join') ?? ''} sessions={sessions} sets={sets} userId={user.id} />
+  <Sessions campaignId={Astro.url.searchParams.get('campaign')} campaigns={campaigns.filter((c) => c.next)} client:load initialCode={Astro.url.searchParams.get('join') ?? ''} sessions={sessions} sets={sets} userId={user.id} />
 </PageShell>

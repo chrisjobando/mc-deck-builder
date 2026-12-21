@@ -2,9 +2,11 @@ import { ArrowLeft, ArrowRight, ChevronDown, Search, X } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 
 import ErrorAlert from '@/components/app/ErrorAlert';
+import CampaignFields, { CampaignSelect, EMPTY_CAMPAIGN } from '@/components/games/CampaignFields';
 import { saveLobby } from '@/components/sessions/requests';
 import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { campaignPlan } from '@/lib/campaigns';
 import { ApiError, signInWithReturn } from '@/lib/clientFetch';
 import { isMode } from '@/lib/lobby';
 import {
@@ -21,6 +23,7 @@ import { COLLECTION_MODES } from '@/lib/sessionConstants';
 
 import type { FormEvent } from 'react';
 
+import type { Campaign } from '@/lib/campaigns';
 import type { CollectionMode } from '@/lib/db';
 import type { EncounterSet } from '@/lib/lobby';
 import type { LobbySnapshot } from '@/lib/sessions';
@@ -42,11 +45,15 @@ export function LobbyError({ error }: { error: Error }) {
 }
 
 export default function LobbyForm({
+  campaign,
+  campaigns = [],
   initial,
   onSave = saveLobby,
   sets,
   userId,
 }: {
+  campaign?: Campaign;
+  campaigns?: Campaign[];
   initial?: LobbySnapshot;
   onSave?: typeof saveLobby;
   sets: EncounterSet[];
@@ -57,7 +64,21 @@ export default function LobbyForm({
   const [name, setName] = useState(initial?.name ?? '');
   const [mode, setMode] = useState<CollectionMode>(initial?.collectionMode ?? 'combined');
   const [owner, setOwner] = useState(initial?.collectionOwnerId ?? userId);
-  const setup = useScenario(sets, initial);
+  const [campaignId, setCampaignId] = useState(campaign?.id ?? '');
+  const [draft, setDraft] = useState(EMPTY_CAMPAIGN);
+  const creating = campaignId === 'new';
+  const setup = useScenario(
+    sets,
+    initial ??
+      (campaign?.next
+        ? {
+            villainSetCode: campaign.next,
+            modularSetCodes: recommendedModules(sets, campaign.next),
+          }
+        : undefined),
+    !!campaignId || initial?.scenarioLocked
+  );
+  const ready = !creating || typeof campaignPlan(draft, sets) !== 'string';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   function showScenario(next: boolean) {
@@ -70,7 +91,7 @@ export default function LobbyForm({
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !name.trim()) return;
+    if (busy || !name.trim() || !ready) return;
     if (!scenario) {
       showScenario(true);
       return;
@@ -84,6 +105,8 @@ export default function LobbyForm({
           collectionMode: mode,
           collectionOwnerId: mode === 'single' ? owner : null,
           ...setup.value,
+          campaignId: !creating && campaignId ? campaignId : undefined,
+          newCampaign: creating ? draft : undefined,
         },
         initial?.inviteCode
       );
@@ -102,7 +125,9 @@ export default function LobbyForm({
         </DialogTitle>
         <DialogDescription>
           {scenario
-            ? 'Step 2 of 2 · Choose a villain now or decide in the lobby.'
+            ? campaignId || initial?.scenarioLocked
+              ? 'Step 2 of 2 · Confirm the campaign setup.'
+              : 'Step 2 of 2 · Choose a villain now or decide in the lobby.'
             : initial
               ? 'Step 1 of 2 · Changes apply to everyone in the lobby.'
               : 'Step 1 of 2 · Invite up to three teammates after setup.'}
@@ -122,6 +147,30 @@ export default function LobbyForm({
             value={name}
           />
         </label>
+        {!initial && (
+          <CampaignSelect
+            allowNew
+            campaigns={campaigns}
+            onChange={(id) => {
+              setCampaignId(id);
+              setDraft(EMPTY_CAMPAIGN);
+              setup.choose(campaigns.find((c) => c.id === id)?.next ?? '');
+            }}
+            sets={sets}
+            value={campaignId}
+          />
+        )}
+        {creating && (
+          <CampaignFields
+            draft={draft}
+            onChange={(value) => {
+              setDraft(value);
+              const plan = campaignPlan(value, sets);
+              setup.choose(typeof plan === 'string' ? '' : plan.scenarios[0]);
+            }}
+            sets={sets}
+          />
+        )}
         <fieldset className="space-y-1">
           <legend className="mb-1 font-semibold">Shared collection</legend>
           {Object.keys(COLLECTION_MODES)
@@ -186,7 +235,7 @@ export default function LobbyForm({
             <ArrowLeft aria-hidden className="size-4" /> Back
           </Button>
         )}
-        <Button disabled={!name.trim() || busy} type="submit">
+        <Button disabled={!name.trim() || busy || !ready} type="submit">
           {!scenario ? (
             <>
               Next: Scenario <ArrowRight aria-hidden className="size-4" />
@@ -206,7 +255,8 @@ export default function LobbyForm({
 
 export function useScenario(
   sets: EncounterSet[],
-  initial?: Pick<LobbySnapshot, 'villainSetCode' | 'modularSetCodes'>
+  initial?: Pick<LobbySnapshot, 'villainSetCode' | 'modularSetCodes'>,
+  locked = false
 ) {
   const [villain, setVillain] = useState(initial?.villainSetCode ?? '');
   const selection = encounterSelection(initial?.modularSetCodes ?? []);
@@ -223,19 +273,23 @@ export function useScenario(
       s.setType === 'modular' &&
       `${s.setName} ${s.packName ?? ''}`.toLowerCase().includes(query.toLowerCase().trim())
   );
+  function choose(next: string) {
+    if (villain === next) return;
+    setModules(modulesForVillain(sets, modules, villain, next));
+    setVillain(next);
+  }
   function remove(code: string) {
     setModules((current) => current.filter((item) => item !== code));
   }
   const fields = (
     <>
-      <VillainPicker
-        onChange={(next) => {
-          setModules(modulesForVillain(sets, modules, villain, next));
-          setVillain(next);
-        }}
-        sets={sets}
-        value={villain}
-      />
+      {locked ? (
+        <p className="font-semibold">
+          {sets.find((s) => s.setCode === villain)?.setName ?? villain}
+        </p>
+      ) : (
+        <VillainPicker onChange={choose} sets={sets} value={villain} />
+      )}
       {difficulty.expert ? (
         <div className="grid grid-cols-2 gap-3">
           {difficulty.standard ? (
@@ -361,6 +415,7 @@ export function useScenario(
     </>
   );
   return {
+    choose,
     fields,
     value: {
       villainSetCode: villain || null,

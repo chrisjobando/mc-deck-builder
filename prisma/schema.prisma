@@ -22,8 +22,24 @@ model User {
   hostedSessions      Session[]            @relation("HostedSessions")
   gamesRecorded       Game[]
   gamesPlayed         GamePlayer[]
+  campaigns           Campaign[]
 
   @@map("users")
+}
+
+model Campaign {
+  id        String    @id @default(uuid())
+  ownerId   String    @map("owner_id")
+  name      String
+  packCode  String    @map("pack_code")
+  scenarios String[]
+  createdAt DateTime  @default(now()) @map("created_at")
+  owner     User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  games     Game[]
+  sessions  Session[]
+
+  @@index([ownerId, createdAt])
+  @@map("campaigns")
 }
 
 model Deck {
@@ -48,6 +64,8 @@ model Deck {
 
 model Game {
   id              String       @id @default(uuid())
+  campaignId      String?      @map("campaign_id")
+  campaign        Campaign?    @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   recorderId      String       @map("recorder_id")
   sessionId       String?      @unique @map("session_id")
   sessionName     String?      @map("session_name")
@@ -64,6 +82,7 @@ model Game {
   players         GamePlayer[]
 
   @@index([recorderId, playedOn])
+  @@index([campaignId])
   @@map("games")
 }
 
@@ -243,6 +262,8 @@ model DocumentChunk {
 
 model Session {
   id                String               @id @default(uuid())
+  campaignId        String?              @map("campaign_id")
+  campaign          Campaign?            @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   name              String
   collectionOwnerId String?              @map("collection_owner_id")
   createdAt         DateTime             @default(now()) @map("created_at")
@@ -258,6 +279,7 @@ model Session {
   collectionOwner   User?                @relation("CollectionOwner", fields: [collectionOwnerId], references: [id])
   host              User                 @relation("HostedSessions", fields: [hostId], references: [id])
 
+  @@index([campaignId])
   @@map("sessions")
 }
 

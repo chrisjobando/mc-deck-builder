@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import EmptyState from '@/components/app/EmptyState';
 import AspectChip from '@/components/cards/AspectChip';
+import Campaigns, { CampaignProgress } from '@/components/games/Campaigns';
 import GameForm from '@/components/games/GameForm';
 import { gameActions } from '@/components/games/requests';
 import { LobbyError } from '@/components/sessions/LobbyForm';
@@ -37,13 +38,17 @@ function GameDetails({
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
   const player = playerRecord(game);
+  const campaign = options.campaigns.find((c) => c.id === game.campaignId);
   async function run(remove: boolean) {
     setBusy(true);
     setError(null);
     try {
       if (remove) {
         await actions.remove(game.id);
-        location.assign('/games');
+        const url = new URL(location.href);
+        url.searchParams.delete('deck');
+        url.searchParams.delete('session');
+        location.assign(url.pathname + url.search);
       } else {
         setCards(await actions.cards(game.id));
         setBusy(false);
@@ -63,6 +68,14 @@ function GameDetails({
   );
   return (
     <div className="space-y-3 pb-4 text-sm [overflow-wrap:anywhere]">
+      {campaign && (
+        <p>
+          Campaign:{' '}
+          <a className="underline" href={`/games?campaign=${encodeURIComponent(campaign.id)}`}>
+            {campaign.name}
+          </a>
+        </p>
+      )}
       {game.sessionName && <p>Session: {game.sessionName}</p>}
       {sets.length > 0 && <p>Encounter sets: {sets.join(', ')}</p>}
       {game.players.map((p) => (
@@ -141,24 +154,33 @@ function GameDetails({
 
 export default function Games({
   actions = gameActions,
+  campaignId,
   deckId,
-  games,
+  games: history,
   options,
   sessionCode,
+  showCampaigns,
 }: {
   actions?: typeof gameActions;
+  campaignId?: string | null;
   deckId?: string | null;
   games: GameRecord[];
   options: GameOptions;
   sessionCode?: string | null;
+  showCampaigns?: boolean;
 }) {
+  const campaign = options.campaigns.find((c) => c.id === campaignId);
+  const games = campaign ? history.filter((game) => game.campaignId === campaign.id) : history;
+  const listing = !campaign && (showCampaigns || !!campaignId);
   const existing = sessionCode ? games.find((g) => g.sessionCode === sessionCode) : undefined;
   const preset =
-    deckId && options.decks.some((d) => d.id === deckId)
-      ? `deck:${deckId}`
-      : sessionCode && options.sessions.some((s) => s.code === sessionCode)
-        ? `session:${sessionCode}`
-        : null;
+    campaign || listing
+      ? null
+      : deckId && options.decks.some((d) => d.id === deckId)
+        ? `deck:${deckId}`
+        : sessionCode && options.sessions.some((s) => s.code === sessionCode)
+          ? `session:${sessionCode}`
+          : null;
   const [open, setOpen] = useState(!!preset);
   const [saving, setSaving] = useState(false);
   const [filters, setFilters] = useState<Partial<Record<Breakdown, string>>>({});
@@ -176,29 +198,54 @@ export default function Games({
     <div className="mx-auto max-w-5xl space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Games</h1>
-        <Dialog
-          onOpenChange={(value) => {
-            if (!saving) setOpen(value);
-          }}
-          open={open}
-        >
-          <DialogTrigger asChild>
-            <Button>
-              <Plus aria-hidden className="size-4" />
-              Log game
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="sm:max-w-lg" showCloseButton={!saving}>
-            <GameForm
-              busy={saving}
-              initialSource={preset ?? 'manual'}
-              onBusy={setSaving}
-              onLog={actions.log}
-              options={options}
-            />
-          </DialogContent>
-        </Dialog>
+        {!listing && (!campaign || campaign.next) && (
+          <Dialog
+            onOpenChange={(value) => {
+              if (!saving) setOpen(value);
+            }}
+            open={open}
+          >
+            <DialogTrigger asChild>
+              <Button>
+                <Plus aria-hidden className="size-4" />
+                {campaign ? 'Log attempt' : 'Log game'}
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-lg" showCloseButton={!saving}>
+              <GameForm
+                busy={saving}
+                campaign={campaign}
+                initialSource={preset ?? 'manual'}
+                onBusy={setSaving}
+                onLog={actions.log}
+                options={options}
+              />
+            </DialogContent>
+          </Dialog>
+        )}
       </header>
+      <nav aria-label="Games" className="flex items-center gap-1 border-b pb-2">
+        <a
+          aria-current={!listing && !campaign ? 'page' : undefined}
+          className="mc-nav-link"
+          href="/games"
+        >
+          All games
+        </a>
+        <a
+          aria-current={listing || campaign ? 'page' : undefined}
+          className="mc-nav-link"
+          href="/games?campaigns"
+        >
+          Campaigns
+        </a>
+      </nav>
+      {campaignId && !campaign && (
+        <p className="ob-notice" role="alert">
+          Campaign not found.
+        </p>
+      )}
+      {campaign && <CampaignProgress campaign={campaign} games={games} sets={options.sets} />}
       {existing && !active && (
         <p className="ob-notice" role="status">
           This session already has a result.{' '}
@@ -212,7 +259,14 @@ export default function Games({
           That deck or completed session is unavailable. Only the host can log a session.
         </p>
       )}
-      {!games.length ? (
+      {listing ? (
+        <Campaigns actions={actions} games={history} options={options} />
+      ) : !games.length && campaign ? (
+        <p className="ob-notice">
+          Log your first attempt here or start a multiplayer session. A win unlocks the next
+          scenario.
+        </p>
+      ) : !games.length ? (
         <EmptyState
           body="Log a win or loss with a hero, a saved deck or a completed session. Your record and matchups will appear here."
           icon={Trophy}

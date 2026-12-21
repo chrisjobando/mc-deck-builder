@@ -1,4 +1,5 @@
 import { loadEncounterSets, loadHeroList } from '@/lib/builder-data';
+import { loadCampaigns } from '@/lib/campaignData';
 import { prisma } from '@/lib/db';
 
 import type { GameOptions, GameRecord } from '@/lib/games';
@@ -15,13 +16,14 @@ export function gameSessionVersion(session: {
 export async function loadGames(
   userId: string
 ): Promise<{ games: GameRecord[]; options: GameOptions }> {
-  const [records, decks, heroes, sessions, sets] = await Promise.all([
+  const [records, decks, heroes, sessions, sets, campaigns] = await Promise.all([
     prisma.game.findMany({
       where: { players: { some: { userId } } },
       orderBy: [{ playedOn: 'desc' }, { createdAt: 'desc' }],
       select: {
         id: true,
         recorderId: true,
+        campaignId: true,
         playedOn: true,
         won: true,
         expert: true,
@@ -55,6 +57,7 @@ export async function loadGames(
       orderBy: { updatedAt: 'desc' },
       select: {
         inviteCode: true,
+        campaignId: true,
         name: true,
         villainSetCode: true,
         modularSetCodes: true,
@@ -66,10 +69,12 @@ export async function loadGames(
       },
     }),
     loadEncounterSets(),
+    loadCampaigns(userId),
   ]);
   return {
     games: records.map(({ recorderId, session, players, playedOn, ...game }) => ({
       ...game,
+      campaignId: recorderId === userId ? game.campaignId : null,
       canRemove: recorderId === userId,
       sessionCode: session?.inviteCode ?? null,
       playedOn: playedOn.toISOString().slice(0, 10),
@@ -80,6 +85,7 @@ export async function loadGames(
       })),
     })),
     options: {
+      campaigns,
       decks: decks.map(({ updatedAt, ...deck }) => ({ ...deck, version: updatedAt.toISOString() })),
       heroes: heroes.map(({ id, name, packName, isMultiAspect }) => ({
         id,
@@ -88,6 +94,7 @@ export async function loadGames(
         isMultiAspect,
       })),
       sessions: sessions.map((s) => ({
+        campaignId: s.campaignId,
         code: s.inviteCode,
         name: s.name,
         villainSetCode: s.villainSetCode,

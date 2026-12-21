@@ -44,6 +44,11 @@ export const PATCH: APIRoute = async (context) => {
     session.participants.map((p) => p.userId)
   );
   if (typeof settings === 'string') return Response.json({ error: settings }, { status: 400 });
+  if (session.campaignId && settings.villainSetCode !== session.villainSetCode)
+    return Response.json(
+      { error: 'The campaign sets the villain for this session.' },
+      { status: 409 }
+    );
   const result = await prisma.session.updateMany({
     where: { id: session.id, hostId: session.hostId, status: 'draft' },
     data: settings,

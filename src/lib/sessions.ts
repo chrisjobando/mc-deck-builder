@@ -67,6 +67,7 @@ export function formatSessionForClient(
     collectionMode: session.collectionMode,
     collectionOwnerId: session.collectionOwnerId,
     modularSetCodes: session.modularSetCodes,
+    scenarioLocked: !!session.campaignId,
     villainSetCode: session.villainSetCode,
     hostId: session.hostId,
     participants: session.participants.map((p) => ({

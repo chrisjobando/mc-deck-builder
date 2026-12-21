@@ -5,6 +5,7 @@ import { isMode } from '@/lib/lobby';
 import { inviteCode, STATUS_LABEL } from '@/lib/sessionConstants';
 
 import type { SaveDeck } from '@/components/builder/useDeckBuilder';
+import type { CampaignDraft } from '@/lib/campaigns';
 import type { SessionStatus } from '@/lib/db';
 import type { DraftPick } from '@/lib/heroDraft';
 import type { LobbySettings } from '@/lib/lobby';
@@ -51,7 +52,10 @@ async function request(path: string, init: RequestInit) {
   return body;
 }
 
-export async function saveLobby(settings: LobbySettings, code?: string) {
+export async function saveLobby(
+  settings: LobbySettings & { campaignId?: string; newCampaign?: CampaignDraft },
+  code?: string
+) {
   const result = await request(code ? `/api/sessions/${code}` : '/api/sessions', {
     body: JSON.stringify(settings),
     headers: { 'Content-Type': 'application/json' },

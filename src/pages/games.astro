@@ -15,7 +15,9 @@ const data = await loadGames(user.id);
   <Games
     client:load
     {...data}
+    campaignId={Astro.url.searchParams.get('campaign')}
     deckId={Astro.url.searchParams.get('deck')}
     sessionCode={Astro.url.searchParams.get('session')}
+    showCampaigns={Astro.url.searchParams.has('campaigns')}
   />
 </PageShell>

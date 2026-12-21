@@ -11,9 +11,12 @@ import { inviteCode, MAX_PLAYERS, STATUS_LABEL } from '@/lib/sessionConstants';
 import type { FormEvent } from 'react';
 
 import type { saveLobby } from '@/components/sessions/requests';
+import type { Campaign } from '@/lib/campaigns';
 import type { EncounterSet, SessionSummary } from '@/lib/lobby';
 
 type Props = {
+  campaignId?: string | null;
+  campaigns: Campaign[];
   initialCode: string;
   onJoin?: typeof joinLobby;
   onSave?: typeof saveLobby;
@@ -23,6 +26,8 @@ type Props = {
 };
 
 export default function Sessions({
+  campaignId,
+  campaigns,
   initialCode,
   onJoin = joinLobby,
   onSave,
@@ -30,6 +35,7 @@ export default function Sessions({
   sets,
   userId,
 }: Props) {
+  const campaign = campaigns.find((c) => c.id === campaignId);
   const [code, setCode] = useState(initialCode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
@@ -56,17 +62,28 @@ export default function Sessions({
     <div className="mx-auto max-w-3xl space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Multiplayer</h1>
-        <Dialog>
+        <Dialog defaultOpen={!!campaign}>
           <DialogTrigger asChild>
             <Button>
               <Plus aria-hidden className="size-4" /> New session
             </Button>
           </DialogTrigger>
           <DialogContent className="sm:max-w-lg">
-            <LobbyForm onSave={onSave} sets={sets} userId={userId} />
+            <LobbyForm
+              campaign={campaign}
+              campaigns={campaigns}
+              onSave={onSave}
+              sets={sets}
+              userId={userId}
+            />
           </DialogContent>
         </Dialog>
       </header>
+      {campaignId && !campaign && (
+        <p className="ob-notice" role="alert">
+          This campaign is complete or unavailable.
+        </p>
+      )}
       <form className="ob-surface space-y-3 p-4 sm:p-5" onSubmit={join}>
         <h2 className="text-xl font-semibold">Join a session</h2>
         <div className="flex flex-wrap gap-3">

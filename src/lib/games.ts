@@ -6,6 +6,7 @@ import { difficultyOptions, EXPERT_SETS } from '@/lib/scenario';
 import { MAX_PLAYERS } from '@/lib/sessionConstants';
 
 import type { BuilderCard } from '@/lib/builder-data';
+import type { Campaign } from '@/lib/campaigns';
 import type { Deck } from '@/lib/db';
 import type { EncounterSet } from '@/lib/lobby';
 import type { Aspect } from '@/lib/types';
@@ -19,6 +20,7 @@ export type GameHero = {
   packName: string | null;
 };
 export type GameInput = {
+  campaignId?: string;
   deckId?: string;
   expert: boolean;
   modularSetCodes: string[];
@@ -31,6 +33,7 @@ export type GameInput = {
   won: boolean;
 };
 export type GameOptions = {
+  campaigns: Campaign[];
   decks: GameDeck[];
   heroes: GameHero[];
   sessions: GameSession[];
@@ -44,6 +47,7 @@ export type GamePlayer = GamePick & {
   mine: boolean;
 };
 export type GameRecord = {
+  campaignId: string | null;
   canRemove: boolean;
   expert: boolean;
   id: string;
@@ -58,6 +62,7 @@ export type GameRecord = {
   won: boolean;
 };
 export type GameSession = {
+  campaignId: string | null;
   code: string;
   modularSetCodes: string[];
   name: string;

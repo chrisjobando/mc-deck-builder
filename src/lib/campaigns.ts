@@ -1,0 +1,67 @@
+import { isRecord } from '@/lib/deckInput';
+import { ALL_PACKS } from '@/lib/packs';
+
+import type { EncounterSet } from '@/lib/lobby';
+
+export type Campaign = CampaignPlan & { id: string; next: string | null };
+export type CampaignDraft = { name: string; packCode: string; route: string[] };
+export type CampaignPlan = { name: string; packCode: string; scenarios: string[] };
+
+// Encounter sets are sorted by title and can include shared villain decks, not just scenarios.
+const ORDERS = new Map<string, string[]>([
+  ['core', ['rhino', 'klaw', 'ultron']],
+  ['trors', ['crossbones', 'absorbing_man', 'taskmaster', 'zola', 'red_skull']],
+  [
+    'gmw',
+    ['brotherhood_of_badoon', 'infiltrate_the_museum', 'escape_the_museum', 'nebula', 'ronan'],
+  ],
+  ['mts', ['ebony_maw', 'tower_defense', 'thanos', 'hela', 'loki']],
+  ['sm', ['sandman', 'venom', 'mysterio', 'sinister_six', 'venom_goblin']],
+  [
+    'mut_gen',
+    ['sabretooth', 'project_wideawake', 'master_mold', 'mansion_attack', 'magneto_villain'],
+  ],
+  ['mojo', ['magog', 'spiral', 'mojo']],
+  ['next_evol', ['morlock_siege', 'on_the_run', 'juggernaut', 'mister_sinister', 'stryfe']],
+  ['aoa', ['unus', 'four_horsemen', 'apocalypse', 'dark_beast', 'en_sabah_nur']],
+  ['aos', ['black_widow_villain', 'batroc', 'm.o.d.o.k.', 'thunderbolts', 'baron_zemo']],
+  ['fne', ['bullseye', 'electro', 'hammerhead', 'purple_man', 'typhoid_mary', 'kingpin']],
+]);
+
+export function campaignBoxes(sets: EncounterSet[]) {
+  const villains = new Set(sets.filter((s) => s.setType === 'villain').map((s) => s.setCode));
+  return ALL_PACKS.flatMap(({ code, name }) => {
+    const order = ORDERS.get(code);
+    return order?.every((id) => villains.has(id)) ? [{ code, name, order }] : [];
+  });
+}
+
+export function campaignPlan(input: unknown, sets: EncounterSet[]): CampaignPlan | string {
+  if (!isRecord(input)) return 'Choose a campaign box.';
+  const box = campaignBoxes(sets).find((item) => item.code === input.packCode);
+  if (!box) return 'Choose an available campaign box.';
+  if (typeof input.name !== 'string' || input.name.trim().length > 80)
+    return 'Use at most 80 characters for the campaign name.';
+  const name = input.name.trim() || box.name;
+  if (box.code !== 'fne') return { name, packCode: box.code, scenarios: box.order };
+  const { route } = input;
+  if (
+    !Array.isArray(route) ||
+    !route.length ||
+    route.length > 5 ||
+    new Set(route).size !== route.length ||
+    !route.every(
+      (code) => typeof code === 'string' && code !== 'kingpin' && box.order.includes(code)
+    )
+  )
+    return 'Choose distinct villains to face before Kingpin.';
+  return { name, packCode: box.code, scenarios: [...route, 'kingpin'] };
+}
+
+export function nextScenario(
+  scenarios: string[],
+  games: { villainSetCode: string; won: boolean }[]
+) {
+  const cleared = new Set(games.filter((g) => g.won).map((g) => g.villainSetCode));
+  return scenarios.find((code) => !cleared.has(code)) ?? null;
+}

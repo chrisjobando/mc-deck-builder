@@ -2,6 +2,7 @@ import { ApiError } from '@/lib/clientFetch';
 import { isRecord } from '@/lib/deckInput';
 import { isGameCards } from '@/lib/games';
 
+import type { CampaignDraft } from '@/lib/campaigns';
 import type { GameInput } from '@/lib/games';
 
 export const gameActions = {
@@ -10,6 +11,16 @@ export const gameActions = {
     if (!isRecord(data) || !isGameCards(data.cards))
       throw new Error('Could not load the saved list.');
     return data.cards;
+  },
+  async createCampaign(input: CampaignDraft) {
+    const result = await request('/api/campaigns', {
+      method: 'POST',
+      body: JSON.stringify(input),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (!isRecord(result) || typeof result.id !== 'string' || !result.id)
+      throw new Error('Campaign not confirmed. Check your campaigns before trying again.');
+    return result.id;
   },
   async log(input: GameInput) {
     const result = await request('/api/games', {

@@ -59,6 +59,7 @@ test('Astro serves the Auth.js routes without a database connection', async (t) 
     ['GET', '/api/builder/import'],
     ['POST', '/api/builder/import'],
     ['POST', '/api/decks/import'],
+    ['POST', '/api/campaigns'],
     ['POST', '/api/games'],
     ['GET', '/api/games/example'],
     ['DELETE', '/api/games/example'],

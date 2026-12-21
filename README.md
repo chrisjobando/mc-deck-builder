@@ -83,6 +83,16 @@ Use **Filters** to narrow history and **Performance → Group by** to compare re
 
 Database setup: review the Prisma schema diff and apply the `games` and `game_players` tables with approval. After `pnpm exec prisma db push`, run `pnpm exec prisma db execute --file prisma/enable-game-rls.sql` and `pnpm exec prisma generate` before deployment. The app uses authenticated server routes, not direct Supabase client policies. The server database role must own these tables or have permission to bypass row-level security.
 
+### Campaigns
+
+Open **Games → Campaigns → New campaign** and choose a box. Name the run to distinguish it from other plays of the same box. For **Fear No Evil**, select villains in play order; select a villain again to remove it. Kingpin is always last.
+
+Choose **Log attempt** to record the current scenario. A loss counts as an attempt and keeps the same scenario open. A win unlocks the next one. Expand a game to read its notes. To undo a win, remove any results from later scenarios first.
+
+For group play, choose **New multiplayer session** from a campaign, or start or resume a campaign in **Multiplayer → New session**. The host logs the completed session once. Only the owner sees the campaign; teammates see the shared game and notes. If another game has already advanced the campaign, the older session can still be logged separately.
+
+Database setup: review and apply the Prisma diff with approval, then run `pnpm exec prisma db execute --file prisma/enable-campaign-rls.sql` and `pnpm exec prisma generate`. Existing games and sessions have no campaign by default.
+
 ## Multiplayer lobby
 
 Sign in and open **Multiplayer** (`/sessions`). Choose **New session** and name it. Share the six-character code or copy the invite link. Following a link opens the join form for nonmembers; joining requires confirmation. Up to four players can join, including the host. Reopen a lobby from **My sessions**.
