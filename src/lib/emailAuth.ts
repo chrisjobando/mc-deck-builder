@@ -4,7 +4,7 @@ import { resolveAccount } from '@/lib/auth';
 import { authClient, cookieName, cookieOptions, MIN_PASSWORD_LENGTH } from '@/lib/authConfig';
 import { validDisplayName } from '@/lib/profile';
 
-import type { APIContext } from 'astro';
+import type { RequestEvent } from '@sveltejs/kit';
 
 export const EMAIL_ACTIONS = [
   'signin/email',
@@ -19,12 +19,12 @@ export const EMAIL_ACTIONS = [
 type EmailAction = (typeof EMAIL_ACTIONS)[number];
 
 export async function emailAuth(
-  context: APIContext,
+  context: RequestEvent,
   action: EmailAction,
   form: FormData,
   destination: string
 ) {
-  const { cookies, redirect, url } = context;
+  const { cookies, url } = context;
   const page = action === 'signin/email' ? 'signin' : action === 'resend' ? 'verify' : action;
   const address = cookieName(url, 'email');
   const value = (key: string) => {
@@ -38,7 +38,7 @@ export async function emailAuth(
   const options = { captchaToken };
   function go(next: string, state: { error?: string; notice?: string } = {}) {
     const query = new URLSearchParams({ callbackUrl: destination, ...state });
-    return redirect(`/account/${next}?${query}`, 303);
+    return new Response(null, { status: 303, headers: { Location: `/account/${next}?${query}` } });
   }
   function failed(error: { code?: string; status?: number }, fallback: string) {
     if (error.status === 429 || error.code?.startsWith('over_'))
@@ -85,7 +85,7 @@ export async function emailAuth(
     }
     const update = await auth.updateUser({ password, current_password: current });
     if (update.error) return failed(update.error, 'update');
-    return redirect('/profile?password=changed', 303);
+    return new Response(null, { status: 303, headers: { Location: '/profile?password=changed' } });
   }
 
   if (action === 'signin/email' || action === 'verify') {
@@ -105,7 +105,7 @@ export async function emailAuth(
       return go('error', { error: 'Review' });
     }
     cookies.delete(address, cookieOptions(url));
-    return redirect(destination, 303);
+    return new Response(null, { status: 303, headers: { Location: destination } });
   }
 
   // Signup and recovery must not replace an existing browser session. Email

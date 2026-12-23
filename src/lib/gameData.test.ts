@@ -1,14 +1,14 @@
-import { createContext } from 'astro/middleware';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 import { loadCampaigns } from '@/lib/campaignData';
 import { testDatabase } from '@/lib/db/testDatabase';
 import { loadGameHistory, loadGameOptions, loadGames } from '@/lib/gameData';
-import { POST as createCampaign } from '@/pages/api/campaigns/index';
-import { DELETE as deleteGame, GET as readGame } from '@/pages/api/games/[id]';
-import { GET as history } from '@/pages/api/games/history';
-import { POST as logGame } from '@/pages/api/games/index';
-import { GET as options } from '@/pages/api/games/options';
+import { POST as createCampaign } from '@/routes/api/campaigns/+server';
+import { DELETE as deleteGame, GET as readGame } from '@/routes/api/games/[id]/+server';
+import { POST as logGame } from '@/routes/api/games/+server';
+import { GET as history } from '@/routes/api/games/history/+server';
+import { GET as options } from '@/routes/api/games/options/+server';
+import { createRequestEvent } from '@/test/requestEvent';
 
 let actor = 'me';
 let beforeRecord: string | undefined;
@@ -33,8 +33,7 @@ vi.mock('@/lib/db', () => ({
 }));
 
 function context(method: string, body?: unknown, id = '', search = '') {
-  return createContext({
-    defaultLocale: 'en',
+  return createRequestEvent({
     params: { id },
     request: new Request(`http://localhost/api/games/${id}?${search}`, {
       method,

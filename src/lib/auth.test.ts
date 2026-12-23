@@ -1,6 +1,6 @@
-import { createContext } from 'astro/middleware';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { handle } from '@/hooks.server';
 import {
   getUser,
   getUserCollection,
@@ -9,31 +9,30 @@ import {
   requireAdmin,
 } from '@/lib/auth';
 import { callbackPath, formToken } from '@/lib/authConfig';
-import { onRequest } from '@/middleware';
-import { GET, POST } from '@/pages/api/auth/[...auth]';
+import { GET, POST } from '@/routes/api/auth/[...auth]/+server';
+import { createRequestEvent } from '@/test/requestEvent';
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('@/lib/db', () => ({ rpc }));
 
 const api = vi.fn();
 
-async function callback(user: object) {
+async function callback(user: object, provider: 'google' | 'discord' = 'google') {
   const form = context('csrf');
   const csrfToken = formToken(form);
-  const start = context('signin/google', cookieHeader(form), {
+  const start = context(`signin/${provider}`, cookieHeader(form), {
     callbackUrl: '/build?deck=demo',
     csrfToken,
   });
   expect((await POST(start)).status).toBe(302);
-  const finish = context('callback/google?code=fixture', cookieHeader(start));
+  const finish = context(`callback/${provider}?code=fixture`, cookieHeader(start));
   api.mockResolvedValueOnce(Response.json(session())).mockResolvedValueOnce(Response.json(user));
   const response = await GET(finish);
   return { finish, response };
 }
 
 function context(action: string, cookie = '', body?: Record<string, string>) {
-  return createContext({
-    defaultLocale: 'en',
+  return createRequestEvent({
     params: { auth: action.split('?')[0] },
     request: new Request(`https://app.example.org/api/auth/${action}`, {
       headers: { cookie, origin: 'https://app.example.org' },
@@ -358,6 +357,22 @@ it('uses the verified callback identity to seed a profile and keeps the return p
   );
 });
 
+it('uses the Discord identity on a Discord return even when Google is listed first', async () => {
+  const user = identity('linked-account');
+  const google = user.identities[0];
+  user.identities.push({
+    provider: 'discord',
+    identity_data: { ...google.identity_data, full_name: 'Discord player' },
+  });
+  rpc.mockResolvedValueOnce({ id: 'legacy-player' });
+  const { response } = await callback(user, 'discord');
+  expect(response.headers.get('location')).toBe('/build?deck=demo');
+  expect(rpc).toHaveBeenCalledWith(
+    'mc_resolve_account',
+    expect.objectContaining({ p_auth_user_id: user.id, p_name: 'Discord player' })
+  );
+});
+
 it.each([
   identity('auth-player', 'changed@example.org'),
   identity('auth-player', undefined, false),
@@ -392,7 +407,7 @@ it('propagates refreshed cookies with private headers and never returns credenti
     .mockResolvedValueOnce(Response.json(session()))
     .mockResolvedValueOnce(Response.json(identity('a')));
   rpc.mockResolvedValueOnce({ id: 'legacy-player', isAdmin: true });
-  const response = await onRequest(request, async () => GET(request));
+  const response = await handle({ event: request, resolve: async () => GET(request) });
   expect(api.mock.calls[0][0]).toContain('/token?grant_type=refresh_token');
   expect(response?.headers.get('cache-control')).toMatch(/private.*no-store/);
   expect(response?.headers.get('pragma')).toBe('no-cache');

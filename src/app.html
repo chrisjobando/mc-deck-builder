@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+    <link href="/favicon.svg" rel="icon" type="image/svg+xml" />
+    <script>
+      (() => {
+        const root = document.documentElement;
+        const system = matchMedia('(prefers-color-scheme: dark)');
+        const key = 'mc-theme';
+        function apply(mode) {
+          if (mode === 'light' || mode === 'dark') root.dataset.theme = mode;
+          else delete root.dataset.theme;
+          root.classList.toggle('dark', root.dataset.theme ? mode === 'dark' : system.matches);
+          document.querySelectorAll('input[data-theme-choice]').forEach((radio) => {
+            radio.checked = radio.value === (root.dataset.theme ?? 'system');
+          });
+        }
+        try {
+          apply(localStorage.getItem(key));
+        } catch {
+          apply(null);
+        }
+        system.addEventListener('change', () => apply(root.dataset.theme));
+        document.addEventListener('change', ({ target }) => {
+          if (!(target instanceof HTMLInputElement) || !target.hasAttribute('data-theme-choice'))
+            return;
+          apply(target.value);
+          try {
+            localStorage.setItem(key, target.value);
+          } catch {
+            console.warn('Theme preference is only available on this page.');
+          }
+        });
+      })();
+    </script>
+    %sveltekit.head%
+  </head>
+  <body class="bg-background font-sans text-foreground antialiased">
+    <div class="ob-depth min-h-dvh">%sveltekit.body%</div>
+  </body>
+</html>

@@ -1,8 +1,10 @@
-import { createContext } from 'astro/middleware';
 import { beforeEach, expect, it, vi } from 'vitest';
 
+import { handle } from '@/hooks.server';
 import { loadDeckView } from '@/lib/builder-data';
-import { DELETE, PUT } from '@/pages/api/decks/[id]';
+import { DELETE, PUT } from '@/routes/api/decks/[id]/+server';
+import { load as loadDeckPage } from '@/routes/decks/[id]/+page.server';
+import { createRequestEvent } from '@/test/requestEvent';
 
 const { findDeck, loadCards, remove, update } = vi.hoisted(() => ({
   findDeck: vi.fn(),
@@ -11,7 +13,11 @@ const { findDeck, loadCards, remove, update } = vi.hoisted(() => ({
   update: vi.fn(),
 }));
 
-vi.mock('@/lib/auth', () => ({ requireAuth: async () => ({ id: 'visitor' }) }));
+vi.mock('@/lib/auth', () => ({
+  getUser: async () => ({ id: 'creator' }),
+  getUserOwnedPacks: async () => [],
+  requireAuth: async () => ({ id: 'visitor' }),
+}));
 vi.mock('@/lib/db', () => ({
   rpc(name: string, args: Record<string, unknown>) {
     if (name === 'mc_deck_view') return findDeck(args);
@@ -33,8 +39,7 @@ beforeEach(() => {
 
 it('keeps a public deck read-only for a signed-in visitor', async () => {
   const ctx = (method: string) =>
-    createContext({
-      defaultLocale: 'en',
+    createRequestEvent({
       params: { id: 'saved' },
       request: new Request('http://localhost/api/decks/saved', {
         method,
@@ -150,11 +155,26 @@ it.each([
       cards: [],
       sideboard,
     });
-    expect(await loadDeckView('legacy', 'creator')).toMatchObject({
-      owner: true,
-      isPublic: true,
-      contents: null,
-    });
+    for (const isDataRequest of [false, true]) {
+      const event = {
+        ...createRequestEvent({ request: new Request('http://localhost/decks/legacy') }),
+        depends: vi.fn(),
+        isDataRequest,
+        params: { id: 'legacy' },
+        parent: async () => ({ currentPath: '/decks/legacy', user: null }),
+        route: { id: '/decks/[id]' as const },
+        setHeaders: vi.fn(),
+        untrack: <T>(read: () => T) => read(),
+      };
+      const response = await handle({
+        event,
+        resolve: async () => Response.json(await loadDeckPage(event)),
+      });
+      expect(response?.status).toBe(isDataRequest ? 200 : 422);
+      expect(await response?.json()).toMatchObject({
+        deck: { id: 'legacy', owner: true, isPublic: true, contents: null },
+      });
+    }
     expect(loadCards).not.toHaveBeenCalled();
   }
 );

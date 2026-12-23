@@ -1,0 +1,255 @@
+<script lang="ts">
+  import { Plus, X } from '@lucide/svelte';
+  import { onMount, untrack } from 'svelte';
+
+  import AspectChip from '@/components/cards/AspectChip.svelte';
+  import HeroAspectFields from '@/components/decks/HeroAspectFields.svelte';
+  import CampaignSelect from '@/components/games/CampaignSelect.svelte';
+  import ScenarioForm from '@/components/games/ScenarioForm.svelte';
+  import { SELECTABLE_ASPECTS } from '@/lib/deckRules';
+  import { gameLineup, gameSource } from '@/lib/games';
+  import { MAX_PLAYERS } from '@/lib/sessionConstants';
+
+  import type { Campaign } from '@/lib/campaigns';
+  import type { GameInput, GameOptions, GamePick, GameRematch } from '@/lib/games';
+  let {
+    busy,
+    campaign,
+    initialSource,
+    onBusy,
+    options,
+    onLog,
+    rematch,
+  }: {
+    busy: boolean;
+    campaign?: Campaign;
+    initialSource: string;
+    onBusy: (value: boolean) => void;
+    onLog: (input: GameInput) => Promise<void>;
+    options: GameOptions;
+    rematch?: GameRematch;
+  } = $props();
+  function today() {
+    const date = new Date();
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  }
+  let { campaigns, decks, heroes } = $derived(options);
+  let sessions = $derived(
+    options.sessions.filter(
+      (s) =>
+        !campaign ||
+        ((!s.campaignId || s.campaignId === campaign.id) &&
+          (!s.villainSetCode || s.villainSetCode === campaign.next))
+    )
+  );
+  let source = $state(untrack(() => initialSource));
+  let selection = $state('');
+  let next = $state(false);
+  let error: Error | null = $state(null);
+  let picks: GamePick[] = $state(
+    untrack(() => rematch?.players ?? [{ heroCardId: '', aspects: [] }])
+  );
+  let drafts: Record<string, string> = $state({});
+  let date = $state(today());
+  let won: boolean | undefined = $state(undefined);
+  let title = $state<{ current: HTMLHeadingElement | null }>({ current: null });
+  onMount(() => title.current?.focus());
+  let deck = $derived(decks.find((d) => source === `deck:${d.id}`));
+  let session = $derived(sessions.find((s) => source === `session:${s.code}`));
+  let { audience, input } = $derived(gameSource(drafts, deck, session));
+  let linked = $derived(campaigns.find((c) => c.id === session?.campaignId));
+  let current = $derived(
+    campaign ??
+      (linked
+        ? linked.next && linked.next === session?.villainSetCode
+          ? linked
+          : undefined
+        : campaigns.find((c) => c.id === selection && c.next))
+  );
+  let available = $derived(
+    campaigns.filter(
+      (c) => c.next && (!session?.villainSetCode || c.next === session.villainSetCode)
+    )
+  );
+  let lineup = $derived(
+    session?.players ??
+      picks.map((p, i) =>
+        i === 0 && deck ? { heroCardId: deck.heroCardId, aspects: deck.aspects } : p
+      )
+  );
+  let issue = $derived(gameLineup(lineup, heroes));
+  function step(value: boolean) {
+    next = value;
+    error = null;
+    requestAnimationFrame(() => title.current?.focus());
+  }
+  async function submit(
+    event: SubmitEvent & { currentTarget: EventTarget & HTMLFormElement },
+    scenario: Pick<GameInput, 'villainSetCode' | 'modularSetCodes' | 'expert'>
+  ) {
+    event.preventDefault();
+    if (busy || won === undefined || typeof issue === 'string') return;
+    if (!next) {
+      step(true);
+      return;
+    }
+    onBusy(true);
+    error = null;
+    try {
+      await onLog({
+        ...scenario,
+        ...input,
+        won,
+        playedOn: date,
+        campaignId: current?.id,
+        players: lineup,
+      });
+      location.assign(current ? `/games?campaign=${encodeURIComponent(current.id)}` : '/games');
+    } catch (cause) {
+      if (!(cause instanceof Error)) throw cause;
+      error = cause;
+      onBusy(false);
+    }
+  }
+</script>
+
+<div class="space-y-1">
+  <h2 class="outline-none" bind:this={title.current} tabindex="-1">
+    {#if next}Scenario &amp; notes{:else}{#if rematch}Log rematch{:else}Log game{/if}{/if}
+  </h2>
+  <p>
+    {#if next}Step 2 of 2 · Check the setup you played.{:else}Step 1 of 2 · Record a result and
+      lineup.{/if}
+  </p>
+</div>
+{#key `${audience}:${current?.id ?? ''}`}<ScenarioForm
+    {busy}
+    campaign={current}
+    {error}
+    {next}
+    notes={input.notes}
+    onBack={() => step(false)}
+    onNotes={(value) => (drafts = ((drafts) => ({ ...drafts, [audience]: value }))(drafts))}
+    onSubmit={submit}
+    {options}
+    ready={!!date && won !== undefined && typeof issue !== 'string'}
+    rematch={!session && (!current || current.next === rematch?.villainSetCode)
+      ? rematch
+      : undefined}
+    {session}
+  >
+    <label class="ob-field">
+      <span>Played with</span>
+      <select
+        class="ob-control"
+        onchange={(e) => {
+          const value = e.currentTarget.value;
+          const room = sessions.find((s) => value === `session:${s.code}`);
+          if (room?.campaignId || (room?.villainSetCode && room.villainSetCode !== current?.next))
+            selection = '';
+          source = value;
+        }}
+        value={source}
+      >
+        <option value="manual">Manual entry</option>
+        {#if !!decks.length}<optgroup label="My decks">
+            {#each decks as d (d.id)}<option value={`deck:${d.id}`}>
+                {d.name} · {heroes.find((h) => h.id === d.heroCardId)?.name} ·
+                {d.aspects.join(' / ')}
+              </option>{/each}
+          </optgroup>{/if}
+        {#if !!sessions.length}<optgroup label="Completed sessions">
+            {#each sessions as s (s.code)}<option value={`session:${s.code}`}>
+                {s.name} · {s.code}
+              </option>{/each}
+          </optgroup>{/if}
+      </select>
+    </label>
+    {#if campaign || linked}<p class="text-sm [overflow-wrap:anywhere]">
+        {#if current}{`${current.name} · ${options.sets.find((s) => s.setCode === current.next)?.setName}`}{:else}This
+          campaign has moved past this scenario. This result will be logged as a standalone game.{/if}
+      </p>{:else}{#if !!available.length}<CampaignSelect
+          campaigns={available}
+          onChange={(value) => {
+            selection = value;
+          }}
+          sets={options.sets}
+          value={selection}
+        />{/if}{/if}
+    <div class="grid gap-3 sm:grid-cols-2">
+      <label class="ob-field min-w-0">
+        <span>Date played</span>
+        <input
+          class="ob-control"
+          max={today()}
+          oninput={(e) => (date = e.currentTarget.value)}
+          required
+          type="date"
+          value={date}
+        />
+      </label>
+      <fieldset class="space-y-1">
+        <legend class="font-semibold">Result</legend>
+        <div class="mc-segments grid grid-cols-2 [&>button]:min-h-11">
+          {#each [true, false] as value (String(value))}<button
+              aria-pressed={won === value}
+              onclick={() => (won = value)}
+              type="button"
+            >
+              {#if value}Win{:else}Loss{/if}
+            </button>{/each}
+        </div>
+      </fieldset>
+    </div>
+    {#if session}<p class="text-sm text-muted-foreground">
+        One result and notes will appear for all {lineup.length} players. Each player can see their own
+        saved card list.
+      </p>{/if}
+    {#each lineup as player, i (i)}<div class="space-y-2 border-t pt-3">
+        {#if !session && !i && lineup.length > 1}<strong>You</strong>{/if}
+        {#if session || (deck && i === 0)}<div class="flex flex-wrap items-center gap-2">
+            <strong>{heroes.find((h) => h.id === player.heroCardId)?.name}</strong>
+            {#each player.aspects as a (a)}<AspectChip aspect={a} />{/each}
+          </div>{:else}
+          {#if i > 0}<div class="flex items-center justify-between">
+              <strong>Player {i + 1}</strong>
+              <button
+                class="mc-action"
+                onclick={() => (picks = picks.filter((_, j) => i !== j))}
+                type="button"
+              >
+                <X aria-hidden="true" class="size-4" />
+                Remove
+              </button>
+            </div>{/if}
+          <HeroAspectFields
+            aspects={player.aspects}
+            available={[...SELECTABLE_ASPECTS]}
+            {heroes}
+            heroId={player.heroCardId}
+            onChange={(heroCardId, aspects) =>
+              (picks = picks.map((p, j) => (i === j ? { heroCardId, aspects } : p)))}
+          />
+        {/if}
+      </div>{/each}
+    {#if !session && picks.length < MAX_PLAYERS}<button
+        class="mc-action"
+        onclick={() => (picks = [...picks, { heroCardId: '', aspects: [] }])}
+        type="button"
+      >
+        <Plus aria-hidden="true" class="size-4" />
+        Add another hero
+      </button>{/if}
+    {#if !session}<p class="text-sm text-muted-foreground">
+        {#if deck}Your saved deck list will be captured as it is now.{:else}{#if rematch}This
+            rematch uses the same heroes and setup without sharing a result or copying saved lists.{:else}Manual
+            entries track heroes and aspects without a deck list.{/if}{/if}
+        Only you will see this game.
+      </p>{/if}
+    {#if typeof issue === 'string' && lineup.every((p) => p.heroCardId)}<p
+        class="text-sm text-muted-foreground"
+        role="status"
+      >
+        {issue}
+      </p>{/if}
+  </ScenarioForm>{/key}

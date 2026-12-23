@@ -6,9 +6,9 @@ Build Marvel Champions decks for 1–4 players using the cards you own. Import a
 
 ## Stack
 
-- **Astro 7** (SSR, Vercel adapter) + **React 19**
+- **SvelteKit 3** (SSR, Vercel adapter), **Svelte 5** and **Vite 8**
 - **Tailwind CSS v4**
-- **[Obando UI](https://github.com/chrisjobando/obando-ui)** — shared CSS, local fonts and themes; Astro and React own the interactions
+- **[Obando UI](https://github.com/chrisjobando/obando-ui)** — native Svelte controls, shared CSS, local fonts and themes
 - **Supabase** — Postgres, versioned SQL functions, Auth (email/password, Google and Discord) and Realtime Broadcast
 - **pnpm** — pinned in `package.json`; commit `pnpm-lock.yaml` when changing dependencies
 
@@ -24,20 +24,24 @@ pnpm dev
 
 For a disposable local Supabase stack, configure Docker and run `pnpm exec supabase start` separately. Use its local API URL and keys in `.env`. In `supabase/config.jsonc`, enable only the OAuth providers you have configured locally. Hosted projects use the provider settings in Supabase, not the local CLI settings. After populating a development catalog, check `/browse` and `/heroes`.
 
-Vercel builds from `main` using Astro, `pnpm install --frozen-lockfile` and `pnpm build`. Installation, tests and builds do not migrate, link, seed or sync a database. Use a separate project for preview data. Do not push a cutover to `main` until the database, provider redirects and production settings are ready.
+Vercel builds production from `main`. [vercel.json](vercel.json) selects SvelteKit for deployments of this code, overriding an older Astro preset without changing other branches. Use `pnpm install --frozen-lockfile` and `pnpm build`; leave the output directory automatic. Installation, tests and builds do not migrate, link, seed or sync a database. The framework migration preserves URLs and database contracts.
+
+For a functional preview, set `PUBLIC_SUPABASE_URL`, `PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY` from a separate test project in Vercel's **Preview** environment before building. Never copy the production secret into previews. Use the preview's stable HTTPS origin for both [Auth redirects](#account-and-realtime-cutover) and keep deployment protection enabled. A successful build alone does not confirm that catalog, sign-in or multiplayer requests will work.
 
 Run `pnpm test` to run the Vitest unit tests and the Node.js auth suite without a database or OAuth credentials. To run just one suite, use `pnpm exec vitest run` or `pnpm exec tsx --test scripts/auth.test.ts`.
 
 ### Deck builder release checks
 
-Run `pnpm lint`, `pnpm exec tsc --noEmit`, `pnpm format:check`, `pnpm test` and `pnpm build`. Tests replay the migrations in disposable PostgreSQL with pgvector and stand-ins for managed Supabase objects. For a Windows symlink error, use a clean copy, run `pnpm install --frozen-lockfile --config.node-linker=hoisted` and retry the build.
+Run `pnpm lint`, `pnpm check`, `pnpm format:check`, `pnpm test` and `pnpm build`. `pnpm check` checks both Svelte components and TypeScript. Tests replay the migrations in disposable PostgreSQL with pgvector and stand-ins for managed Supabase objects.
 
-Check the following at desktop and phone widths. A local demo with browser storage can verify the controls and calculations, but not OAuth, database persistence or who can access a saved deck. Use a disposable test deck and a test account for those checks.
+Vercel packaging requires filesystem symlinks. On Windows, use an environment with symlink permission (such as Developer Mode), or build on Linux. A clean copy with `pnpm install --frozen-lockfile --config.node-linker=hoisted` avoids pnpm dependency symlinks, but the adapter still needs permission to link its generated function directories.
+
+Check the following at phone, tablet and desktop widths. Rotate the tablet with a menu or deck dialog open and confirm the page remains usable. Check keyboard focus after dismissing a dialog and swipe down on drawer headers. Use disposable accounts and decks in a separate test project for live OAuth, persistence and access checks.
 
 1. **Sign in:** From `/heroes`, open a hero and choose **Sign in to build**. After sign-in, the builder should open with that hero selected.
 2. **Browse:** Select two packs containing the same card. Check its combined quantity against **Available in**. Reset should clear the packs and hide hero cards.
 3. **Build:** Start from scratch and from a starter. Check Spider-Woman’s aspect balance and Adam Warlock’s one-copy limit. Move a card to the sideboard and back; deck size and printed resources should return to their original values.
-4. **Import and save:** Try a MarvelCDB URL, a decklist ID and a text list. Correct a missing card without losing the list. Reopen the private deck after saving. With unsaved changes, choose **Keep editing** when leaving. If sign-in expires, the failed save should keep the edits for retry.
+4. **Import and save:** Try a MarvelCDB URL, a decklist ID and a text list. Correct a missing card without losing the list. After **Save & view** on a new deck, go back and confirm the same saved deck opens. Replace it by importing another list and check that the editor updates without a reload. With unsaved changes, choose **Keep editing** when leaving. If sign-in expires, the failed save should keep the edits for retry.
 5. **Share:** Check the deck link in a separate signed-out browser before publishing, while public and after making it private again. Only the public view should load. A second account must not be able to edit the deck.
 6. **Multiplayer:** Switch seats before and during autosave. A failed save must keep the draft. Reconnect after another player changes a pick or protects a card and check that the team plan reflects it.
 7. **Games:** Enter private notes, go back and select a completed session. Its shared notes should start blank. Return to the private game and check that your notes are still there.
@@ -66,9 +70,9 @@ Create changes with `pnpm exec supabase migration new <name>`. Commit the timest
 
 The public privacy policy lives at `/privacy` and the terms of use at `/terms`; both are linked from account screens and the shared app footer. Before publishing these pages or supplying their production URLs to Google or Discord, review them against the deployed services, including the actual SMTP provider, Turnstile configuration and provider retention settings. Privacy and account-data questions can be sent to [obando-app-support@googlegroups.com](mailto:obando-app-support@googlegroups.com). The maintainer reports external delivery and private replies working and will monitor the group; this has not been independently tested here. The app has no self-service account deletion, and contacting support does not automatically delete an account or shared content. Do not send passwords, recovery codes or authentication tokens, or direct users to post personal information in public issues. Updating these pages does not publish or deploy them or configure any provider settings.
 
-1. Configure [Google](https://supabase.com/docs/guides/auth/social-login/auth-google) and [Discord](https://supabase.com/docs/guides/auth/social-login/auth-discord) in Supabase Auth. Add the Supabase provider callback (`https://<project-ref>.supabase.co/auth/v1/callback`) at both providers. Keep the old direct callbacks during the rollback window. In Supabase URL Configuration, set the site origin and allowlist `/api/auth/callback/google` and `/api/auth/callback/discord` as exact URLs on that origin, e.g. `https://mcdeckbuilder.chrisobando.dev/api/auth/callback/google`. For local testing the app origin is `http://localhost:4321`.
+1. Configure [Google](https://supabase.com/docs/guides/auth/social-login/auth-google) and [Discord](https://supabase.com/docs/guides/auth/social-login/auth-discord) in Supabase Auth. Add the Supabase provider callback (`https://<project-ref>.supabase.co/auth/v1/callback`) at both providers. Keep the old direct callbacks during the rollback window. In Supabase URL Configuration, set the site origin and allowlist `/api/auth/callback/google` and `/api/auth/callback/discord` as exact URLs on that origin, e.g. `https://mcdeckbuilder.chrisobando.dev/api/auth/callback/google`. Compare the `callbackUrl` values from `GET /api/auth/providers` on each deployment with that project's allowlist. For local testing the app origin is `http://localhost:4321`.
 2. Existing users sign in again. The server verifies the Supabase user and matching provider identity. A verified, unique email can link a non-admin profile once. The `user_auth_links` table maps the Auth UUID to the original application ID; decks, ownership, collections and history keep their existing IDs. Changed emails never move an existing link. For administrators, ambiguous matches or missing verification, independently verify both identities and review the exact `user_id` and `auth_user_id` pair before an approved insert into `public.user_auth_links`. Never bulk-link by email, overwrite a link or reset account data.
-3. Enable Realtime with private channels. The browser's publishable key permits only receipt of Broadcast notifications on opaque room UUID topics via the supplied policy; it does not authenticate membership. Keep public channels disabled on a dedicated project. No table replication or browser access to application tables is needed. The server publishes empty invalidations; only authorized member requests return session data. Polling continues on disconnect.
+3. Enable Realtime with private channels. The browser's publishable key permits only receipt of Broadcast notifications on opaque room UUID topics via the supplied policy; it does not authenticate membership. Keep public channels disabled on a dedicated project. No table replication or browser access to application tables is needed. The server publishes empty invalidations; only authorized member requests return session data. In a test room, verify a second browser receives a private Broadcast and requests fresh session data. A change appearing through fallback polling alone does not verify Realtime.
 4. Complete [email setup](#email-and-password) before production. Verify all three sign-ins, a returning profile and an admin, a private deck, a two-account lobby, a handoff and an existing campaign. Keep the 1.0.0 deployment and its original environment available for rollback. Stop writes during cutover; if validation fails restore the previous deployment and provider settings, preserve new links and investigate before applying any corrective migration.
 
 ### Email and password
@@ -91,6 +95,7 @@ Local Supabase uses the settings in `supabase/config.jsonc` and the local mail i
 | `pnpm dev`                       | Start dev server at `localhost:4321`                                             |
 | `pnpm build`                     | Build for production                                                             |
 | `pnpm preview`                   | Preview production build                                                         |
+| `pnpm check`                     | Check Svelte components and TypeScript                                           |
 | `pnpm db:sync`                   | Sync cards from MarvelCDB API                                                    |
 | `pnpm db:sync --dry-run`         | Preview card changes without writing to the database or applying image overrides |
 | `pnpm db:sync-precons --dry-run` | Validate the curated MarvelCDB starter decks without writing                     |
@@ -272,19 +277,19 @@ When upgrading an existing catalog to player side scheme threat, verify the `dec
 
 ## Development tools
 
-`src/styles/global.css` imports the versioned Obando UI archive from `vendor/` through pnpm and maps its color roles to Tailwind. Keep the archive and its bundled MIT and font notices with the app. To upgrade, replace it with the verified [starter archive](https://github.com/chrisjobando/project-starter/tree/main/vendor) and update `package.json` and `pnpm-lock.yaml` together. No Svelte runtime or registry credentials are needed.
+`src/styles/global.css` imports the versioned Obando UI archive from `vendor/` through pnpm and maps its color roles to Tailwind. Import its native controls from `@chrisjobando/obando-ui/svelte`. Keep the archive and its bundled MIT and font notices with the app. To upgrade, replace it with the verified [starter archive](https://github.com/chrisjobando/project-starter/tree/main/vendor) and update `package.json` and `pnpm-lock.yaml` together. No registry credentials are needed.
 
 Use native controls with the shared classes, e.g. `<button type="button" class="ob-button"><span>Reset</span></button>`. Use `data-variant="secondary"` for secondary actions and `aria-pressed` for toggles. The header’s System, Light or Dark choice applies to portals and account pages. `/admin/design` is the admin-only interactive reference.
 
-| Pattern  | Usage                                                                                                                                                                                                                              |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Forms    | Use labelled `input`, `textarea` and `select` elements with `ob-control`. Wrap a checkbox or `role="switch"` input in `label.ob-choice`. Use `aria-invalid` with a linked error.                                                   |
-| Actions  | Use `ob-button` for links and native buttons, or the React `Button` for triggers. Icon buttons need an accessible name. Use `mc-segments` for related choices and `QuantityControl` for card counts.                               |
-| Overlays | Use the Radix wrappers in `src/components/ui` for dialogs, menus, tooltips and popovers, and the Vaul drawer on mobile. Label each dialog, preserve Escape and focus return, and share filter state across widths as in `/browse`. |
-| Feedback | Use `ob-notice` with `role="status"` for results and `ErrorAlert` for failures. Keep recovery actions accessible outside live regions.                                                                                             |
+| Pattern  | Usage                                                                                                                                                                                                                                    |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Forms    | Use labelled `input`, `textarea` and `select` elements with `ob-control`. Wrap a checkbox or `role="switch"` input in `label.ob-choice`. Use `aria-invalid` with a linked error.                                                         |
+| Actions  | Use `ob-button` for links and native buttons, or Obando UI's Svelte `Button`. Icon buttons need an accessible name. Use `mc-segments` for related choices and `QuantityControl` for card counts.                                         |
+| Overlays | Use Obando UI's Svelte `Dialog`, `Drawer` and `ActionMenu`, with app-specific primitives in `src/components/ui` where needed. Label each dialog, preserve Escape and focus return, and share filter state across widths as in `/browse`. |
+| Feedback | Use `ob-notice` with `role="status"` for results and `ErrorAlert` for failures. Keep recovery actions accessible outside live regions.                                                                                                   |
 
 Supabase Auth uses `/account/signin`, `/account/signout` and `/account/error` for presentation. Keep links, form actions, PKCE callbacks and CSRF handling under `/api/auth`.
 
 - [Copilot instructions](.github/copilot-instructions.md) cover project conventions and database workflows. Review and accept [the Copilot app configuration](.github/github-app.yml) to use its manual commands. Nothing runs automatically. The sync preview reads the configured database and calls MarvelCDB.
-- In VS Code, open **Extensions: Show Recommended Extensions** for [the workspace recommendations](.vscode/extensions.json). Astro and Tailwind CSS IntelliSense help with templates and design tokens, and ESLint and Prettier power the existing save actions.
+- In VS Code, open **Extensions: Show Recommended Extensions** for [the workspace recommendations](.vscode/extensions.json). Svelte and Tailwind CSS IntelliSense help with templates and design tokens, and ESLint and Prettier power the existing save actions.
 - For UI work, use Playwright to check card filters, overlays and hero pages at desktop and mobile widths, in both themes and with reduced motion.

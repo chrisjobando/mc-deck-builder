@@ -1,6 +1,6 @@
 import { createServerClient, parseCookieHeader } from '@supabase/ssr';
 
-import type { APIContext } from 'astro';
+import type { RequestEvent } from '@sveltejs/kit';
 
 export const AUTH_PATH = '/api/auth';
 
@@ -11,7 +11,7 @@ export const PROVIDERS = [
   { id: 'discord', name: 'Discord' },
 ] as const;
 
-export function authClient({ cookies, request, url }: APIContext) {
+export function authClient({ cookies, request, url }: RequestEvent) {
   const jar = new Map(
     parseCookieHeader(request.headers.get('cookie') ?? '').map(({ name, value }) => [name, value])
   );
@@ -52,18 +52,18 @@ export function cookieOptions(url: URL) {
   return { httpOnly: true, path: '/', sameSite: 'lax' as const, secure: url.protocol === 'https:' };
 }
 
-export function formToken({ cookies, url }: APIContext) {
+export function formToken({ cookies, url }: RequestEvent) {
   const name = cookieName(url, 'csrf');
-  const existing = cookies.get(name)?.value;
+  const existing = cookies.get(name);
   const token = existing && /^[0-9a-f-]{36}$/.test(existing) ? existing : crypto.randomUUID();
   cookies.set(name, token, { ...cookieOptions(url), maxAge: 3600 });
   return token;
 }
 
-export function hasSession({ cookies, url }: APIContext) {
+export function hasSession({ cookies, url }: RequestEvent) {
   const name = cookieName(url, 'session');
-  return cookies.has(name) || cookies.has(`${name}.0`);
+  return cookies.get(name) !== undefined || cookies.get(`${name}.0`) !== undefined;
 }
 
-// Endpoint responses and Astro pages both need the SDK's refresh/cache headers.
+// Endpoint responses and rendered pages both need the SDK's refresh/cache headers.
 export const refreshHeaders = new WeakMap<Request, Record<string, string>>();

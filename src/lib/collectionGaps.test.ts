@@ -1,8 +1,8 @@
-import { createContext } from 'astro/middleware';
 import { expect, it, vi } from 'vitest';
 
 import { collectionGaps } from '@/lib/collectionGaps';
-import { GET } from '@/pages/api/user/collection-gaps';
+import { GET } from '@/routes/api/user/collection-gaps/+server';
+import { createRequestEvent } from '@/test/requestEvent';
 
 const { cards, find } = vi.hoisted(() => ({ cards: vi.fn(), find: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ requireAuth: async () => ({ id: 'viewer' }) }));
@@ -10,8 +10,7 @@ vi.mock('@/lib/builder-data', () => ({ loadDeckCards: cards }));
 vi.mock('@/lib/db', () => ({ rpc: find }));
 
 it('combines printings for a private deck, caps gains by unmet copies and leaves sideboards out', async () => {
-  const ctx = createContext({
-    defaultLocale: 'en',
+  const ctx = createRequestEvent({
     request: new Request('http://localhost/api/user/collection-gaps?deck=mine'),
   });
   find.mockResolvedValueOnce(null).mockResolvedValueOnce({
