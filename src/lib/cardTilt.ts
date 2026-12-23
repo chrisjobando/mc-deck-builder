@@ -51,4 +51,13 @@ export function enableCardTilt() {
   window.addEventListener('blur', reset);
   window.addEventListener('pagehide', reset);
   motion.addEventListener('change', reset);
+  return () => {
+    reset();
+    document.removeEventListener('pointermove', move);
+    document.removeEventListener('pointerdown', reset);
+    document.removeEventListener('pointercancel', reset);
+    window.removeEventListener('blur', reset);
+    window.removeEventListener('pagehide', reset);
+    motion.removeEventListener('change', reset);
+  };
 }

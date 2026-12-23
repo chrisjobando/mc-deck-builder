@@ -1,11 +1,11 @@
-import { createContext } from 'astro/middleware';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { saveCollection, saveProfile } from '@/components/account/settings';
 import { activePacks } from '@/lib/packs';
 import { initials } from '@/lib/profile';
-import { PUT as updateCollection } from '@/pages/api/user/collection';
-import { PUT as updateProfile } from '@/pages/api/user/profile';
+import { PUT as updateCollection } from '@/routes/api/user/collection/+server';
+import { PUT as updateProfile } from '@/routes/api/user/profile/+server';
+import { createRequestEvent } from '@/test/requestEvent';
 
 const update = vi.hoisted(() => vi.fn());
 
@@ -20,8 +20,7 @@ afterEach(() => {
 });
 
 function context(body: unknown) {
-  return createContext({
-    defaultLocale: 'en',
+  return createRequestEvent({
     request: new Request('http://localhost/api/user', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },

@@ -39,7 +39,7 @@ export type BuilderCard = Awaited<ReturnType<typeof loadBuilderPool>>[number];
 
 type DeckView = Omit<Deck, 'userId' | 'heroCardId'> & {
   author: string | null;
-  heroCard: HeroCard & { identities: HeroIdentity[] };
+  heroCard: HeroCard & { identities: HeroIdentityRow[] };
   owner: boolean;
 };
 
@@ -48,6 +48,14 @@ type Facets = {
   heroTypes: string[];
   releases: { code: string; name: string }[];
 };
+
+type HeroIdentityRow =
+  | HeroIdentity
+  | (Omit<HeroIdentity, 'handSize' | 'identityType' | 'imageUrl'> & {
+      handsize: HeroIdentity['handSize'];
+      identitytype: string;
+      imageurl: HeroIdentity['imageUrl'];
+    });
 
 type HeroListRow = Omit<HeroCard, 'health'> & {
   identities: Pick<HeroIdentity, 'identityType' | 'imageUrl' | 'name'>[];
@@ -114,7 +122,7 @@ export async function loadBrowseCards(heroes = false) {
 export async function loadBuilderHero(id: string) {
   const record = await rpc<
     | (HeroCard & {
-        identities: HeroIdentity[];
+        identities: HeroIdentityRow[];
         precon: { aspects: Aspect[]; cards: unknown } | null;
       })
     | null
@@ -122,7 +130,11 @@ export async function loadBuilderHero(id: string) {
   if (!record?.identities.length) return null;
   const { precon, ...hero } = record;
   return {
-    hero: { ...hero, name: displayHeroName(hero) },
+    hero: {
+      ...hero,
+      identities: normalizeIdentities(hero.identities),
+      name: displayHeroName(hero),
+    },
     precon:
       precon && isDeckJson(precon.cards)
         ? { aspects: precon.aspects, cards: precon.cards }
@@ -212,7 +224,11 @@ export async function loadDeckView(id: string, viewerId?: string) {
     ...summary,
     contents: {
       cards,
-      hero: { ...heroCard, name: displayHeroName(heroCard) },
+      hero: {
+        ...heroCard,
+        identities: normalizeIdentities(heroCard.identities),
+        name: displayHeroName(heroCard),
+      },
       pool,
       sideboard,
     },
@@ -269,4 +285,19 @@ async function loadSaveCards(
   return pool.filter(
     (card) => card.heroId === heroId || (card.heroId === null && card.setType === null)
   );
+}
+
+function normalizeIdentities(identities: HeroIdentityRow[]): HeroIdentity[] {
+  return identities.map((identity) => {
+    if ('identityType' in identity) return identity;
+    // Existing catalog RPC deployments can return folded SQL aliases.
+    const { handsize, identitytype, imageurl, ...fields } = identity;
+    if (
+      typeof identitytype !== 'string' ||
+      (handsize !== null && typeof handsize !== 'number') ||
+      (imageurl !== null && typeof imageurl !== 'string')
+    )
+      throw new Error('The hero catalog returned an invalid identity.');
+    return { ...fields, handSize: handsize, identityType: identitytype, imageUrl: imageurl };
+  });
 }

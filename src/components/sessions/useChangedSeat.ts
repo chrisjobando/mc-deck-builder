@@ -1,5 +1,3 @@
-import { useEffect, useRef, useState } from 'react';
-
 import type { LobbySnapshot } from '@/lib/sessions';
 
 type Lineup = {
@@ -44,20 +42,4 @@ export function changedSeat(previous: Lineup, current: Lineup) {
     return !old || summary(previous, old) !== summary(current, seat);
   });
   return changed.length === 1 ? changed[0].id : undefined;
-}
-
-export function useChangedSeat(session?: LobbySnapshot) {
-  const previous = useRef(session);
-  const [highlight, setHighlight] = useState<{ id: string }>();
-  useEffect(() => {
-    const id = previous.current && session && changedSeat(previous.current, session);
-    previous.current = session;
-    if (id) setHighlight({ id });
-  }, [session]);
-  useEffect(() => {
-    if (!highlight) return;
-    const timer = window.setTimeout(() => setHighlight(undefined), 1500);
-    return () => window.clearTimeout(timer);
-  }, [highlight]);
-  return highlight?.id;
 }

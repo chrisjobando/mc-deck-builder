@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
-import { dev } from 'astro';
+import { createServer } from 'vite';
 
 function authForm(html: string, action: string) {
   const form = [...html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/gi)].find(([tag]) =>
@@ -19,16 +22,27 @@ function authForm(html: string, action: string) {
   return { callbackUrl: fields.get('callbackUrl'), csrfToken };
 }
 
-test('Astro serves the account routes without a Supabase connection', async (t) => {
+test('SvelteKit serves the account routes without a Supabase connection', async (t) => {
   Object.assign(process.env, {
     PUBLIC_SUPABASE_URL: 'http://127.0.0.1:1',
     PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'test-publishable',
     SUPABASE_SECRET_KEY: 'test-secret',
     PUBLIC_TURNSTILE_SITE_KEY: '',
   });
-  const server = await dev({ logLevel: 'error', server: { host: '127.0.0.1', port: 0 } });
-  t.after(() => server.stop());
-  const origin = `http://127.0.0.1:${server.address.port}`;
+  const cacheDir = await mkdtemp(join(tmpdir(), 'mc-auth-test-'));
+  const server = await createServer({
+    cacheDir,
+    logLevel: 'error',
+    server: { host: '127.0.0.1', port: 0 },
+  });
+  t.after(async () => {
+    await server.close();
+    await rm(cacheDir, { recursive: true, force: true });
+  });
+  await server.listen();
+  const address = server.httpServer?.address();
+  assert.ok(address && typeof address !== 'string');
+  const origin = `http://127.0.0.1:${address.port}`;
   const base = `${origin}/api/auth`;
 
   const providerResponse = await fetch(`${base}/providers`);
@@ -59,11 +73,13 @@ test('Astro serves the account routes without a Supabase connection', async (t) 
     assert.match(accountHtml, /href="\/privacy"[^>]*>Privacy policy<\/a>/);
     assert.match(accountHtml, /href="\/terms"[^>]*>Terms of use<\/a>/);
     assert.equal(authForm(accountHtml, `/api/auth/${action}`).callbackUrl, '/decks');
+    if (action === 'verify' || action === 'reset-password')
+      assert.match(accountHtml, /pattern="\[0-9\]\{6,10\}"/);
   }
   const privacy = await fetch(`${origin}/privacy`, { redirect: 'manual' });
   assert.equal(privacy.status, 200);
   assert.equal(privacy.headers.get('location'), null);
-  const policy = await privacy.text();
+  const policy = (await privacy.text()).replace(/\s+/g, ' ');
   assert.match(policy, /<h1\b[^>]*>Privacy policy<\/h1>/);
   assert.match(policy, /<footer\b[^>]*>[\s\S]*href="\/privacy"/);
   assert.match(policy, /<footer\b[^>]*>[\s\S]*href="\/terms"/);

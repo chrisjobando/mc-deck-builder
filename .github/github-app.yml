@@ -5,10 +5,10 @@ instructions: |
 scripts:
   - name: Set up dependencies
     command: pnpm install --frozen-lockfile
-  - name: Run Astro
+  - name: Run SvelteKit
     command: pnpm dev
   - name: Check lint, types and formatting
-    command: pnpm lint && pnpm exec tsc --noEmit && pnpm format:check
+    command: pnpm lint && pnpm check && pnpm format:check
   - name: Test Supabase Auth routes
     command: pnpm exec tsx --test scripts/auth.test.ts
   - name: Replay SQL migrations in memory

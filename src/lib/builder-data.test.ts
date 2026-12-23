@@ -1,9 +1,9 @@
-import { createContext } from 'astro/middleware';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import { defaultFilters, filterBrowseCards } from '@/components/browse/filters';
 import {
   loadBrowseCards,
+  loadBuilderHero,
   loadCollectionCards,
   loadCollectionHeroes,
   loadDeckCatalog,
@@ -11,9 +11,10 @@ import {
 } from '@/lib/builder-data';
 import { resolveImport } from '@/lib/deckImport';
 import { DeckInputError, prepareDeck } from '@/lib/deckInput';
-import { GET } from '@/pages/api/browse/heroes';
-import { POST } from '@/pages/api/builder/save';
-import { PUT } from '@/pages/api/decks/[id]';
+import { GET } from '@/routes/api/browse/heroes/+server';
+import { POST } from '@/routes/api/builder/save/+server';
+import { PUT } from '@/routes/api/decks/[id]/+server';
+import { createRequestEvent } from '@/test/requestEvent';
 
 import type { BrowseCard } from '@/lib/builder-data';
 import type { DeckCatalog } from '@/lib/deckInput';
@@ -22,6 +23,7 @@ const db = vi.hoisted(() => ({
   cards: vi.fn(),
   create: vi.fn(),
   deck: vi.fn(),
+  hero: vi.fn(),
   heroes: vi.fn(),
   update: vi.fn(),
 }));
@@ -31,6 +33,7 @@ vi.mock('@/lib/db', () => ({
   rpc(name: string, args: Record<string, unknown> = {}) {
     if (name === 'mc_cards') return db.cards(args);
     if (name === 'mc_owned_deck') return db.deck(args);
+    if (name === 'mc_hero') return db.hero(args);
     if (name === 'mc_save_deck') return args.p_id ? db.update(args) : db.create(args);
     if (name === 'mc_heroes') return db.heroes(args);
     if (name === 'mc_browse_facets')
@@ -110,8 +113,7 @@ const heroRows = [
 const rows = [...general, ...heroRows, { ...base, id: 'orphan', setType: 'Invocation' }];
 
 function context(method: string, body?: unknown) {
-  return createContext({
-    defaultLocale: 'en',
+  return createRequestEvent({
     params: { id: 'saved' },
     request: new Request('http://localhost/', { method, body: JSON.stringify(body) }),
   });
@@ -141,6 +143,36 @@ beforeEach(() => {
     }
     return [...general, ...heroRows.filter((row) => p_heroes.includes(row.heroId))];
   });
+});
+
+it.each([
+  { handSize: 6, identityType: 'hero', imageUrl: 'hero-art' },
+  { handsize: 6, identitytype: 'hero', imageurl: 'hero-art' },
+])('normalizes catalog identity aliases without changing the hero or starter', async (identity) => {
+  db.hero.mockResolvedValue({
+    id: 'hero',
+    name: 'Hero',
+    identities: [{ id: 'face', name: 'Hero', ...identity }],
+    precon: { aspects: ['Justice'], cards: [{ cardId: 'a', quantity: 1 }] },
+  });
+  const setup = await loadBuilderHero('hero');
+  expect(setup?.hero.identities).toEqual([
+    { id: 'face', name: 'Hero', handSize: 6, identityType: 'hero', imageUrl: 'hero-art' },
+  ]);
+  expect(setup?.precon).toEqual({
+    aspects: ['Justice'],
+    cards: [{ cardId: 'a', quantity: 1 }],
+  });
+});
+
+it('reports malformed catalog identities instead of rendering a broken hero', async () => {
+  db.hero.mockResolvedValue({
+    id: 'hero',
+    name: 'Hero',
+    identities: [{ id: 'face', handsize: null, imageurl: null }],
+    precon: null,
+  });
+  await expect(loadBuilderHero('hero')).rejects.toThrow('invalid identity');
 });
 
 it('loads general rows and complete pack facets first, then restores hero stacks without changing reprint quantities', async () => {

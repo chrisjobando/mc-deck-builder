@@ -1,4 +1,3 @@
-import { createContext } from 'astro/middleware';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import { joinLobby, readLobby } from '@/components/sessions/requests';
@@ -13,16 +12,17 @@ import {
 } from '@/lib/scenario';
 import { sharedCopies, teamAvailability, teamWarnings } from '@/lib/sessionBuild';
 import { computeSessionCollection, getSessionByCode, lobbySnapshot } from '@/lib/sessions';
-import { GET as allImportOptions, POST as applyImport } from '@/pages/api/builder/import';
-import { PUT as editDeck } from '@/pages/api/decks/[id]';
-import { POST as previewImport } from '@/pages/api/decks/import';
-import { DELETE, GET, PATCH } from '@/pages/api/sessions/[code]';
-import { POST as join } from '@/pages/api/sessions/[code]/join';
-import { PATCH as pick } from '@/pages/api/sessions/[code]/participant';
-import { POST as saveDeck } from '@/pages/api/sessions/[code]/save-deck';
-import { POST as manageSeat } from '@/pages/api/sessions/[code]/seats';
-import { PATCH as transition } from '@/pages/api/sessions/[code]/status';
-import { POST as create } from '@/pages/api/sessions/index';
+import { GET as allImportOptions, POST as applyImport } from '@/routes/api/builder/import/+server';
+import { PUT as editDeck } from '@/routes/api/decks/[id]/+server';
+import { POST as previewImport } from '@/routes/api/decks/import/+server';
+import { DELETE, GET, PATCH } from '@/routes/api/sessions/[code]/+server';
+import { POST as join } from '@/routes/api/sessions/[code]/join/+server';
+import { PATCH as pick } from '@/routes/api/sessions/[code]/participant/+server';
+import { POST as saveDeck } from '@/routes/api/sessions/[code]/save-deck/+server';
+import { POST as manageSeat } from '@/routes/api/sessions/[code]/seats/+server';
+import { PATCH as transition } from '@/routes/api/sessions/[code]/status/+server';
+import { POST as create } from '@/routes/api/sessions/+server';
+import { createRequestEvent } from '@/test/requestEvent';
 
 const db = vi.hoisted(() => ({
   cards: vi.fn(),
@@ -173,8 +173,7 @@ const draft = {
 };
 
 function context(method: string, body?: unknown) {
-  return createContext({
-    defaultLocale: 'en',
+  return createRequestEvent({
     params: { code: 'abc123' },
     request: new Request('http://localhost/api/sessions/abc123', {
       method,

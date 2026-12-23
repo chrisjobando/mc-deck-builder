@@ -1,12 +1,15 @@
-/* eslint-disable @typescript-eslint/triple-slash-reference */
-/// <reference path="../.astro/types.d.ts" />
-/// <reference types="astro/client" />
+/// <reference types="vite/client" />
+
+declare namespace App {
+  interface Locals {
+    pageStatus?: 422;
+  }
+}
 
 interface ImportMetaEnv {
   readonly PUBLIC_SUPABASE_PUBLISHABLE_KEY: string;
   readonly PUBLIC_SUPABASE_URL: string;
   readonly PUBLIC_TURNSTILE_SITE_KEY?: string;
-  readonly SUPABASE_SECRET_KEY: string;
 }
 
 interface ImportMeta {

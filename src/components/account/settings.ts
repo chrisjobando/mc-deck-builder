@@ -1,5 +1,3 @@
-import { useEffect } from 'react';
-
 import { ApiError, needsSignIn } from '@/lib/clientFetch';
 import { isRecord } from '@/lib/deckInput';
 
@@ -48,16 +46,4 @@ async function update(url: string, data: ProfileEdit | CollectionSettings) {
     );
   }
   return result;
-}
-
-export function useUnsavedSettings(dirty: boolean) {
-  useEffect(() => {
-    if (!dirty) return;
-    function warn(event: BeforeUnloadEvent) {
-      event.preventDefault();
-      event.returnValue = true;
-    }
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
 }

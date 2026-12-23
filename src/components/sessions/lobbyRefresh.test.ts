@@ -90,6 +90,24 @@ afterEach(() => {
 
 afterAll(() => vi.unstubAllEnvs());
 
+it('refreshes from the member endpoint for every room event instead of trusting the broadcast body', async () => {
+  channel.emit('status', 'SUBSCRIBED');
+  await vi.advanceTimersByTimeAsync(0);
+  read.mockClear();
+  for (const event of Object.values(EVENTS)) {
+    channel.emit(event, { name: 'Not a lobby snapshot', status: 'completed' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).toHaveBeenCalledExactlyOnceWith(
+      initial.inviteCode,
+      expect.any(AbortSignal),
+      'builder',
+      initial
+    );
+    read.mockClear();
+  }
+  expect(listeners.change).not.toHaveBeenCalled();
+});
+
 it('coalesces five invalidations and a manual refresh, discarding the superseded response', async () => {
   const first = Promise.withResolvers<LobbySnapshot>();
   const last = Promise.withResolvers<LobbySnapshot>();

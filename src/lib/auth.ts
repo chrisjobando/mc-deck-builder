@@ -3,7 +3,7 @@ import { rpc } from '@/lib/db';
 import { activePacks } from '@/lib/packs';
 import { validDisplayName } from '@/lib/profile';
 
-import type { APIContext } from 'astro';
+import type { RequestEvent } from '@sveltejs/kit';
 
 import type { CollectionSettings } from '@/lib/packs';
 import type { Profile } from '@/lib/profile';
@@ -13,7 +13,7 @@ type Account = CollectionSettings & Profile & { email: string; id: string; isAdm
 // Share in-flight verification between the page and header, never across requests.
 const accounts = new WeakMap<Request, ReturnType<typeof resolveAccount>>();
 
-function getAccount(context: APIContext) {
+function getAccount(context: RequestEvent) {
   if (!hasSession(context)) return null;
   let pending = accounts.get(context.request);
   if (!pending) {
@@ -23,32 +23,38 @@ function getAccount(context: APIContext) {
   return pending;
 }
 
-export async function getUser(context: APIContext) {
+export async function getUser(context: RequestEvent) {
   return (await getAccount(context))?.user ?? null;
 }
 
-export async function getUserCollection(context: APIContext) {
+export async function getUserCollection(context: RequestEvent) {
   const profile = await getUserWithAdmin(context);
   if (!profile) return null;
   const { collectionTracking, ownedPacks } = profile;
   return { collectionTracking, ownedPacks };
 }
 
-export async function getUserOwnedPacks(context: APIContext): Promise<string[]> {
+export async function getUserOwnedPacks(context: RequestEvent): Promise<string[]> {
   return activePacks(await getUserCollection(context));
 }
 
-export async function getUserWithAdmin(context: APIContext) {
+export async function getUserWithAdmin(context: RequestEvent) {
   return (await getAccount(context))?.profile ?? null;
 }
 
-export async function requireAdmin(context: APIContext) {
+export async function requireAdmin(context: RequestEvent) {
   const account = await getAccount(context);
   return account?.profile.isAdmin ? account.user : null;
 }
 
-export async function requireAuth(context: APIContext) {
-  return (await getUser(context)) ?? context.redirect(`${AUTH_PATH}/signin`);
+export async function requireAuth(context: RequestEvent) {
+  return (
+    (await getUser(context)) ??
+    new Response(null, {
+      status: 302,
+      headers: { Location: `${AUTH_PATH}/signin` },
+    })
+  );
 }
 
 export async function resolveAccount(

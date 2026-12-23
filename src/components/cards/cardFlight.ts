@@ -9,7 +9,21 @@ export function playCardFlight(
 
   card.setAttribute('aria-hidden', 'true');
   card.classList.add('pointer-events-none', 'fixed', 'z-[60]');
+  if (typeof card.showPopover === 'function') {
+    card.setAttribute('popover', 'manual');
+    Object.assign(card.style, {
+      background: 'transparent',
+      border: '0',
+      bottom: 'auto',
+      margin: '0',
+      overflow: 'visible',
+      padding: '0',
+      right: 'auto',
+    });
+  }
   document.body.append(card);
+  // Native modal dialogs paint above z-index; the flight needs its own top-layer entry.
+  if (card.hasAttribute('popover')) card.showPopover();
   const flight = card.animate(frames, { duration, fill: 'both' });
   const controller = new AbortController();
   const { signal } = controller;

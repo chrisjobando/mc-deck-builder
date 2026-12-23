@@ -2,9 +2,9 @@ import { expect, it, vi } from 'vitest';
 
 import { EMPTY_RECOMMENDATIONS, recommendationContext } from '@/lib/recommendationContext';
 import { loadRecommendationData } from '@/lib/recommendationData';
-import { GET } from '@/pages/api/builder/recommendations';
+import { GET } from '@/routes/api/builder/recommendations/+server';
 
-import type { APIContext } from 'astro';
+import type { RequestEvent } from '@sveltejs/kit';
 
 import type { BuilderCard } from '@/lib/builder-data';
 
@@ -28,7 +28,7 @@ const defense = card('Prevent 2 damage.');
 async function read(query = '', viewer = 'viewer') {
   const url = new URL(`https://example.test/api/builder/recommendations${query}`);
   const request = new Request(url, { headers: { 'X-Builder-Viewer': viewer } });
-  return GET({ request, url } as APIContext);
+  return GET({ request, url } as RequestEvent);
 }
 
 const seats = [{ id: 'me', cards: [] }];
