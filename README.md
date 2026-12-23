@@ -24,7 +24,9 @@ pnpm dev
 
 For a disposable local Supabase stack, configure Docker and run `pnpm exec supabase start` separately. Use its local API URL and keys in `.env`. In `supabase/config.jsonc`, enable only the OAuth providers you have configured locally. Hosted projects use the provider settings in Supabase, not the local CLI settings. After populating a development catalog, check `/browse` and `/heroes`.
 
-Vercel builds production from `main`. [vercel.json](vercel.json) selects SvelteKit for deployments of this code, overriding an older Astro preset without changing other branches. Use `pnpm install --frozen-lockfile` and `pnpm build`; leave the output directory automatic. Installation, tests and builds do not migrate, link, seed or sync a database. The framework migration preserves URLs and database contracts.
+The [PR checks workflow](.github/workflows/ci.yml) runs on every pull request using Ubuntu, Node.js 24 and the pnpm version from `package.json`. It checks lint, formatting, Svelte and TypeScript, runs both test suites and builds the production app without deploying it or using application secrets.
+
+Vercel builds production from `main`. [vercel.json](vercel.json) matches the project's SvelteKit preset. Use `pnpm install --frozen-lockfile` and `pnpm build`; leave the output directory automatic. Installation, tests and builds do not migrate, link, seed or sync a hosted database.
 
 For a functional preview, set `PUBLIC_SUPABASE_URL`, `PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY` from a separate test project in Vercel's **Preview** environment before building. Never copy the production secret into previews. Use the preview's stable HTTPS origin for both [Auth redirects](#account-and-realtime-cutover) and keep deployment protection enabled. A successful build alone does not confirm that catalog, sign-in or multiplayer requests will work.
 
