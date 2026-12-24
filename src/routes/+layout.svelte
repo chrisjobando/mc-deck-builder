@@ -64,7 +64,11 @@
           <a class="mc-action" href="/privacy">Privacy policy</a>
           <a class="mc-action" href="/terms">Terms of use</a>
         </div>
-        <a class="mc-action" href="https://github.com/chrisjobando/mc-deck-builder/releases">
+        <a
+          class="mc-action"
+          href="https://github.com/chrisjobando/mc-deck-builder/releases"
+          target="_top"
+        >
           MC Deckbuilder v{version}
         </a>
       </footer>

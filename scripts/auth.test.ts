@@ -99,12 +99,18 @@ test('SvelteKit serves the account routes without a Supabase connection', async 
     if (action === 'verify' || action === 'reset-password')
       assert.match(accountHtml, /pattern="\[0-9\]\{6,10\}"/);
   }
-  const privacy = await fetch(`${origin}/privacy`, { redirect: 'manual' });
+  const privacy = await fetch(`${origin}/privacy`, {
+    headers: { 'Sec-Fetch-Dest': 'iframe' },
+    redirect: 'manual',
+  });
   assert.equal(privacy.status, 200);
   assert.equal(privacy.headers.get('location'), null);
   const policy = (await privacy.text()).replace(/\s+/g, ' ');
   assert.match(policy, /<h1\b[^>]*>Privacy policy<\/h1>/);
   assert.match(policy, /<footer\b[^>]*>[\s\S]*href="\/privacy"/);
+  const githubLinks = policy.match(/<a\b[^>]*href="https:\/\/github\.com\/[^"]+"[^>]*>/g);
+  assert.ok(githubLinks);
+  for (const link of githubLinks) assert.match(link, /\btarget="_top"/);
   assert.match(policy, /<footer\b[^>]*>[\s\S]*href="\/terms"/);
   assert.match(policy, /href="mailto:obando-app-support@googlegroups\.com"/);
   assert.match(policy, /no self-service account-deletion control/);

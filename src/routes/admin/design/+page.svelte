@@ -494,7 +494,9 @@
         <a class="ob-button" href="/build"><span>Build a deck</span></a>
         <a class="ob-button" data-variant="secondary" href="/browse"><span>Browse cards</span></a>
         <Button busy><FeedbackCaption phase="sending" label="Saving…" /></Button>
-        <a class="mc-action" href="https://ui.chrisobando.dev/"> Obando UI reference </a>
+        <a class="mc-action" href="https://ui.chrisobando.dev/" target="_top">
+          Obando UI reference
+        </a>
       </div>
       <Subsection
         description="Check a long card name at phone width. Enable reduced motion on your device to compare the static loading state."

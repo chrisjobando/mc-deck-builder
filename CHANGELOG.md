@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 - 2026-12-24
+
+- Upgrade to Obando UI 0.5.1 for shared navigation, forms and dialogs across the deck builder, collection, games and multiplayer.
+- Use Momentum to highlight selections and changing counts without moving card and quantity controls under the pointer. Respect reduced motion and distinguish keyboard focus from hero selection in high contrast.
+- Switch between mobile, tablet and desktop layouts on localhost without losing your place. Run `pnpm demo` to try sample profiles, saved decks and multiplayer drafts without connecting to Supabase.
+
 ## 1.1.1 - 2026-12-20
 
 - Add a public privacy policy covering accounts, saved content, multiplayer sharing, service providers and browser storage.
