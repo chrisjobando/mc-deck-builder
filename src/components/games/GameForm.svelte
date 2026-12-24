@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { selectionMotion } from '@chrisjobando/obando-ui/refined';
+  import { RadioGroup } from '@chrisjobando/obando-ui/svelte';
   import { Plus, X } from '@lucide/svelte';
   import { onMount, untrack } from 'svelte';
 
@@ -141,15 +143,17 @@
     <label class="ob-field">
       <span>Played with</span>
       <select
+        {@attach selectionMotion}
         class="ob-control"
-        onchange={(e) => {
-          const value = e.currentTarget.value;
-          const room = sessions.find((s) => value === `session:${s.code}`);
-          if (room?.campaignId || (room?.villainSetCode && room.villainSetCode !== current?.next))
-            selection = '';
-          source = value;
-        }}
-        value={source}
+        bind:value={
+          () => source,
+          (value: string) => {
+            const room = sessions.find((s) => value === `session:${s.code}`);
+            if (room?.campaignId || (room?.villainSetCode && room.villainSetCode !== current?.next))
+              selection = '';
+            source = value;
+          }
+        }
       >
         <option value="manual">Manual entry</option>
         {#if !!decks.length}<optgroup label="My decks">
@@ -188,18 +192,21 @@
           value={date}
         />
       </label>
-      <fieldset class="space-y-1">
-        <legend class="font-semibold">Result</legend>
-        <div class="mc-segments grid grid-cols-2 [&>button]:min-h-11">
-          {#each [true, false] as value (String(value))}<button
-              aria-pressed={won === value}
-              onclick={() => (won = value)}
-              type="button"
-            >
-              {#if value}Win{:else}Loss{/if}
-            </button>{/each}
-        </div>
-      </fieldset>
+      <RadioGroup
+        class="space-y-1"
+        label="Result"
+        name="won"
+        options={[
+          { label: 'Win', value: 'true' },
+          { label: 'Loss', value: 'false' },
+        ]}
+        bind:value={
+          () => won?.toString(),
+          (value: string | undefined) => {
+            won = value === undefined ? undefined : value === 'true';
+          }
+        }
+      />
     </div>
     {#if session}<p class="text-sm text-muted-foreground">
         One result and notes will appear for all {lineup.length} players. Each player can see their own

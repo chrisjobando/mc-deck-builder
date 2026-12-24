@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { Dialog } from '@chrisjobando/obando-ui/svelte';
+  import { Button, Dialog } from '@chrisjobando/obando-ui/svelte';
   import { X } from '@lucide/svelte';
 
   import CardDetails from '@/components/cards/CardDetails.svelte';
   import ResourcePips from '@/components/cards/ResourcePips.svelte';
-  import { dialogLayout } from '@/components/decks/dialogLayout';
+  import { dialogInteractions } from '@/components/ui/dialogInteractions';
 
   import type { BrowseCard } from '@/lib/builder-data';
   let { cards, onChange }: { cards: BrowseCard[]; onChange: (cards: BrowseCard[]) => void } =
@@ -24,17 +24,12 @@
         <span class="truncate">{card.name}</span><X aria-hidden="true" class="size-4 shrink-0" />
       </button>{/each}
   </div>
-  <button
-    class="ob-button"
-    disabled={cards.length !== 2}
-    onclick={() => (open = true)}
-    type="button"
-  >
+  <Button disabled={cards.length !== 2} onclick={() => (open = true)}>
     Compare ({cards.length}/2)
-  </button>
+  </Button>
 </div>
 <Dialog bind:open title="Compare cards">
-  <div class="grid grid-cols-2 gap-3 sm:gap-6" {@attach dialogLayout({ wide: true })}>
+  <div class="mc-wide-dialog grid grid-cols-2 gap-3 sm:gap-6" {@attach dialogInteractions}>
     {#each cards as card (card.id)}<section class="min-w-0 space-y-3 [overflow-wrap:anywhere]">
         <h3 class="font-semibold">{card.name}</h3>
         <CardDetails {card} stacked>

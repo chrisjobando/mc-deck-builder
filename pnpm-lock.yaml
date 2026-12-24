@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@chrisjobando/obando-ui':
-        specifier: file:vendor/obando-ui-0.2.1.tgz
-        version: file:vendor/obando-ui-0.2.1.tgz(svelte@5.63.0(@typescript-eslint/types@8.76.0))
+        specifier: file:vendor/obando-ui-0.5.1.tgz
+        version: file:vendor/obando-ui-0.5.1.tgz(svelte@5.63.0(@typescript-eslint/types@8.76.0))
       '@lucide/svelte':
         specifier: ^1.95.0
         version: 1.95.0(svelte@5.63.0(@typescript-eslint/types@8.76.0))
@@ -114,9 +114,9 @@ importers:
 
 packages:
 
-  '@chrisjobando/obando-ui@file:vendor/obando-ui-0.2.1.tgz':
-    resolution: {integrity: sha512-pcqgbsOiaDvKwFR68Xqvr9gqy7LgSrRlS9LvVwrcBn8O9gsq0RphP0pghrSE8GVv/Tg9/YZdiQk3y0zm+YrmSQ==, tarball: file:vendor/obando-ui-0.2.1.tgz}
-    version: 0.2.1
+  '@chrisjobando/obando-ui@file:vendor/obando-ui-0.5.1.tgz':
+    resolution: {integrity: sha512-XJdFrnQD4Q4pBtuA17vh64xPyxbn7Z+fiESoRpPw28HNKsEq/3F/orY5jgem+cjv9x9t3ugVc43fSoqSHHbvgw==, tarball: file:vendor/obando-ui-0.5.1.tgz}
+    version: 0.5.1
     peerDependencies:
       svelte: ^5.57.1
     peerDependenciesMeta:
@@ -1932,7 +1932,7 @@ packages:
 
 snapshots:
 
-  '@chrisjobando/obando-ui@file:vendor/obando-ui-0.2.1.tgz(svelte@5.63.0(@typescript-eslint/types@8.76.0))':
+  '@chrisjobando/obando-ui@file:vendor/obando-ui-0.5.1.tgz(svelte@5.63.0(@typescript-eslint/types@8.76.0))':
     optionalDependencies:
       svelte: 5.63.0(@typescript-eslint/types@8.76.0)
 

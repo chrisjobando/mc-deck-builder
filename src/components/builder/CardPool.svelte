@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button } from '@chrisjobando/obando-ui/svelte';
+  import { Button, Notice, RadioGroup, Switch } from '@chrisjobando/obando-ui/svelte';
   import { Layers, Search, SlidersHorizontal } from '@lucide/svelte';
   import { untrack } from 'svelte';
 
@@ -10,6 +10,7 @@
   import AspectMark from '@/components/cards/AspectMark.svelte';
   import CardGrid from '@/components/cards/CardGrid.svelte';
   import { useCardPickup } from '@/components/cards/useCardPickup.svelte.ts';
+  import AnimatedValue from '@/components/ui/AnimatedValue.svelte';
   import FilterResults from '@/components/ui/FilterResults.svelte';
   import { compareCardNames, formatType } from '@/lib/cardFormatting';
   import { countOwned, matchesPoolFilters, POOL_COSTS } from '@/lib/cardPool';
@@ -211,20 +212,19 @@
       <div class="order-last flex w-full flex-wrap gap-2">
         {#each [...available] as aspect (aspect)}
           {const active = $derived(selected.includes(aspect))}
-          <button
+          <Button
             aria-pressed={active}
-            class="ob-button gap-1.5 px-2 @xl:px-4"
-            data-variant="secondary"
+            class="gap-1.5 px-2 @xl:px-4"
+            variant="secondary"
             disabled={!active && limit > 1 && selected.length >= limit}
             onclick={() => {
               dispatch({ type: 'aspect', aspect, limit });
               updateFilters({ origin: '' });
             }}
-            type="button"
           >
             <AspectMark {aspect}></AspectMark>
             {aspect}
-          </button>{/each}
+          </Button>{/each}
       </div>
       {#if !ready && onStarter}<button class="mc-action" onclick={onStarter} type="button">
           <Layers class="size-4"></Layers>
@@ -262,24 +262,26 @@
       </div>
       <div class="flex items-center gap-2">
         <span class="text-sm text-muted-foreground">Add to</span>
-        <div aria-label="Add cards to" class="mc-segments [&>button]:min-h-11" role="group">
-          {#each ['cards', 'sideboard'] as const as value (value)}<button
-              aria-label={value === 'cards'
-                ? 'Add to deck'
-                : `Add to sideboard (${sideCount}/${MAX_SIDEBOARD})`}
-              aria-pressed={target === value}
-              class="max-sm:px-2"
-              onclick={() => setTarget(value)}
-              type="button"
-            >
-              {value === 'cards' ? 'Deck' : `Sideboard ${sideCount}/${MAX_SIDEBOARD}`}
-            </button>{/each}
-        </div>
+        <RadioGroup
+          label="Add cards to"
+          name={`${filterId}-target`}
+          aria-describedby={`${filterId}-capacity`}
+          class="[&>legend]:sr-only"
+          segmented
+          bind:value={() => target, setTarget}
+          options={[
+            { value: 'cards', label: 'Deck' },
+            { value: 'sideboard', label: 'Sideboard' },
+          ]}
+        />
+        <span class="min-w-[5ch] text-sm tabular-nums" id={`${filterId}-capacity`}>
+          <span class="sr-only">Sideboard </span><AnimatedValue value={sideCount} />/{MAX_SIDEBOARD}
+        </span>
       </div>
     </div>
     <div class="space-y-2 [&_button]:scroll-mt-48 [&_input]:scroll-mt-48">
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <label class="relative min-w-0 flex-1 basis-36">
+        <label class="ob-field relative block min-w-0 flex-1 basis-36">
           <Search
             aria-hidden="true"
             class="absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground"
@@ -303,19 +305,21 @@
           <SlidersHorizontal aria-hidden="true" class="size-4" />
           {active.length ? `Filters (${active.length})` : 'Filters'}
         </Button>
-        {#if tracking}<label class="ob-choice min-h-11 @lg:ml-2">
-            <input
-              checked={ownedOnly}
-              oninput={(e) => {
-                setOwnedOnly(e.currentTarget.checked);
-                setPeek(null);
-                setVisible(PAGE);
-              }}
-              role="switch"
-              type="checkbox"
+        {#if tracking}
+          <div class="flex min-h-11 @lg:ml-2">
+            <Switch
+              label={shared ? 'Shared collection only' : 'Owned only'}
+              bind:checked={
+                () => ownedOnly,
+                (next: boolean) => {
+                  setOwnedOnly(next);
+                  setPeek(null);
+                  setVisible(PAGE);
+                }
+              }
             />
-            {shared ? 'Shared collection only' : 'Owned only'}
-          </label>{/if}
+          </div>
+        {/if}
       </div>
       {#if !expanded && active.length > 0}<div
           class="flex flex-wrap items-center justify-between gap-x-3 text-sm"
@@ -347,10 +351,10 @@
         ></FilterRow>
       </div>
     </div>
-    {#if !results.length}<p class="ob-notice bg-card" role="status">
+    {#if !results.length}<Notice kind="empty">
         No cards match. Try another search
         {ownedOnly ? ` or turn off ${shared ? 'Shared collection only' : 'Owned only'}` : ''}.
-      </p>{/if}
+      </Notice>{/if}
     <FilterResults
       as="ul"
       class="ob-surface divide-y overflow-clip p-0 [&_button]:scroll-mt-48 [&_button]:scroll-mb-24"
@@ -373,15 +377,13 @@
           {target}
         ></PoolRow>{/each}
     </FilterResults>
-    {#if visible < results.length}<button
-        class="ob-button"
-        data-variant="secondary"
+    {#if visible < results.length}<Button
+        variant="secondary"
         onclick={loadMore}
         {@attach observeMore}
-        type="button"
       >
         Show more cards ({results.length - visible} remaining)
-      </button>{/if}
+      </Button>{/if}
     <CardPeek
       onDismiss={setPeek}
       {peek}

@@ -1,31 +1,12 @@
-import { dialogInteractions } from '@/components/ui/dialogInteractions';
-
-export function guardDialog(node: HTMLElement, busy: boolean) {
-  const dialog = node.closest('dialog');
-  const stopInteractions = dialogInteractions(node);
-  function cancel(event: Event) {
-    if (busy) event.preventDefault();
-  }
-  function click(event: MouseEvent) {
-    if (
-      busy &&
-      event.target instanceof Element &&
-      event.target.closest('.ob-dialog-heading button')
-    ) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    }
-  }
-  dialog?.addEventListener('cancel', cancel);
-  dialog?.addEventListener('click', click, true);
+export function guardDialog(isBusy: () => boolean, onOpenChange: (open: boolean) => void) {
   return {
-    destroy() {
-      stopInteractions?.();
-      dialog?.removeEventListener('cancel', cancel);
-      dialog?.removeEventListener('click', click, true);
+    // Escape and backdrop gestures request cancellation before the native dialog closes.
+    oncancel(event: Event) {
+      if (isBusy()) event.preventDefault();
     },
-    update(value: boolean) {
-      busy = value;
+    // Obando UI's Close button writes the binding directly, without a cancel event.
+    setOpen(open: boolean) {
+      if (!isBusy()) onOpenChange(open);
     },
   };
 }

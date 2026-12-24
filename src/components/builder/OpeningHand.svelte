@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Dialog } from '@chrisjobando/obando-ui/svelte';
+  import { Button, Dialog } from '@chrisjobando/obando-ui/svelte';
   import { Layers } from '@lucide/svelte';
 
   import Analysis from '@/components/builder/Analysis.svelte';
@@ -28,15 +28,10 @@
       : !pile
         ? 'Resolve deck size or card errors to draw a hand.'
         : `Add cards to draw a full hand of ${size}.`}
-  </p>{:else}<button
-    type="button"
-    class="ob-button w-full gap-2"
-    data-variant="secondary"
-    onclick={() => (open = true)}
-  >
+  </p>{:else}<Button class="w-full gap-2" variant="secondary" onclick={() => (open = true)}>
     <Layers aria-hidden="true" class="size-4 shrink-0"></Layers>
     <span>Opening hand & draw odds</span>
-  </button><Dialog title="Deck analysis" bind:open>
+  </Button><Dialog title="Deck analysis" bind:open>
     {#if open}
       <div
         class="flex max-h-[90dvh] flex-col gap-3 p-3 sm:max-w-3xl sm:p-5"

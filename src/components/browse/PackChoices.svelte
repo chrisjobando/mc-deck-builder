@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Checkbox } from '@chrisjobando/obando-ui/svelte';
   import { SvelteSet } from 'svelte/reactivity';
   let {
     onChange,
@@ -18,13 +19,15 @@
 </script>
 
 <div class="flex min-h-0 flex-col gap-1">
-  <input
-    aria-label="Search packs"
-    class="ob-control shrink-0"
-    bind:value={query}
-    placeholder="Search packs"
-    type="search"
-  />
+  <div class="ob-field block shrink-0">
+    <input
+      aria-label="Search packs"
+      class="ob-control"
+      bind:value={query}
+      placeholder="Search packs"
+      type="search"
+    />
+  </div>
   <div class="flex shrink-0 items-center justify-between gap-2">
     <span aria-live="polite" class="text-sm text-muted-foreground tabular-nums">
       {selected.size ? `${selected.size} selected` : 'All packs'}
@@ -41,9 +44,9 @@
     </button>
   </div>
   <div class="grid max-h-64 overflow-y-auto overscroll-contain px-1">
-    {#each matches as name (name)}<label class="ob-choice gap-2 px-1">
-        <input checked={selected.has(name)} onchange={() => toggle(name)} type="checkbox" />{name}
-      </label>{/each}
+    {#each matches as name (name)}
+      <Checkbox label={name} checked={selected.has(name)} onchange={() => toggle(name)} />
+    {/each}
     {#if !matches.length}<p class="py-2 text-sm" role="status">No matching packs.</p>{/if}
   </div>
 </div>

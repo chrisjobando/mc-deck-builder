@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button } from '@chrisjobando/obando-ui/svelte';
+  import { Button, Checkbox, Textarea } from '@chrisjobando/obando-ui/svelte';
   import { ArrowLeft, ArrowRight } from '@lucide/svelte';
   import { untrack } from 'svelte';
 
@@ -77,27 +77,15 @@
   <fieldset class="min-w-0 space-y-4" disabled={busy || !next} hidden={!next}>
     <legend class="mb-1 font-semibold">Villain</legend>
     <ScenarioFields {setup} />
-    {#if !usesExpertSet}<label class="ob-choice min-h-11">
-        <input
-          checked={expert}
-          oninput={(e) => (expert = e.currentTarget.checked)}
-          type="checkbox"
-        />
-        Expert mode
-      </label>{/if}
-    <label class="ob-field">
-      <span>
-        {#if session}{`Notes for the group · ${session.code}`}{:else}Notes{/if} (optional)
-      </span>
-      <textarea
-        class="ob-control"
-        maxlength={4000}
-        name="notes"
-        oninput={(e) => onNotes(e.currentTarget.value)}
-        placeholder="What worked? What would you change?"
-        rows={3}
-        value={notes}></textarea>
-    </label>
+    {#if !usesExpertSet}<Checkbox label="Expert mode" bind:checked={expert} />{/if}
+    <Textarea
+      label={session ? `Notes for the group · ${session.code} (optional)` : 'Notes (optional)'}
+      maxlength={4000}
+      name="notes"
+      placeholder="What worked? What would you change?"
+      rows={3}
+      bind:value={() => notes, onNotes}
+    />
   </fieldset>
   {#if error}<LobbyError {error} />{/if}
   <div class="flex items-center justify-end gap-3 border-t pt-3">

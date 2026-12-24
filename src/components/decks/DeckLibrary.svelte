@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Button } from '@chrisjobando/obando-ui/svelte';
+  import { selectionMotion } from '@chrisjobando/obando-ui/refined';
+  import { Button, Select } from '@chrisjobando/obando-ui/svelte';
   import { ArrowDownToLine, CircleCheck, Globe, Layers, Lock, Pencil, Plus } from '@lucide/svelte';
   import { tick, untrack } from 'svelte';
 
@@ -100,30 +101,27 @@
           value={filters.query}
         />
       </label>
-      <label class="ob-field min-w-0">
-        <span>Hero</span><select
-          class="ob-control"
-          onchange={(event) => updateFilters({ hero: event.currentTarget.value })}
-          value={filters.hero}
-        >
-          <option value="">All heroes</option>{#each heroes as hero (hero)}<option>
-              {hero}
-            </option>{/each}
-        </select>
-      </label>
-      <label class="ob-field min-w-0">
-        <span>Legality</span><select
-          class="ob-control"
-          onchange={(event) => updateFilters({ status: event.currentTarget.value })}
-          value={filters.status}
-        >
-          <option value="">
-            All statuses
-          </option>{#each ['Legal', 'Draft', 'Needs edits', 'Unavailable'] as status (status)}<option>
-              {status}
-            </option>{/each}
-        </select>
-      </label>
+      <Select
+        {@attach selectionMotion}
+        label="Hero"
+        bind:value={() => filters.hero, (hero: string) => updateFilters({ hero })}
+        options={[
+          { value: '', label: 'All heroes' },
+          ...heroes.map((value) => ({ label: value, value })),
+        ]}
+      />
+      <Select
+        {@attach selectionMotion}
+        label="Legality"
+        bind:value={() => filters.status, (status: string) => updateFilters({ status })}
+        options={[
+          { value: '', label: 'All statuses' },
+          ...['Legal', 'Draft', 'Needs edits', 'Unavailable'].map((value) => ({
+            label: value,
+            value,
+          })),
+        ]}
+      />
       <button
         class="mc-action col-span-2 justify-self-start sm:col-span-1"
         disabled={!filters.hero && !filters.query && !filters.status}

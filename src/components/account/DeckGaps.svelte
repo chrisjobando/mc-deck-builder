@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { Button, Dialog } from '@chrisjobando/obando-ui/svelte';
+  import { selectionMotion } from '@chrisjobando/obando-ui/refined';
+  import { Accordion, Button, Dialog, Select } from '@chrisjobando/obando-ui/svelte';
 
-  import { dialogLayout } from '@/components/decks/dialogLayout';
+  import { dialogInteractions } from '@/components/ui/dialogInteractions';
   import { ApiError, needsSignIn, signInWithReturn } from '@/lib/clientFetch';
   import { collectionGaps } from '@/lib/collectionGaps';
   import { isRecord } from '@/lib/deckInput';
@@ -67,30 +68,29 @@
 
 <button class="mc-action" type="button" onclick={() => (open = true)}>Check a saved deck</button>
 <Dialog bind:open title="Which packs fill the gaps?">
-  <div class="space-y-3" {@attach dialogLayout()}>
+  <div class="space-y-3" {@attach dialogInteractions}>
     <p>
       Compare one pack at a time against your current selection. Counts cover the main deck, not the
       hero kit or sideboard.
     </p>
     {#if decks}
       {#if decks.length}
-        <label class="ob-field min-w-0">
-          <span>My decks</span><select
-            class="ob-control"
-            value={id}
-            onchange={(e) => {
+        <Select
+          {@attach selectionMotion}
+          label="My decks"
+          options={[
+            { value: '', label: 'Select a deck', disabled: true },
+            ...decks.map(({ id, name }) => ({ value: id, label: name })),
+          ]}
+          bind:value={
+            () => id,
+            (next: string) => {
               error = undefined;
               cards = undefined;
-              id = e.currentTarget.value;
-            }}
-          >
-            <option disabled value="">Select a deck</option>{#each decks as deck (deck.id)}<option
-                value={deck.id}
-              >
-                {deck.name}
-              </option>{/each}
-          </select>
-        </label>
+              id = next;
+            }
+          }
+        />
       {:else}<p>Save a deck first to compare your collection.</p>{/if}
     {/if}
     {#if error}
@@ -131,12 +131,12 @@
                   </strong>
                 </li>{/each}
             </ol>{:else}<p>No additional listed product covers these copies.</p>{/if}
-          <details>
-            <summary class="cursor-pointer font-semibold">Missing cards</summary>
+          {#snippet missingCards()}
             <ul>
               {#each gaps.missing as c (c.id)}<li>{c.short}× {c.name}</li>{/each}
             </ul>
-          </details>
+          {/snippet}
+          <Accordion items={[{ id: 'missing', label: 'Missing cards', content: missingCards }]} />
         {:else}<p>No chosen cards are missing.</p>{/if}
       </div>
     {/if}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button } from '@chrisjobando/obando-ui/svelte';
+  import { Button, Textarea } from '@chrisjobando/obando-ui/svelte';
   import { untrack } from 'svelte';
 
   import ErrorAlert from '@/components/app/ErrorAlert.svelte';
@@ -77,25 +77,27 @@
     class={review ? 'grid min-w-0 gap-4' : 'grid min-w-0 gap-4 md:grid-cols-2'}
     disabled={busy}
   >
-    <label class="ob-field min-w-0">
-      <span>MarvelCDB link, decklist ID or card list</span><textarea
-        aria-describedby={error ? 'import-error' : undefined}
-        aria-invalid={!!error}
-        class="ob-control min-h-36 resize-y"
-        oninput={(event) => {
-          input = event.currentTarget.value;
+    <Textarea
+      label="MarvelCDB link, decklist ID or card list"
+      aria-describedby={error ? 'import-error' : undefined}
+      aria-invalid={!!error}
+      class="min-h-36 resize-y"
+      bind:value={
+        () => input,
+        (value: string) => {
+          input = value;
           if (remoteHero !== undefined) {
             remoteHero = undefined;
             heroId = review?.heroCardId ?? '';
             aspects = review?.aspects ?? [];
           }
           error = null;
-        }}
-        placeholder="3x Drop Kick&#10;2x Chase Them Down&#10;1x Mockingbird"
-        required
-        rows={5}
-        value={input}></textarea>
-    </label>
+        }
+      }
+      placeholder="3x Drop Kick&#10;2x Chase Them Down&#10;1x Mockingbird"
+      required
+      rows={5}
+    />
     {#if choose}<HeroAspectFields
         {aspects}
         {available}

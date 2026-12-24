@@ -225,14 +225,13 @@
       </span>{/if}
   </button>
   {#if onAdd && !disabled}
-    <button
+    <Button
       aria-label={`Add ${card.name} to deck`}
-      class="ob-button mc-icon absolute top-1.5 right-1.5"
+      class="mc-icon absolute top-1.5 right-1.5"
       onclick={() => onAdd?.(card)}
-      type="button"
     >
       <Plus class="size-4" />
-    </button>
+    </Button>
   {/if}
   {@render action?.()}
 </svelte:element>
@@ -271,10 +270,12 @@
         {#if stacked && copies}
           <fieldset class="min-w-0 space-y-2">
             <legend class="sr-only">Inspect copies</legend>
-            <div class="mc-segments grid w-full auto-cols-fr grid-flow-col gap-0.5 p-0.5">
+            <div
+              class="grid w-full auto-cols-fr grid-flow-col gap-0.5 rounded-lg border bg-card p-0.5"
+            >
               {#each copies as copy, position (`${copy.id}-${position}`)}
                 <label
-                  class="min-h-11 min-w-0 cursor-pointer gap-0.5 px-0 py-1 leading-none has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring"
+                  class="grid min-h-11 min-w-0 cursor-pointer place-items-center gap-0.5 rounded-md py-1 text-sm leading-none font-semibold text-muted-foreground hover:bg-muted has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring forced-colors:has-checked:underline"
                 >
                   <input
                     checked={index === position}
@@ -351,11 +352,3 @@
     </div>
   {/if}
 </Dialog>
-
-<style>
-  :global(.ob-dialog:has(> .mc-card-dialog)) {
-    width: min(42rem, calc(100vw - 2rem));
-    max-width: calc(100vw - 2rem);
-    margin: auto;
-  }
-</style>

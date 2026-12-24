@@ -3,7 +3,8 @@
   import { Trash2 } from '@lucide/svelte';
 
   import ErrorAlert from '@/components/app/ErrorAlert.svelte';
-  import { dialogLayout } from '@/components/decks/dialogLayout';
+  import { guardDialog } from '@/components/sessions/dialogGuard';
+  import { dialogInteractions } from '@/components/ui/dialogInteractions';
   import { signInWithReturn } from '@/lib/clientFetch';
   import { DeckInputError } from '@/lib/deckInput';
 
@@ -12,6 +13,10 @@
   let { deck, onDelete }: { deck: DeckSummary; onDelete: () => Promise<void> } = $props();
   let busy = $state(false);
   let error = $state<Error | null>(null);
+  const { oncancel, setOpen } = guardDialog(
+    () => busy,
+    (value) => (open = value)
+  );
   let open = $state(false);
   async function remove() {
     if (busy) return;
@@ -37,8 +42,8 @@
 >
   <Trash2 aria-hidden="true" class="size-4" />
 </button>
-<Dialog bind:open title="Delete this deck?">
-  <div class="space-y-3" {@attach dialogLayout({ busy: () => busy })}>
+<Dialog bind:open={() => open, setOpen} {oncancel} title="Delete this deck?">
+  <div class="space-y-3" {@attach dialogInteractions}>
     <p class="[overflow-wrap:anywhere]">
       This permanently deletes “{deck.name}” and its sideboard. This can’t be undone.
     </p>
@@ -56,8 +61,8 @@
       <Button disabled={busy} onclick={() => (open = false)} variant="secondary">
         Cancel
       </Button><Button
+        {busy}
         class="border-destructive text-destructive"
-        disabled={busy}
         onclick={remove}
         variant="secondary"
       >

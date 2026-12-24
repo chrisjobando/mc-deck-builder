@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "vite dev",
+    "demo": "vite dev --config scripts/demo/vite.demo.ts",
     "build": "vite build",
     "preview": "vite preview",
     "prepare": "svelte-kit sync",
@@ -21,7 +22,7 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
-    "@chrisjobando/obando-ui": "file:vendor/obando-ui-0.2.1.tgz",
+    "@chrisjobando/obando-ui": "file:vendor/obando-ui-0.5.1.tgz",
     "@lucide/svelte": "^1.95.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.1",

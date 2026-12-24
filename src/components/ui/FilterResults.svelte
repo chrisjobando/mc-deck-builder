@@ -71,22 +71,19 @@
     if (exits.childElementCount) {
       document.body.append(exits);
       animations.push(
-        exits.animate({ opacity: [1, 0] }, { duration: 90, easing: 'ease-out', fill: 'forwards' })
+        exits.animate(
+          { opacity: [0.2, 0], translate: ['0 0', '0 var(--ob-menu-travel)'] },
+          { duration: 90, easing: 'ease-out', fill: 'forwards' }
+        )
       );
     }
+    // Only the inert copies travel. Live controls stay at their final hit coordinates.
     for (const [element, rect] of after) {
       const from = before.get(element);
       if (from && from.left === rect.left && from.top === rect.top) continue;
-      const dx = from ? from.left - rect.left : 0;
-      const dy = from ? from.top - rect.top : 0;
-      const distance = Math.hypot(dx, dy);
-      const scale = distance > 48 ? 48 / distance : 1;
       animations.push(
         element.animate(
-          {
-            ...(from && { translate: [`${dx * scale}px ${dy * scale}px`, '0 0'] }),
-            ...((!from || scale < 1) && { opacity: [0, 1] }),
-          },
+          { opacity: [0.8, 1] },
           { duration: 150, easing: 'cubic-bezier(.2,.7,.2,1)' }
         )
       );

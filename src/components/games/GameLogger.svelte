@@ -1,12 +1,12 @@
 <script lang="ts">
   import { Button, Dialog } from '@chrisjobando/obando-ui/svelte';
   import { untrack } from 'svelte';
-  import { fromAction } from 'svelte/attachments';
 
   import GameForm from '@/components/games/GameForm.svelte';
   import { rememberResult } from '@/components/games/preferences';
   import { guardDialog } from '@/components/sessions/dialogGuard';
   import LobbyError from '@/components/sessions/LobbyError.svelte';
+  import { dialogInteractions } from '@/components/ui/dialogInteractions';
 
   import type { Snippet } from 'svelte';
 
@@ -29,6 +29,10 @@
     viewer: string;
   } = $props();
   const initialSource = untrack(() => preset);
+  const { oncancel, setOpen } = guardDialog(
+    () => saving,
+    (value) => (open = value)
+  );
   let source = $state(initialSource ?? 'manual');
   let open = $state(!!initialSource);
   let saving = $state(false);
@@ -64,20 +68,16 @@
       !options.campaigns.some((c) => c.id === campaign.id && c.next === campaign.next)
   );
 
-  function setOpen(value: boolean) {
-    if (saving) return;
-    open = value;
-    if (!open) {
-      if (unavailable) source = 'manual';
-      options = undefined;
-      error = undefined;
-    }
+  function onclose() {
+    if (unavailable) source = 'manual';
+    options = undefined;
+    error = undefined;
   }
 </script>
 
 {@render children(() => setOpen(true))}
-<Dialog bind:open={() => open, setOpen} title="Log game">
-  <div class="space-y-4" {@attach fromAction(guardDialog, () => saving)}>
+<Dialog bind:open={() => open, setOpen} {oncancel} {onclose} title="Log game">
+  <div class="space-y-4" {@attach dialogInteractions}>
     {#if options && !unavailable && !stale}<GameForm
         busy={saving}
         campaign={campaign ?? undefined}

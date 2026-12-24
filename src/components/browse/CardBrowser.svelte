@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { Drawer } from '@chrisjobando/obando-ui/svelte';
-  import { ChevronDown, Columns2, Search, SlidersHorizontal, X } from '@lucide/svelte';
+  import { selectionMotion } from '@chrisjobando/obando-ui/refined';
+  import { Button, Checkbox, Drawer, Dropdown, Switch } from '@chrisjobando/obando-ui/svelte';
+  import { Columns2, Search, SlidersHorizontal, X } from '@lucide/svelte';
+  import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
 
   import CompareCards from '@/components/browse/CompareCards.svelte';
@@ -9,9 +11,9 @@
   import { useBrowse } from '@/components/browse/useBrowse.svelte.ts';
   import AspectMark from '@/components/cards/AspectMark.svelte';
   import CardTile from '@/components/cards/CardTile.svelte';
-  import { dialogLayout } from '@/components/decks/dialogLayout';
+  import AnimatedValue from '@/components/ui/AnimatedValue.svelte';
+  import { drawerInteractions } from '@/components/ui/dialogInteractions';
   import FilterResults from '@/components/ui/FilterResults.svelte';
-  import Popover from '@/components/ui/Popover.svelte';
   import { COST_BUCKETS, displayAspect, formatType } from '@/lib/cardFormatting';
   import { cn } from '@/lib/utils';
 
@@ -27,6 +29,7 @@
     $props();
   let comparison = $state<BrowseCard[] | null>(null);
   let drawer = $state(false);
+  let openFilter = $state('');
   let packReset = $state(0);
   const owned = $derived(new Set(ownedPackNames));
   const browse = useBrowse(
@@ -63,6 +66,14 @@
     browse.filtered.length > 0 &&
       (active > 0 || !!filters.search || filters.includeHeroes || filters.ownedOnly)
   );
+  function focusFilter(panel: HTMLElement) {
+    void tick().then(() => {
+      if (panel.isConnected && !panel.closest('[inert]'))
+        panel
+          .querySelector<HTMLElement>('input:enabled, button:enabled')
+          ?.focus({ preventScroll: true });
+    });
+  }
   function reset() {
     browse.change({ ...defaultFilters(), sort: filters.sort });
     packReset += 1;
@@ -77,39 +88,37 @@
 
 {#snippet aspectChoices()}
   <div aria-label="Aspect" class="flex flex-wrap gap-2" role="group">
-    {#each aspectOptions as aspect (aspect)}<button
+    {#each aspectOptions as aspect (aspect)}<Button
         aria-pressed={filters.aspects.has(aspect)}
-        class="ob-button gap-2 px-3 @5xl:px-4"
-        data-variant="secondary"
+        class="gap-2 px-3 @5xl:px-4"
+        variant="secondary"
         onclick={() => browse.change({ aspects: toggle(filters.aspects, aspect) })}
-        type="button"
       >
         <AspectMark {aspect} />{aspect}
-      </button>{/each}
+      </Button>{/each}
   </div>
 {/snippet}
 {#snippet typeChoices()}
   <div class="grid">
-    {#each typeOptions as type (type)}<label class="ob-choice">
-        <input
-          checked={filters.types.has(type)}
-          onchange={() => browse.change({ types: toggle(filters.types, type) })}
-          type="checkbox"
-        />{formatType(type)}
-      </label>{/each}
+    {#each typeOptions as type (type)}
+      <Checkbox
+        label={formatType(type)}
+        checked={filters.types.has(type)}
+        onchange={() => browse.change({ types: toggle(filters.types, type) })}
+      />
+    {/each}
   </div>
 {/snippet}
 {#snippet costChoices()}
   <div aria-label="Cost" class="flex flex-wrap gap-2" role="group">
-    {#each COST_BUCKETS as bucket (bucket)}<button
+    {#each COST_BUCKETS as bucket (bucket)}<Button
         aria-pressed={filters.costs.has(bucket)}
-        class="ob-button min-w-11"
-        data-variant="secondary"
+        class="min-w-11"
+        variant="secondary"
         onclick={() => browse.change({ costs: toggle(filters.costs, bucket) })}
-        type="button"
       >
         {bucket === 4 ? '4+' : bucket}
-      </button>{/each}
+      </Button>{/each}
   </div>
 {/snippet}
 {#snippet packChoices()}
@@ -128,34 +137,40 @@
       <h1 class="text-[1.625rem] leading-tight font-bold tracking-tight sm:text-4xl">
         Browse cards
       </h1>
-      <span aria-live="polite" class="text-sm font-medium text-muted-foreground tabular-nums">
-        {count}
+      <span
+        aria-atomic="true"
+        aria-live="polite"
+        class="text-sm font-medium text-muted-foreground tabular-nums"
+      >
+        <AnimatedValue value={count} />
         {browse.pending ? 'general ' : ''}{browse.filtered.length === 1 ? 'card' : 'cards'}
       </span>
     </div>
-    <button
+    <Button
       aria-pressed={!!comparison}
-      class="ob-button gap-2 text-sm sm:ml-auto"
-      data-variant="secondary"
+      class="gap-2 text-sm sm:ml-auto"
+      variant="secondary"
       onclick={() => (comparison = comparison ? null : [])}
-      type="button"
     >
       <Columns2 aria-hidden="true" class="size-4" />{comparison ? 'Done comparing' : 'Compare'}
-    </button>
+    </Button>
     <label class="flex shrink-0 items-center gap-3 text-sm font-medium">
       <span class="hidden text-muted-foreground sm:inline">Sort by</span><select
+        {@attach selectionMotion}
         aria-label="Sort by"
         class="ob-control w-24 text-sm font-semibold sm:w-28"
-        onchange={(event) => browse.change({ sort: event.currentTarget.value })}
-        value={filters.sort}
+        bind:value={() => filters.sort, (sort: string) => browse.change({ sort })}
       >
         <option value="name">Name</option><option value="cost">Cost</option>
       </select>
     </label>
   </header>
-  <section aria-label="Card filters" class="ob-surface mc-panel grid gap-4 p-3 sm:p-4">
+  <section
+    aria-label="Card filters"
+    class={cn('ob-surface mc-panel relative grid gap-4 p-3 sm:p-4', openFilter && 'z-50')}
+  >
     <div class="flex items-center gap-3">
-      <label class="relative min-w-0 flex-1">
+      <label class="ob-field relative block min-w-0 flex-1">
         <Search
           aria-hidden="true"
           class="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground"
@@ -168,7 +183,15 @@
           value={filters.search}
         />
       </label>
-      <div class="hidden items-center gap-3 @2xl:flex">
+      <div
+        class="hidden items-center gap-3 @2xl:flex"
+        bind:clientWidth={
+          null,
+          (width) => {
+            if (!width) openFilter = '';
+          }
+        }
+      >
         {#each ['Type', 'Cost', 'Packs'] as label (label)}
           {const selected = $derived(
             label === 'Type'
@@ -180,36 +203,44 @@
           {const caption = $derived(
             selected ? `${label} (${selected})` : label === 'Packs' ? 'All packs' : label
           )}
-          <Popover
-            align={label === 'Packs' ? 'end' : 'start'}
+          <Dropdown
             label={caption}
-            triggerClass={cn(
-              'w-28 shrink-0 justify-between gap-1 px-3 tabular-nums',
-              label === 'Packs' && 'w-32',
-              selected > 0 && 'border-ring bg-secondary text-ring'
-            )}
-            class={cn('max-h-[70dvh] overflow-auto', label === 'Packs' ? 'w-80' : 'w-max min-w-52')}
+            variant="secondary"
+            bind:open={
+              () => openFilter === label,
+              (open: boolean) => {
+                if (open) openFilter = label;
+                else if (openFilter === label) openFilter = '';
+              }
+            }
           >
-            {#snippet trigger()}<span>{caption}</span><ChevronDown
-                aria-hidden="true"
-                class="size-4"
-              />{/snippet}
-            {#if label === 'Type'}{@render typeChoices()}{:else if label === 'Cost'}{@render costChoices()}{:else}{@render packChoices()}{/if}
-          </Popover>
+            {#snippet trigger()}
+              <AnimatedValue
+                value={caption}
+                class={cn(
+                  'min-w-16 text-left tabular-nums',
+                  label === 'Packs' && 'min-w-20',
+                  selected && 'text-ring'
+                )}
+              />
+            {/snippet}
+            <div {@attach openFilter === label && focusFilter}>
+              {#if label === 'Type'}{@render typeChoices()}{:else if label === 'Cost'}{@render costChoices()}{:else}{@render packChoices()}{/if}
+            </div>
+          </Dropdown>
         {/each}
       </div>
-      <button
-        class="ob-button w-26 shrink-0 gap-1 px-1.5 text-sm tabular-nums @2xl:hidden"
-        data-variant="secondary"
+      <Button
+        class="w-26 shrink-0 gap-1 px-1.5 text-sm tabular-nums @2xl:hidden"
+        variant="secondary"
         onclick={() => (drawer = true)}
-        type="button"
       >
         <SlidersHorizontal aria-hidden="true" class="size-4" />Filters{active > 0
           ? ` (${active})`
           : ''}
-      </button>
+      </Button>
     </div>
-    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 [&>label]:shrink-0">
       <div class="hidden min-w-0 @2xl:block">{@render aspectChoices()}</div>
       <div
         class={cn(
@@ -220,22 +251,20 @@
       >
         {@render resetButton()}
       </div>
-      {#if owned.size > 0}<label class="ob-choice shrink-0">
-          <input
-            checked={filters.ownedOnly}
-            onchange={(event) => browse.change({ ownedOnly: event.currentTarget.checked })}
-            role="switch"
-            type="checkbox"
-          />Owned only
-        </label>{/if}
-      <label class="ob-choice shrink-0">
-        <input
-          checked={filters.includeHeroes}
-          onchange={(event) => browse.change({ includeHeroes: event.currentTarget.checked })}
-          role="switch"
-          type="checkbox"
-        />Include hero cards
-      </label>
+      {#if owned.size > 0}
+        <Switch
+          label="Owned only"
+          bind:checked={
+            () => filters.ownedOnly, (ownedOnly: boolean) => browse.change({ ownedOnly })
+          }
+        />
+      {/if}
+      <Switch
+        label="Include hero cards"
+        bind:checked={
+          () => filters.includeHeroes, (includeHeroes: boolean) => browse.change({ includeHeroes })
+        }
+      />
     </div>
   </section>
   {#if browse.pending}{#if browse.failed}<div class="ob-notice" data-kind="error" role="alert">
@@ -281,11 +310,11 @@
           showCaption
           showSetQuantity
         >
-          {#snippet action()}{#if comparison}<button
+          {#snippet action()}{#if comparison}<Button
                 aria-label={`Compare ${card.name}`}
                 aria-pressed={selected}
-                class="ob-button mt-1 w-full px-1 text-sm"
-                data-variant="secondary"
+                class="mt-1 w-full px-1 text-sm"
+                variant="secondary"
                 disabled={!selected && comparison.length === 2}
                 onclick={() => {
                   if (comparison)
@@ -293,30 +322,28 @@
                       ? comparison.filter((chosen) => chosen.id !== card.id)
                       : [...comparison, card];
                 }}
-                type="button"
               >
                 {selected ? 'Selected' : 'Compare'}
-              </button>{/if}{/snippet}
+              </Button>{/if}{/snippet}
         </CardTile>
       {/each}
     </FilterResults>
     <span class="sr-only" role="status">{browse.range}</span>
   </div>
   {#if browse.visible < browse.filtered.length}<div class="flex justify-center pb-12">
-      <button
-        class="ob-button"
+      <Button
         disabled={browse.pending && !browse.failed}
         onclick={(event) => browse.append(event.detail === 0)}
         type="button"
       >
-        <span>Load more ({browse.filtered.length - browse.visible} remaining)</span>
-      </button>
+        Load more ({browse.filtered.length - browse.visible} remaining)
+      </Button>
     </div>{/if}
 </div>
 <Drawer bind:open={drawer} title="Filters">
   <div
-    class="max-h-[calc(90dvh-12rem)] space-y-5 overflow-y-auto overscroll-contain p-4"
-    {@attach dialogLayout({ bottom: true })}
+    class="mc-sheet min-h-0 space-y-5 overflow-y-auto overscroll-contain p-4"
+    {@attach drawerInteractions}
   >
     <fieldset><legend class="mb-2 font-semibold">Aspect</legend>{@render aspectChoices()}</fieldset>
     <fieldset><legend class="mb-2 font-semibold">Cost</legend>{@render costChoices()}</fieldset>
@@ -326,11 +353,12 @@
     </fieldset>
   </div>
   <div
-    class="flex items-center justify-between gap-3 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+    class="flex shrink-0 items-center justify-between gap-3 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
   >
-    {@render resetButton()}<button class="ob-button" onclick={() => (drawer = false)} type="button">
+    {@render resetButton()}
+    <Button onclick={() => (drawer = false)} type="button">
       Show {count}
       {browse.pending ? 'general ' : ''}{browse.filtered.length === 1 ? 'card' : 'cards'}
-    </button>
+    </Button>
   </div>
 </Drawer>

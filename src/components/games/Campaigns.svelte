@@ -2,13 +2,13 @@
   import { Button, Dialog } from '@chrisjobando/obando-ui/svelte';
   import { ChevronRight, Plus } from '@lucide/svelte';
   import { untrack } from 'svelte';
-  import { fromAction } from 'svelte/attachments';
 
   import { EMPTY_CAMPAIGN } from '@/components/games/campaignDefaults';
   import CampaignFields from '@/components/games/CampaignFields.svelte';
   import { archiveCampaign, archivedCampaigns } from '@/components/games/preferences';
   import { guardDialog } from '@/components/sessions/dialogGuard';
   import LobbyError from '@/components/sessions/LobbyError.svelte';
+  import { dialogInteractions } from '@/components/ui/dialogInteractions';
   import { campaignPlan } from '@/lib/campaigns';
 
   import type { gameActions } from '@/components/games/requests';
@@ -31,6 +31,10 @@
   let notice = $state('');
   let draft = $state(EMPTY_CAMPAIGN);
   let busy = $state(false);
+  const { oncancel, setOpen } = guardDialog(
+    () => busy,
+    (value) => (open = value)
+  );
   let open = $state(false);
   let error: Error | null = $state(null);
   let toggle = $state<{ current: HTMLButtonElement | null }>({ current: null });
@@ -70,44 +74,22 @@
     }
   }
 
-  $effect(() => {
-    const next = open;
-    untrack(() =>
-      ((value) => {
-        if (busy) return;
-        open = value;
-        error = null;
-        draft = EMPTY_CAMPAIGN;
-      })(next)
-    );
-  });
+  function onclose() {
+    draft = EMPTY_CAMPAIGN;
+    error = null;
+  }
 </script>
 
 <section class="space-y-4">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h2 class="text-xl font-semibold">My campaigns</h2>
-    <Button
-      onclick={() => {
-        open = true;
-      }}
-    >
+    <Button onclick={() => (open = true)}>
       <Plus aria-hidden="true" class="size-4" />
       New campaign
-    </Button><Dialog
-      bind:open={
-        () => open,
-        (value) => {
-          if (!busy) open = value;
-        }
-      }
-      title="New campaign"
-    >
+    </Button>
+    <Dialog bind:open={() => open, setOpen} {oncancel} {onclose} title="New campaign">
       <p>Win to advance, or retry after a loss. Only you can see campaign progress.</p>
-      <form
-        class="min-w-0 space-y-4"
-        onsubmit={create}
-        {@attach fromAction(guardDialog, () => busy)}
-      >
+      <form class="min-w-0 space-y-4" onsubmit={create} {@attach dialogInteractions}>
         <fieldset class="min-w-0 space-y-4" disabled={busy}>
           <CampaignFields
             {draft}
@@ -119,7 +101,7 @@
         </fieldset>
         {#if error}<LobbyError {error} />{/if}
         <div class="flex justify-end">
-          <Button disabled={busy || typeof campaignPlan(draft, sets) === 'string'} type="submit">
+          <Button {busy} disabled={typeof campaignPlan(draft, sets) === 'string'} type="submit">
             {#if busy}Starting…{:else}Start campaign{/if}
           </Button>
         </div>

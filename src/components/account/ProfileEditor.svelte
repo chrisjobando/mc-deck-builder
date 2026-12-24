@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { RadioGroup } from '@chrisjobando/obando-ui/svelte';
   import { untrack } from 'svelte';
 
   import { saveProfile } from '@/components/account/settings';
@@ -113,38 +114,31 @@
   <div
     class="col-span-full grid gap-3 sm:col-start-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between"
   >
-    <fieldset class="min-w-0" disabled={busy}>
-      <legend class="sr-only">Profile picture</legend>
-      {#if photo}
-        <div class="mc-segments max-sm:grid max-sm:grid-cols-[1.4fr_1fr] [&>label]:min-h-11">
-          <label class="cursor-pointer has-focus-visible:outline-2">
-            <input
-              checked={!!image}
-              class="sr-only"
-              name="avatar"
-              onchange={() => {
-                image = photo;
-                imageFailed = false;
-                saved = false;
-              }}
-              type="radio"
-            />Sign-in photo
-          </label>
-          <label class="cursor-pointer has-focus-visible:outline-2">
-            <input
-              checked={!image}
-              class="sr-only"
-              name="avatar"
-              onchange={() => {
-                image = null;
-                saved = false;
-              }}
-              type="radio"
-            />Initials
-          </label>
-        </div>
-      {:else}<p class="text-sm text-muted-foreground">Using your initials</p>{/if}
-    </fieldset>
+    {#if photo}
+      <RadioGroup
+        class="min-w-0 [&>legend]:sr-only"
+        disabled={busy}
+        label="Profile picture"
+        name="avatar"
+        options={[
+          { label: 'Sign-in photo', value: 'provider' },
+          { label: 'Initials', value: 'initials' },
+        ]}
+        bind:value={
+          () => (image ? 'provider' : 'initials'),
+          (choice: string) => {
+            image = choice === 'provider' ? photo : null;
+            if (choice === 'provider') imageFailed = false;
+            saved = false;
+          }
+        }
+      />
+    {:else}
+      <fieldset class="min-w-0" disabled={busy}>
+        <legend class="sr-only">Profile picture</legend>
+        <p class="text-sm text-muted-foreground">Using your initials</p>
+      </fieldset>
+    {/if}
     <SettingsActions
       alignEnd
       {busy}

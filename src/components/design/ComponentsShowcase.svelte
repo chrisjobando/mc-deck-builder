@@ -1,8 +1,21 @@
 <script lang="ts">
-  import { ActionMenu, Button, Dialog, Drawer } from '@chrisjobando/obando-ui/svelte';
-  import { CircleHelp } from '@lucide/svelte';
+  import { selectionMotion } from '@chrisjobando/obando-ui/refined';
+  import {
+    ActionMenu,
+    Button,
+    Checkbox,
+    Dialog,
+    Drawer,
+    Dropdown,
+    Notice,
+    RadioGroup,
+    Select,
+    Switch,
+    Textarea,
+    TextField,
+    Tooltip,
+  } from '@chrisjobando/obando-ui/svelte';
 
-  import Popover from '@/components/ui/Popover.svelte';
   import { SELECTABLE_ASPECTS } from '@/lib/deckRules';
 
   let name = $state('Black Panther deck');
@@ -18,56 +31,45 @@
 <div class="ob-surface mc-panel grid gap-6">
   <h3 class="text-xl font-semibold">Deck controls</h3>
   <div class="grid gap-4 sm:grid-cols-2">
-    <div class="ob-field">
-      <label for="ds-name">Deck name</label>
-      <input
-        aria-describedby={!valid ? 'ds-name-error' : undefined}
-        aria-invalid={!valid}
-        class="ob-control"
-        id="ds-name"
-        required
-        bind:value={name}
-      />
-      {#if !valid}<small class="ob-error" id="ds-name-error">Enter a deck name.</small>{/if}
-    </div>
-    <div class="ob-field self-start">
-      <label for="ds-aspect">Aspect</label>
-      <select class="ob-control" id="ds-aspect" bind:value={aspect}>
-        {#each SELECTABLE_ASPECTS as value (value)}<option>{value}</option>{/each}
-      </select>
-    </div>
-    <div class="ob-field sm:col-span-2">
-      <label for="ds-notes">Deck notes</label><textarea
-        class="ob-control"
-        id="ds-notes"
-        placeholder="Mulligan strategy"
-        rows={2}></textarea>
+    <TextField
+      label="Deck name"
+      id="ds-name"
+      required
+      error={valid ? undefined : 'Enter a deck name.'}
+      bind:value={name}
+    />
+    <Select
+      {@attach selectionMotion}
+      id="ds-aspect"
+      label="Aspect"
+      bind:value={aspect}
+      options={SELECTABLE_ASPECTS.map((value) => ({ value, label: value }))}
+    />
+    <div class="sm:col-span-2">
+      <Textarea label="Deck notes" id="ds-notes" placeholder="Mulligan strategy" rows={2} />
     </div>
   </div>
   <div class="ob-cluster">
-    <div aria-label="Add cards to" class="mc-segments" role="group">
-      {#each ['Deck', 'Sideboard'] as value (value)}<button
-          aria-pressed={target === value}
-          onclick={() => (target = value)}
-          type="button"
-        >
-          {value}
-        </button>{/each}
-    </div>
-    <label class="ob-choice">
-      <input bind:checked={owned} role="switch" type="checkbox" />Owned only
-    </label>
-    <label class="ob-choice"><input type="checkbox" />Include Basic cards</label>
+    <RadioGroup
+      label="Add cards to"
+      name="ds-target"
+      segmented
+      class="[&>legend]:sr-only"
+      options={[
+        { label: 'Deck', value: 'Deck' },
+        { label: 'Sideboard', value: 'Sideboard' },
+      ]}
+      bind:value={target}
+    />
+    <Switch label="Owned only" bind:checked={owned} />
+    <Checkbox label="Include Basic cards" />
   </div>
   <div class="ob-cluster">
     <Button disabled={!valid} onclick={() => (dialog = true)}>Preview deck</Button>
     <Button variant="secondary" onclick={() => (drawer = true)}>Open drawer</Button>
-    <Popover label="Filters">
-      {#snippet trigger()}Filters{/snippet}
-      <label class="ob-choice">
-        <input bind:checked={owned} type="checkbox" />Owned cards only
-      </label>
-    </Popover>
+    <Dropdown label="Filters" variant="secondary">
+      <Checkbox label="Owned cards only" bind:checked={owned} />
+    </Dropdown>
     <ActionMenu
       label="Actions"
       actions={[
@@ -79,16 +81,9 @@
         },
       ]}
     />
-    <Button
-      aria-label="Help"
-      class="mc-icon"
-      variant="secondary"
-      title="Use Escape to dismiss an overlay."
-    >
-      <CircleHelp class="size-5" />
-    </Button>
+    <Tooltip label="Help" text="Use Escape to dismiss an overlay." />
   </div>
-  <p class="ob-notice" role="status">{notice}</p>
+  <Notice>{notice}</Notice>
 </div>
 <Dialog bind:open={dialog} title={name}>
   <p>{aspect} · {owned ? 'Owned cards' : 'All cards'}</p>
