@@ -1,9 +1,11 @@
 <script lang="ts">
-  import { Button, Dialog } from '@chrisjobando/obando-ui/svelte';
+  import { selectionMotion } from '@chrisjobando/obando-ui/refined';
+  import { Button, Dialog, RadioGroup } from '@chrisjobando/obando-ui/svelte';
   import { ChevronRight, Plus, UsersRound } from '@lucide/svelte';
   import { untrack } from 'svelte';
 
   import EmptyState from '@/components/app/EmptyState.svelte';
+  import { guardDialog } from '@/components/sessions/dialogGuard';
   import LobbyError from '@/components/sessions/LobbyError.svelte';
   import LobbyForm from '@/components/sessions/LobbyForm.svelte';
   import { joinLobby, seatAction } from '@/components/sessions/requests';
@@ -38,8 +40,15 @@
   };
   let campaign = $derived(campaigns.find((c) => c.id === campaignId));
   const startSetup = untrack(() => !!campaign);
-  let setupOpened = $state(startSetup);
+  const { oncancel, setOpen } = guardDialog(
+    () => setupBusy,
+    (value) => (setupOpen = value)
+  );
+  let setupBusy = $state(false);
+  let setupMounted = $state(startSetup);
+  let setupOpen = $state(startSetup);
   let code = $state(untrack(() => initialCode));
+  const seatHintId = $props.id();
   let seats: PreparedSeat[] = $state([]);
   let pending = $derived(seats.find((s) => s.pending));
   let busy = $state(false);
@@ -105,8 +114,6 @@
       error = cause;
     }
   }
-
-  let dialog1 = $state(startSetup);
 </script>
 
 <div class="mx-auto max-w-3xl space-y-6">
@@ -114,13 +121,16 @@
     <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Multiplayer</h1>
     <Button
       onclick={() => {
-        dialog1 = true;
-        setupOpened = true;
+        setupMounted = true;
+        setupOpen = true;
       }}
     >
       <Plus aria-hidden="true" class="size-4" /> New session
-    </Button><Dialog bind:open={dialog1} title="Session setup">
-      {#if setupOpened}<LobbyForm {campaign} {campaigns} {onSave} {sets} {userId} />{/if}
+    </Button>
+    <Dialog bind:open={() => setupOpen, setOpen} {oncancel} title="Session setup">
+      {#if setupMounted}
+        <LobbyForm bind:busy={setupBusy} {campaign} {campaigns} {onSave} {sets} {userId} />
+      {/if}
     </Dialog>
   </header>
   {#if campaignId && !campaign}<p class="ob-notice" role="alert">
@@ -154,23 +164,26 @@
           {#if busy}Checking…{:else}{#if pending}Check approval{:else}Join{/if}{/if}
         </Button>{/if}
     </div>
-    {#if pending}<p class="ob-notice" role="status">
+    {#if pending}
+      <p class="ob-notice" role="status">
         Waiting for the host to approve {pending.name} · {pending.hero}. Check approval to enter.
-      </p>{:else}{#if !!seats.length}<fieldset class="space-y-3" disabled={busy}>
-          <legend class="font-semibold">Request a prepared seat</legend>
-          <p class="text-sm text-muted-foreground">
-            After host approval, you control a private copy of the main deck.
-          </p>
-          {#each seats as seat (seat.id)}<label class="ob-choice min-h-11">
-              <input name="seat" required type="radio" value={seat.id} />
-              <span class="[overflow-wrap:anywhere]">
-                {seat.name} · {seat.hero}
-              </span>
-            </label>{/each}
-          <Button type="submit">
-            {#if busy}Requesting…{:else}Request seat{/if}
-          </Button>
-        </fieldset>{/if}{/if}
+      </p>
+    {:else if seats.length}
+      <RadioGroup
+        aria-describedby={seatHintId}
+        disabled={busy}
+        label="Request a prepared seat"
+        name="seat"
+        options={seats.map((seat) => ({ label: `${seat.name} · ${seat.hero}`, value: seat.id }))}
+        required
+      />
+      <p class="text-sm text-muted-foreground" id={seatHintId}>
+        After host approval, you control a private copy of the main deck.
+      </p>
+      <Button disabled={busy} type="submit">
+        {#if busy}Requesting…{:else}Request seat{/if}
+      </Button>
+    {/if}
     <p class="text-sm text-muted-foreground">
       Enter the host’s six-character code. Players can see your display name, avatar and shared
       products.
@@ -206,10 +219,10 @@
           value={query}
         />
         <select
+          {@attach selectionMotion}
           aria-label="Session stage"
           class="ob-control w-auto grow sm:grow-0"
-          onchange={(event) => (stage = event.currentTarget.value)}
-          value={stage}
+          bind:value={stage}
         >
           <option value="">All stages</option>
           {#each Object.entries(STATUS_LABEL) as [value, label] (value)}<option {value}>

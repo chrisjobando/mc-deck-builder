@@ -37,10 +37,13 @@ export const load: PageServerLoad = async (event) => {
   const viewer = changing ? await getUser(event) : null;
   if (changing && !viewer) redirect(302, signInWithReturn('/account/change-password'));
   const callbackUrl = callbackPath(event.url.searchParams.get('callbackUrl'), event.url);
-  const csrfToken = action === 'error' ? undefined : formToken(event);
+  const demo = import.meta.env.DEV && !!event.locals.preview;
+  const csrfToken = demo || action === 'error' ? undefined : formToken(event);
   const issue = event.url.searchParams.get('error');
   const notice = event.url.searchParams.get('notice');
-  const email = viewer?.email ?? event.cookies.get(cookieName(event.url, 'email')) ?? '';
+  const email = demo
+    ? ''
+    : (viewer?.email ?? event.cookies.get(cookieName(event.url, 'email')) ?? '');
   const messages: Record<string, string> = {
     captcha: 'Complete the security check and try again.',
     code: 'That code is invalid or expired. Check the latest email or request a new code.',
@@ -72,11 +75,11 @@ export const load: PageServerLoad = async (event) => {
     error: issue,
     notice,
     email,
-    siteKey: import.meta.env.PUBLIC_TURNSTILE_SITE_KEY,
+    siteKey: demo ? undefined : import.meta.env.PUBLIC_TURNSTILE_SITE_KEY,
     authPath: AUTH_PATH,
     minPasswordLength: MIN_PASSWORD_LENGTH,
     maxDisplayName: MAX_DISPLAY_NAME,
-    providers: PROVIDERS,
+    providers: demo ? [] : PROVIDERS,
     message: issue ? (messages[issue] ?? 'Sign-in failed. Please try again.') : null,
   };
 };

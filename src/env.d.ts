@@ -3,6 +3,7 @@
 declare namespace App {
   interface Locals {
     pageStatus?: 422;
+    preview?: { player: string; profiles: { id: string; name: string }[] };
   }
 }
 

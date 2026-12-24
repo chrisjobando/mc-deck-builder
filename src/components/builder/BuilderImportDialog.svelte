@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { Button, Dialog } from '@chrisjobando/obando-ui/svelte';
+  import { selectionMotion } from '@chrisjobando/obando-ui/refined';
+  import { Button, Dialog, RadioGroup, Select } from '@chrisjobando/obando-ui/svelte';
   import { ArrowLeft, Import, Pencil } from '@lucide/svelte';
   import { untrack } from 'svelte';
-  import { fromAction } from 'svelte/attachments';
 
   import ErrorAlert from '@/components/app/ErrorAlert.svelte';
   import BuilderOverlayStyles from '@/components/builder/BuilderOverlayStyles.svelte';
@@ -12,6 +12,7 @@
   import { builderImports } from '@/components/decks/deckActions';
   import ImportDeck from '@/components/decks/ImportDeck.svelte';
   import { guardDialog } from '@/components/sessions/dialogGuard';
+  import { dialogInteractions } from '@/components/ui/dialogInteractions';
   import { getAvailableAspects } from '@/lib/deckRules';
   import { claimedBy, pickError } from '@/lib/heroDraft';
   import { sameAspects } from '@/lib/sessionBuild';
@@ -58,62 +59,15 @@
     team,
     version,
   }: Props = $props();
-  let choices = $state<ImportChoices | undefined>(undefined);
-  function setChoices(
-    value: ImportChoices | undefined | ((current: typeof choices) => typeof choices)
-  ) {
-    choices =
-      typeof value === 'function'
-        ? (value as (current: typeof choices) => typeof choices)(choices)
-        : value;
-  }
-  let saved = $state(true);
-  function setSaved(value: typeof saved | ((current: typeof saved) => typeof saved)) {
-    saved =
-      typeof value === 'function'
-        ? (value as (current: typeof saved) => typeof saved)(saved)
-        : value;
-  }
-  let source = $state('');
-  function setSource(value: typeof source | ((current: typeof source) => typeof source)) {
-    source =
-      typeof value === 'function'
-        ? (value as (current: typeof source) => typeof source)(source)
-        : value;
-  }
-  let preview = $state<ImportPreview | undefined>(undefined);
-  function setPreview(
-    value: ImportPreview | undefined | ((current: typeof preview) => typeof preview)
-  ) {
-    preview =
-      typeof value === 'function'
-        ? (value as (current: typeof preview) => typeof preview)(preview)
-        : value;
-  }
-  let replace = $state(false);
-  function setReplace(value: typeof replace | ((current: typeof replace) => typeof replace)) {
-    replace =
-      typeof value === 'function'
-        ? (value as (current: typeof replace) => typeof replace)(replace)
-        : value;
-  }
+  let choices = $state<ImportChoices>();
+  let error = $state<Error>();
+  const { oncancel, setOpen } = guardDialog(() => !!pending, toggleOpen);
   let pending = $state<'preview' | 'save' | null>(null);
-  function setPending(
-    value: 'preview' | 'save' | null | ((current: typeof pending) => typeof pending)
-  ) {
-    pending =
-      typeof value === 'function'
-        ? (value as (current: typeof pending) => typeof pending)(pending)
-        : value;
-  }
-  let error = $state<Error | undefined>(undefined);
-  function setError(value: Error | undefined | ((current: typeof error) => typeof error)) {
-    error =
-      typeof value === 'function'
-        ? (value as (current: typeof error) => typeof error)(error)
-        : value;
-  }
+  let preview = $state<ImportPreview>();
+  let replace = $state(false);
+  let source = $state('');
   const title = { current: null as HTMLHeadingElement | null };
+  const uid = $props.id();
   $effect(() => {
     void [actions, currentId, open];
     return untrack(() => {
@@ -122,13 +76,11 @@
       actions
         .choices()
         .then((next) => {
-          if (!active) return;
-          setChoices(next);
-          setSaved(next.decks.some((d) => d.id !== currentId));
+          if (active) choices = next;
         })
         .catch((cause) => {
           if (!(cause instanceof Error)) throw cause;
-          if (active) setError(cause);
+          if (active) error = cause;
         });
       return () => {
         active = false;
@@ -137,6 +89,7 @@
   });
   let current = $derived(choices?.decks.find((d) => d.id === currentId));
   let sources = $derived(choices?.decks.filter((d) => d.id !== currentId) ?? []);
+  let saved = $derived(sources.length > 0);
   let hero = $derived(choices?.heroes.find((h) => h.id === preview?.heroCardId));
   let switchHero = $derived(!!preview && preview.heroCardId !== heroId);
   let switchAspects = $derived(
@@ -180,27 +133,27 @@
       : match.name;
   }
   function showReview(next?: ImportPreview) {
-    setError(undefined);
-    setReplace(false);
-    setPreview(next);
+    error = undefined;
+    replace = false;
+    preview = next;
     requestAnimationFrame(() => title.current?.focus());
   }
   async function review(input: Parameters<typeof builderImports.preview>[0]) {
-    setPending('preview');
-    setError(undefined);
+    pending = 'preview';
+    error = undefined;
     try {
       showReview(await actions.preview(input));
     } catch (cause) {
       if (!(cause instanceof Error) || 'input' in input) throw cause;
-      setError(cause);
+      error = cause;
     } finally {
-      setPending(null);
+      pending = null;
     }
   }
   async function confirm() {
     if (!preview || pending || blocked || disabled) return;
-    setPending('save');
-    setError(undefined);
+    pending = 'save';
+    error = undefined;
     try {
       if (change && !team) {
         if (currentId && (!current || !version))
@@ -222,18 +175,18 @@
       await onImported(deckId);
     } catch (cause) {
       if (!(cause instanceof Error)) throw cause;
-      setError(cause);
-      setPending(null);
+      error = cause;
+      pending = null;
     }
   }
 
   function toggleOpen(next: boolean) {
-    if (pending) return;
+    if (next === open) return;
     if (next) {
-      setChoices(undefined);
-      setSource('');
-      setPreview(undefined);
-      setError(undefined);
+      choices = undefined;
+      source = '';
+      preview = undefined;
+      error = undefined;
     }
     onOpenChange(next);
   }
@@ -248,7 +201,7 @@
     {disabled}
     title="Change hero or aspects"
     type="button"
-    onclick={() => toggleOpen(true)}
+    onclick={() => setOpen(true)}
   >
     {#each aspects as aspect (aspect)}<AspectChip {aspect} />{/each}
     <span class="flex items-center gap-1 px-1 text-ring">
@@ -262,7 +215,7 @@
     class="gap-2 px-3 max-sm:px-2"
     {disabled}
     variant="secondary"
-    onclick={() => toggleOpen(true)}
+    onclick={() => setOpen(true)}
   >
     <Import aria-hidden="true" class="size-4" /><span>
       Import <span class="max-sm:sr-only">deck</span>
@@ -280,13 +233,14 @@
     : change
       ? 'Change hero or aspects'
       : 'Import deck'}
-  bind:open={() => open, toggleOpen}
+  bind:open={() => open, setOpen}
+  {oncancel}
 >
   {#if open}
     <div
       class={preview ? 'flex flex-col overflow-hidden sm:max-w-lg' : 'sm:max-w-lg'}
       data-builder-overlay="import"
-      {@attach fromAction(guardDialog, () => !!pending)}
+      {@attach dialogInteractions}
     >
       <h2
         class="outline-none"
@@ -339,39 +293,48 @@
           ></PickForm>
         </div>{/if}
       {#if choices && !change}<div class="min-w-0 space-y-4" hidden={!!preview}>
-          {#if sources.length > 0}<div aria-label="Import from" class="mc-segments" role="group">
-              {#each ['My decks', 'Link or list'] as label, i (label)}<button
-                  aria-pressed={saved === (i === 0)}
-                  disabled={!!pending}
-                  onclick={() => {
-                    setSaved(i === 0);
-                    setError(undefined);
-                  }}
-                  type="button"
-                >
-                  {label}
-                </button>{/each}
-            </div>{/if}
+          {#if sources.length > 0}
+            <RadioGroup
+              disabled={!!pending}
+              label="Import from"
+              name="{uid}-import-from"
+              options={[
+                { label: 'My decks', value: 'saved' },
+                { label: 'Link or list', value: 'input' },
+              ]}
+              segmented
+              bind:value={
+                () => (saved ? 'saved' : 'input'),
+                (next: string) => {
+                  saved = next === 'saved';
+                  error = undefined;
+                }
+              }
+            />
+          {/if}
           {#if saved}<div class="space-y-4">
-              <label class="ob-field">
-                <span>Saved deck</span>
-                <select
-                  class="ob-control"
-                  disabled={!!pending}
-                  onchange={(event) => {
-                    setSource(event.currentTarget.value);
-                    setError(undefined);
-                  }}
-                  value={source}
-                >
-                  <option value="">Choose a deck</option>
-                  {#each sources as d (d.id)}<option value={d.id}>
-                      {d.name} · {heroName(d.heroCardId)} · {d.aspects.join(' / ')}
-                    </option>{/each}
-                </select>
-              </label>
+              <Select
+                {@attach selectionMotion}
+                disabled={!!pending}
+                label="Saved deck"
+                options={[
+                  { label: 'Choose a deck', value: '' },
+                  ...sources.map((d) => ({
+                    label: `${d.name} · ${heroName(d.heroCardId)} · ${d.aspects.join(' / ')}`,
+                    value: d.id,
+                  })),
+                ]}
+                bind:value={
+                  () => source,
+                  (next: string) => {
+                    source = next;
+                    error = undefined;
+                  }
+                }
+              />
               <Button
-                disabled={!source || !!pending}
+                busy={!!pending}
+                disabled={!source}
                 onclick={() => void review({ sourceDeckId: source })}
               >
                 {pending ? 'Checking…' : 'Review deck'}
@@ -422,43 +385,48 @@
               >
                 This hero is outside the shared collection.
               </p>{/if}
-            {#if !change}{#if canReplace && current}<fieldset
-                  class="space-y-2"
+            {#if !change}{#if canReplace && current}
+                {const copyDescription = $derived(
+                  `Create a private copy. Keep “${current.name}” unchanged.`
+                )}
+                {const copyLabel = 'Keep both'}
+                {const replaceDescription =
+                  'Replace cards, aspects and sideboard. Keep its name, notes and link.'}
+                {const replaceLabel = $derived(`Replace “${current.name}”`)}
+                {#snippet keepBoth()}
+                  {copyLabel}
+                  <span class="block text-sm font-normal text-muted-foreground">
+                    {copyDescription}
+                  </span>
+                {/snippet}
+                {#snippet replaceDeck()}
+                  {replaceLabel}
+                  <span class="block text-sm font-normal text-muted-foreground">
+                    {replaceDescription}
+                  </span>
+                {/snippet}
+                <RadioGroup
+                  class="space-y-1 [&_label]:w-full [&_label]:py-1"
                   disabled={!!pending}
-                >
-                  <legend class="mb-1 font-semibold">Save options</legend>
-                  <label class="ob-choice flex min-h-11 gap-3">
-                    <input
-                      checked={!replace}
-                      name="saveMode"
-                      oninput={() => setReplace(false)}
-                      type="radio"
-                    />
-                    <span>
-                      Keep both
-                      <span class="block text-sm font-normal text-muted-foreground">
-                        Create a private copy. Keep “{current.name}” unchanged.
-                      </span>
-                    </span>
-                  </label>
-                  <label class="ob-choice flex min-h-11 gap-3">
-                    <input
-                      checked={replace}
-                      name="saveMode"
-                      oninput={() => setReplace(true)}
-                      type="radio"
-                    />
-                    <span>
-                      Replace “{current.name}”
-                      <span class="block text-sm font-normal text-muted-foreground">
-                        Replace cards, aspects and sideboard. Keep its name, notes and link.
-                      </span>
-                    </span>
-                  </label>
-                  {#if replace && current.isPublic}<p class="ob-notice" data-kind="warning">
-                      This deck is public. Anyone with its link will see the changes.
-                    </p>{/if}
-                </fieldset>{:else}<p class="text-sm">
+                  label="Save options"
+                  name="{uid}-save-mode"
+                  options={[
+                    { content: keepBoth, label: `${copyLabel} ${copyDescription}`, value: 'copy' },
+                    {
+                      content: replaceDeck,
+                      label: `${replaceLabel} ${replaceDescription}`,
+                      value: 'replace',
+                    },
+                  ]}
+                  bind:value={
+                    () => (replace ? 'replace' : 'copy'),
+                    (next: string) => (replace = next === 'replace')
+                  }
+                />
+                {#if replace && current.isPublic}<p class="ob-notice" data-kind="warning">
+                    This deck is public. Anyone with its link will see the changes.
+                  </p>{/if}
+              {:else}<p class="text-sm">
                   This creates a private copy.
                   {#if currentId}
                     Your previous saved deck stays unchanged.{/if}
@@ -476,7 +444,7 @@
           <Button disabled={!!pending} onclick={() => showReview()} variant="secondary">
             <ArrowLeft aria-hidden="true" class="size-4"></ArrowLeft> Back
           </Button>
-          {#if !blocked}<Button disabled={!!pending || disabled} onclick={() => void confirm()}>
+          {#if !blocked}<Button busy={!!pending} {disabled} onclick={() => void confirm()}>
               {pending
                 ? change
                   ? 'Switching…'

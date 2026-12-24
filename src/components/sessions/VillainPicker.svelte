@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { selectionMotion } from '@chrisjobando/obando-ui/refined';
   import { Button } from '@chrisjobando/obando-ui/svelte';
   import { X } from '@lucide/svelte';
 
@@ -72,13 +73,16 @@
           </button>{/if}
       </div>
       <select
+        {@attach selectionMotion}
         class="ob-control"
         id={`${id}-box`}
-        onchange={(event) => {
-          box = event.currentTarget.value;
-          index = -1;
-        }}
-        value={box}
+        bind:value={
+          () => box,
+          (next: string) => {
+            box = next;
+            index = -1;
+          }
+        }
       >
         <option value="">All boxes and scenario packs</option>
         {#each boxes as name (name)}<option>{name}</option>{/each}

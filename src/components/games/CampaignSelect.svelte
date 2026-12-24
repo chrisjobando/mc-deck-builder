@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { selectionMotion } from '@chrisjobando/obando-ui/refined';
+  import { Select } from '@chrisjobando/obando-ui/svelte';
+
   import type { Campaign } from '@/lib/campaigns';
   import type { EncounterSet } from '@/lib/lobby';
   let {
@@ -16,13 +19,18 @@
   } = $props();
 </script>
 
-<label class="ob-field min-w-0">
-  <span>Campaign</span>
-  <select class="ob-control" onchange={(e) => onChange(e.currentTarget.value)} {value}>
-    <option value="">Standalone game</option>
-    {#if allowNew}<option value="new">New campaign</option>{/if}
-    {#each campaigns.filter((c) => c.next) as c (c.id)}<option value={c.id}>
-        {c.name} · {sets.find((s) => s.setCode === c.next)?.setName}
-      </option>{/each}
-  </select>
-</label>
+<Select
+  {@attach selectionMotion}
+  label="Campaign"
+  bind:value={() => value, onChange}
+  options={[
+    { value: '', label: 'Standalone game' },
+    ...(allowNew ? [{ value: 'new', label: 'New campaign' }] : []),
+    ...campaigns
+      .filter((c) => c.next)
+      .map((c) => ({
+        value: c.id,
+        label: `${c.name} · ${sets.find((s) => s.setCode === c.next)?.setName ?? c.next}`,
+      })),
+  ]}
+/>

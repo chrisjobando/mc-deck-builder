@@ -12,7 +12,11 @@
     </p>
     <p>
       MC Deckbuilder is an independent Marvel Champions deck-building app maintained by
-      <a class="font-semibold text-ring underline" href="https://github.com/chrisjobando">
+      <a
+        class="font-semibold text-ring underline"
+        href="https://github.com/chrisjobando"
+        target="_top"
+      >
         chrisjobando
       </a>. This policy explains what the app handles when you browse cards, sign in, save decks or
       play with a group.

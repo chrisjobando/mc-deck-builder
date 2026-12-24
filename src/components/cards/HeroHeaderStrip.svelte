@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Dialog } from '@chrisjobando/obando-ui/svelte';
+  import { Button, Dialog, RadioGroup } from '@chrisjobando/obando-ui/svelte';
   import { ArrowLeftRight } from '@lucide/svelte';
   import { untrack } from 'svelte';
   import { fromAction } from 'svelte/attachments';
@@ -32,6 +32,7 @@
     hero: Pick<HeroCard, 'health' | 'id' | 'name' | 'packName'>;
     identities: Identity[];
   } = $props();
+  const formName = $props.id();
   const heroes = $derived(heroForms(identities));
   const alterForms = $derived(
     identities
@@ -99,23 +100,21 @@
       </header>
     {/if}
     <div class={cn('ob-cluster', detailsOnly ? 'lg:col-start-2 lg:self-end' : 'md:col-start-2')}>
-      <button
-        class="ob-button gap-2"
-        data-variant="secondary"
-        disabled={!otherForms.length}
-        onclick={flip}
-        type="button"
-      >
+      <Button class="gap-2" variant="secondary" disabled={!otherForms.length} onclick={flip}>
         <ArrowLeftRight class="size-4" />{side === 'hero' ? 'Flip to alter-ego' : 'Flip to hero'}
-      </button>
+      </Button>
       {#if forms.length > 1}
-        <div aria-label="Identity form" class="mc-segments" role="group">
-          {#each forms as form, i (form.id)}
-            <button aria-pressed={i === index} onclick={() => (index = i)} type="button">
-              {modeLabel(hero.name, i, forms)}
-            </button>
-          {/each}
-        </div>
+        <RadioGroup
+          label="Identity form"
+          name={formName}
+          class="[&>legend]:sr-only"
+          segmented
+          bind:value={() => String(index), (value: string) => (index = Number(value))}
+          options={forms.map((_, i) => ({
+            value: String(i),
+            label: modeLabel(hero.name, i, forms),
+          }))}
+        />
       {/if}
     </div>
     {#if detailsOnly}
@@ -190,10 +189,3 @@
     {/if}
   </section>
 {/if}
-
-<style>
-  :global(.ob-dialog:has(> .mc-identity-dialog)) {
-    width: min(42rem, calc(100vw - 2rem));
-    max-width: calc(100vw - 2rem);
-  }
-</style>

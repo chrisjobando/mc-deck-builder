@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Button, Dialog } from '@chrisjobando/obando-ui/svelte';
+  import { selectionMotion } from '@chrisjobando/obando-ui/refined';
+  import { Accordion, Button, Dialog, Select } from '@chrisjobando/obando-ui/svelte';
   import { ChevronRight, Lock, ShieldAlert } from '@lucide/svelte';
 
   import AspectMark from '@/components/cards/AspectMark.svelte';
@@ -141,12 +142,13 @@
           current lineup.{/if}
       </p>
     {/if}
-    {#if !complete && !!session.conflicts.length}<details class="mc-disclosure border-t text-sm">
-        <summary>
-          <ShieldAlert aria-hidden="true" class="size-4 shrink-0" />
-          <span class="flex-1">Shared card warnings ({session.conflicts.length})</span>
-          <ChevronRight aria-hidden="true" class="size-4" />
-        </summary>
+    {#if !complete && !!session.conflicts.length}
+      {const label = $derived(`Shared card warnings (${session.conflicts.length})`)}
+      {#snippet summary()}
+        <ShieldAlert aria-hidden="true" class="size-4 shrink-0" />
+        {label}
+      {/snippet}
+      {#snippet warnings()}
         {#if player?.isLocked}<a
             class="mc-action"
             href={resolve(`/build?${buildUrl.split('?')[1]}&teamPlan=1`)}
@@ -156,7 +158,9 @@
         <ul class="list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">
           {#each session.conflicts as message, i (i)}<li>{message}</li>{/each}
         </ul>
-      </details>{/if}
+      {/snippet}
+      <Accordion items={[{ id: 'warnings', label, summary, content: warnings }]} />
+    {/if}
     {#if error}<LobbyError {error} />{/if}
   </section>{:else}{#if session.status === 'draft'}<div class="space-y-3">
       {#if error}<LobbyError {error} />{/if}
@@ -182,25 +186,24 @@
             {locked} of {session.participants.length} locked in
           </span>
         </div>
-        {#if seats.length > 1}<label class="ob-field">
-            <span>Picking for</span>
-            <select
-              class="ob-control"
-              disabled={busy}
-              onchange={(e) => {
-                selected = e.currentTarget.value;
+        {#if seats.length > 1}
+          <Select
+            {@attach selectionMotion}
+            label="Picking for"
+            disabled={busy}
+            bind:value={
+              () => playerId,
+              (value: string) => {
+                selected = value;
                 error = null;
-              }}
-              value={playerId}
-            >
-              {#each seats as seat (seat.id)}<option value={seat.userId}>
-                  {#if seat.managed}{seat.userName}{:else}You{/if} · {seat.heroName ??
-                    'Choose hero'}
-                  {#if seat.isLocked}
-                    (locked){:else}{/if}
-                </option>{/each}
-            </select>
-          </label>{/if}
+              }
+            }
+            options={seats.map((seat) => ({
+              value: seat.userId,
+              label: `${seat.managed ? seat.userName : 'You'} · ${seat.heroName ?? 'Choose hero'}${seat.isLocked ? ' (locked)' : ''}`,
+            }))}
+          />
+        {/if}
         <div class="flex flex-wrap items-center gap-4">
           {#if hero?.imageUrl}<img
               alt=""

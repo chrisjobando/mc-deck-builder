@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { selectionMotion } from '@chrisjobando/obando-ui/refined';
+  import { Switch } from '@chrisjobando/obando-ui/svelte';
   import { Search, X } from '@lucide/svelte';
 
   import EmptyState from '@/components/app/EmptyState.svelte';
   import HeroCardTile from '@/components/heroes/HeroCardTile.svelte';
+  import AnimatedValue from '@/components/ui/AnimatedValue.svelte';
   import FilterResults from '@/components/ui/FilterResults.svelte';
   import { heroSearchKey } from '@/lib/heroForms';
 
@@ -44,7 +47,7 @@
 
 <div class="space-y-4">
   <div class="ob-surface mc-panel grid gap-3 p-4 sm:grid-cols-[1fr_16rem] sm:items-center">
-    <div class="relative min-w-0">
+    <div class="ob-field relative block min-w-0">
       <Search
         class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
       />
@@ -57,17 +60,18 @@
         bind:value={query}
       />
     </div>
-    <select aria-label="Hero pack" class="ob-control sm:w-64" bind:value={pack}>
+    <select
+      {@attach selectionMotion}
+      aria-label="Hero pack"
+      class="ob-control sm:w-64"
+      bind:value={pack}
+    >
       <option value={ALL_PACKS}>All packs</option>
       {#each packs as name (name)}<option>{name}</option>{/each}
     </select>
     <div class="flex flex-wrap items-center gap-x-5 gap-y-1 sm:col-span-2">
-      {#if tracking}<label class="ob-choice">
-          <input bind:checked={ownedOnly} role="switch" type="checkbox" />Owned only
-        </label>{/if}
-      <label class="ob-choice">
-        <input bind:checked={starterOnly} role="switch" type="checkbox" />Starter available
-      </label>
+      {#if tracking}<Switch label="Owned only" bind:checked={ownedOnly} />{/if}
+      <Switch label="Starter available" bind:checked={starterOnly} />
       {#if ownedOnly || starterOnly || query || pack !== ALL_PACKS}
         <button class="mc-action sm:ml-auto" onclick={reset} type="button">
           <X aria-hidden="true" class="size-4" />Reset filters
@@ -75,8 +79,8 @@
       {/if}
     </div>
   </div>
-  <div aria-live="polite" class="text-sm text-muted-foreground">
-    {filtered.length}
+  <div aria-atomic="true" aria-live="polite" class="text-sm text-muted-foreground">
+    <AnimatedValue value={filtered.length} />
     {filtered.length === 1 ? 'hero' : 'heroes'}
   </div>
   {#if !filtered.length}<EmptyState

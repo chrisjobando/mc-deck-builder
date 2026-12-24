@@ -1,14 +1,12 @@
 <script lang="ts">
-  import { Dialog, Drawer } from '@chrisjobando/obando-ui/svelte';
   import {
-    ArrowLeft,
-    ChevronDown,
-    ChevronRight,
-    Layers,
-    Save,
-    TriangleAlert,
-    X,
-  } from '@lucide/svelte';
+    Accordion,
+    Button,
+    Dialog,
+    Drawer,
+    FeedbackCaption,
+  } from '@chrisjobando/obando-ui/svelte';
+  import { ArrowLeft, ChevronRight, Layers, Save, TriangleAlert, X } from '@lucide/svelte';
   import { untrack } from 'svelte';
   import { fromAction } from 'svelte/attachments';
 
@@ -129,14 +127,6 @@
     }
   }
   let drawerOpen = $state(false);
-  function setDrawerOpen(
-    value: typeof drawerOpen | ((current: typeof drawerOpen) => typeof drawerOpen)
-  ) {
-    drawerOpen =
-      typeof value === 'function'
-        ? (value as (current: typeof drawerOpen) => typeof drawerOpen)(drawerOpen)
-        : value;
-  }
   let dialog = $state<'import' | 'change' | null>(null);
   function setDialog(
     value: 'import' | 'change' | null | ((current: typeof dialog) => typeof dialog)
@@ -147,14 +137,6 @@
         : value;
   }
   let confirmStarter = $state(false);
-  function setConfirmStarter(
-    value: typeof confirmStarter | ((current: typeof confirmStarter) => typeof confirmStarter)
-  ) {
-    confirmStarter =
-      typeof value === 'function'
-        ? (value as (current: typeof confirmStarter) => typeof confirmStarter)(confirmStarter)
-        : value;
-  }
   let starterVersion = $state(0);
   function setStarterVersion(
     value: typeof starterVersion | ((current: typeof starterVersion) => typeof starterVersion)
@@ -202,6 +184,7 @@
     !!draft.name.trim() && validation.canSave && !saving && !pending && !builder.conflict
   );
   let saved = $derived(!dirty && !!id && !pending && !builder.conflict);
+  const savePhase = $derived(pending ? 'sending' : error ? 'failed' : saved ? 'sent' : 'idle');
   let switching = $derived(
     team &&
       builder.leaveUrl &&
@@ -261,7 +244,7 @@
     });
     setTarget('cards');
     setStarterVersion((version) => version + 1);
-    setConfirmStarter(false);
+    confirmStarter = false;
   }
   function move(card: BuilderCard, from: Target) {
     const max = getMaxCopies(card, hero.id);
@@ -271,7 +254,7 @@
   }
   function requestStarter() {
     if (draft.aspects.some((aspect) => !precon?.aspects.includes(aspect))) {
-      setConfirmStarter(true);
+      confirmStarter = true;
     } else {
       applyStarter();
     }
@@ -327,30 +310,29 @@
     {sets}
     {validation}
   ></DeckPanel>{/snippet}
-{#snippet saveButton()}<button
-    class="ob-button"
-    disabled={!canSave || saved}
-    onclick={() => void save()}
-    type="button"
-  >
-    <Save class="size-4"></Save>
-    <span>{pending ? 'Saving…' : saved ? 'Saved' : 'Save'}</span>
-  </button>{/snippet}
+{#snippet saveButton()}
+  <Button busy={!!pending} disabled={!canSave || saved} onclick={() => void save()}>
+    {#if savePhase === 'idle'}<Save aria-hidden="true" class="size-4" />{/if}
+    <FeedbackCaption
+      label={savePhase === 'sending' ? 'Saving…' : savePhase === 'sent' ? 'Saved' : 'Save'}
+      phase={savePhase}
+    />
+  </Button>
+{/snippet}
 {#snippet viewButton()}{#if saved && id}<a
       class="ob-button grow"
       data-variant="secondary"
       href={`/decks/${encodeURIComponent(id)}`}
     >
       <span>View saved deck</span>
-    </a>{:else}<button
-      class="ob-button grow"
-      data-variant="secondary"
+    </a>{:else}<Button
+      class="grow"
+      variant="secondary"
       disabled={!canSave}
       onclick={() => void save('view')}
-      type="button"
     >
-      <span>Save & view</span>
-    </button>{/if}{/snippet}
+      Save & view
+    </Button>{/if}{/snippet}
 {#snippet saveError()}{#if error}<p class="ob-notice" data-kind="error" role="alert">
       {error.message}&#32;
       {#if error instanceof ApiError && error.status === 401}<a
@@ -393,15 +375,14 @@
           >
             <header>
               <h2>{hero.name}</h2>
-              <button
-                type="button"
+              <Button
                 aria-label="Close identity"
-                class="ob-button mc-icon"
-                data-variant="secondary"
+                class="mc-icon"
+                variant="secondary"
                 onclick={() => (identityDrawerOpen = false)}
               >
                 <X class="size-4"></X>
-              </button>
+              </Button>
             </header>
             <div class="p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{@render identity()}</div>
           </div>
@@ -449,24 +430,26 @@
         ></Suggestions>
       </div>
     </div>
-    {#if team}<details class="mc-disclosure border-y text-sm">
-        <summary class="gap-2">
-          <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">
-            {team.session.hostId === viewerId && team.session.participants.some((p) => p.managed)
-              ? `Switch deck · ${activeSeat?.managed ? activeSeat.userName : 'You'}`
-              : 'Team progress'}
-          </span>
-          {#if !!validation.warnings.length}<span class="flex items-center gap-1">
-              <TriangleAlert aria-hidden="true" class="size-4"></TriangleAlert>
-              {validation.warnings.length}
-              <span class="sr-only"> shared card warnings</span>
-            </span>{/if}
-          <span class="font-normal tabular-nums">
-            {team.session.progress.filter((p) => p.legal).length} / {seats.length} legal
-          </span>
-          <ChevronDown aria-hidden="true" class="size-4"></ChevronDown>
-        </summary>
-        <div class="flex flex-wrap items-center gap-x-5 gap-y-2 pb-3">
+    {#if team}
+      {const teamTitle = $derived(
+        team.session.hostId === viewerId && team.session.participants.some((p) => p.managed)
+          ? `Switch deck · ${activeSeat?.managed ? activeSeat.userName : 'You'}`
+          : 'Team progress'
+      )}
+      {const legalCount = $derived(
+        `${team.session.progress.filter((p) => p.legal).length} / ${seats.length} legal`
+      )}
+      {#snippet teamSummary()}
+        <strong class="min-w-0 [overflow-wrap:anywhere]">{teamTitle}</strong>
+        {#if !!validation.warnings.length}<span class="flex items-center gap-1">
+            <TriangleAlert aria-hidden="true" class="size-4"></TriangleAlert>
+            {validation.warnings.length}
+            <span class="sr-only"> shared card warnings</span>
+          </span>{/if}
+        <span class="ob-caption tabular-nums">{legalCount}</span>
+      {/snippet}
+      {#snippet teamProgress()}
+        <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
           {#each team.session.participants as player (player.id)}
             {const mine = $derived(player.userId === me)}
 
@@ -504,7 +487,26 @@
             deck legality or prevent saving.
           </p>
         </div>
-      </details>{/if}
+      {/snippet}
+      <Accordion
+        items={[
+          {
+            id: 'team-progress',
+            label: [
+              teamTitle,
+              validation.warnings.length
+                ? `${validation.warnings.length} shared card warnings`
+                : '',
+              legalCount,
+            ]
+              .filter(Boolean)
+              .join(' '),
+            summary: teamSummary,
+            content: teamProgress,
+          },
+        ]}
+      />
+    {/if}
     <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
       <button
         type="button"
@@ -614,9 +616,7 @@
         type="button"
         class="flex min-h-11 items-center gap-2 text-sm"
         data-deck-toggle
-        onclick={() => {
-          setDrawerOpen(true);
-        }}
+        onclick={() => (drawerOpen = true)}
       >
         {#if team && validation.warnings.length}<span class="flex items-center gap-1">
             <TriangleAlert aria-hidden="true" class="size-4"></TriangleAlert>
@@ -629,15 +629,7 @@
       {@render saveButton()}
     </div>
   </div>
-  <Drawer
-    title={draft.name.trim() || 'Your deck'}
-    bind:open={
-      () => drawerOpen,
-      (next: boolean) => {
-        setDrawerOpen(next);
-      }
-    }
-  >
+  <Drawer title={draft.name.trim() || 'Your deck'} bind:open={drawerOpen}>
     {#if drawerOpen}
       <div
         aria-describedby={undefined}
@@ -649,17 +641,14 @@
           <h2 class="min-w-0 truncate">
             {draft.name.trim() || 'Your deck'}
           </h2>
-          <button
-            type="button"
-            class="ob-button shrink-0"
+          <Button
+            class="shrink-0"
             data-pool-return
-            data-variant="secondary"
-            onclick={() => {
-              setDrawerOpen(false);
-            }}
+            variant="secondary"
+            onclick={() => (drawerOpen = false)}
           >
             Back to cards
-          </button>
+          </Button>
         </header>
         <div class="overflow-y-auto p-4 pb-12" data-deck-panel>
           {@render panel()}
@@ -671,15 +660,7 @@
       </div>
     {/if}
   </Drawer>
-  <Dialog
-    title="Switch to the starter deck?"
-    bind:open={
-      () => confirmStarter,
-      (next: boolean) => {
-        setConfirmStarter(next);
-      }
-    }
-  >
+  <Dialog title="Switch to the starter deck?" bind:open={confirmStarter}>
     {#if confirmStarter}
       <div data-builder-overlay="starter" {@attach dialogInteractions}>
         <h2>Switch to the starter deck?</h2>
@@ -688,17 +669,8 @@
           Your deck name and sideboard will stay the same.
         </p>
         <div class="ob-cluster justify-end">
-          <button
-            class="ob-button"
-            data-variant="secondary"
-            onclick={() => setConfirmStarter(false)}
-            type="button"
-          >
-            Cancel
-          </button>
-          <button class="ob-button" disabled={saving} onclick={applyStarter} type="button">
-            Use starter deck
-          </button>
+          <Button variant="secondary" onclick={() => (confirmStarter = false)}>Cancel</Button>
+          <Button disabled={saving} onclick={applyStarter}>Use starter deck</Button>
         </div>
       </div>
     {/if}
@@ -724,26 +696,13 @@
         </p>
         {@render saveError()}
         <div class="flex flex-wrap gap-2">
-          <button
-            class="ob-button"
-            data-variant="secondary"
-            onclick={builder.cancelLeave}
-            type="button"
-          >
-            Keep editing
-          </button>
-          <button
-            class="ob-button"
-            data-variant="secondary"
-            disabled={!!pending}
-            onclick={() => builder.leave()}
-            type="button"
-          >
+          <Button variant="secondary" onclick={builder.cancelLeave}>Keep editing</Button>
+          <Button variant="secondary" disabled={!!pending} onclick={() => builder.leave()}>
             Discard changes
-          </button>
-          {#if canSave}<button class="ob-button" onclick={() => void save()} type="button">
+          </Button>
+          {#if canSave}<Button onclick={() => void save()}>
               {switching ? 'Save & switch' : 'Save & continue'}
-            </button>{/if}
+            </Button>{/if}
         </div>
       </div>
     {/if}

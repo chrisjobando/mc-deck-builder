@@ -13,9 +13,6 @@
           if (mode === 'light' || mode === 'dark') root.dataset.theme = mode;
           else delete root.dataset.theme;
           root.classList.toggle('dark', root.dataset.theme ? mode === 'dark' : system.matches);
-          document.querySelectorAll('input[data-theme-choice]').forEach((radio) => {
-            radio.checked = radio.value === (root.dataset.theme ?? 'system');
-          });
         }
         try {
           apply(localStorage.getItem(key));
@@ -23,8 +20,11 @@
           apply(null);
         }
         system.addEventListener('change', () => apply(root.dataset.theme));
+        window.addEventListener('storage', (event) => {
+          if (event.key === key || event.key === null) apply(event.newValue);
+        });
         document.addEventListener('change', ({ target }) => {
-          if (!(target instanceof HTMLInputElement) || !target.hasAttribute('data-theme-choice'))
+          if (!(target instanceof HTMLInputElement) || !target.closest('[data-theme-choice]'))
             return;
           apply(target.value);
           try {
@@ -37,7 +37,7 @@
     </script>
     %sveltekit.head%
   </head>
-  <body class="bg-background font-sans text-foreground antialiased">
-    <div class="ob-depth min-h-dvh">%sveltekit.body%</div>
+  <body class="ob-refined ob-honeycomb font-sans antialiased">
+    <div class="min-h-dvh">%sveltekit.body%</div>
   </body>
 </html>

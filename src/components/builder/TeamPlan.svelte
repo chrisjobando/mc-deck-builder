@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown } from '@lucide/svelte';
+  import { Accordion, RadioGroup } from '@chrisjobando/obando-ui/svelte';
 
   import Swaps from '@/components/builder/Swaps.svelte';
   import TeamDeck from '@/components/builder/TeamDeck.svelte';
@@ -24,50 +24,33 @@
     scenario?: string;
   } = $props();
   let { conflicts, discussion, mine, own, proposed, seats, swaps } = $derived(plan);
-  let showDecks = $state(false);
-  function setShowDecks(
-    value: typeof showDecks | ((current: typeof showDecks) => typeof showDecks)
-  ) {
-    showDecks =
-      typeof value === 'function'
-        ? (value as (current: typeof showDecks) => typeof showDecks)(showDecks)
-        : value;
-  }
+  const filterName = $props.id();
+  let open = $state<string>();
   let issues = $derived(filter === 'all' ? conflicts : discussion);
   let ordered = $derived([mine, ...seats.filter((seat) => seat !== mine)]);
 </script>
 
-<details
-  class="mc-disclosure border-y"
-  ontoggle={(event) => setShowDecks(event.currentTarget.open)}
->
-  <summary>
-    <span class="flex-1">Team decks &amp; protection</span>
-    <ChevronDown aria-hidden="true" class="size-4"></ChevronDown>
-  </summary>
+{#snippet teamDecks()}
   <p class="text-muted-foreground">Protect essentials in your deck to keep them out of swaps.</p>
-  {#if showDecks}{#each ordered as seat (seat.id)}<TeamDeck {blocked} {onReserve} {plan} {seat}
+  {#if open}{#each ordered as seat (seat.id)}<TeamDeck {blocked} {onReserve} {plan} {seat}
       ></TeamDeck>{/each}{/if}
-</details>
-<div
-  aria-label="Team plan filter"
-  class="mc-segments grid grid-cols-[1fr_1.5fr_0.8fr] [&>button]:min-h-11 [&>button]:px-1"
-  role="group"
->
-  <button aria-pressed={filter === 'mine'} onclick={() => onFilter('mine')} type="button">
-    My actions ({own.length})
-  </button>
-  <button
-    aria-pressed={filter === 'discussion'}
-    onclick={() => onFilter('discussion')}
-    type="button"
-  >
-    Needs discussion ({discussion.length})
-  </button>
-  <button aria-pressed={filter === 'all'} onclick={() => onFilter('all')} type="button">
-    All ({conflicts.length})
-  </button>
-</div>
+{/snippet}
+<Accordion
+  items={[{ id: 'team', label: 'Team decks & protection', content: teamDecks }]}
+  bind:open
+/>
+<RadioGroup
+  label="Team plan filter"
+  name={filterName}
+  class="text-center [--ob-space-3:4px] [&>div]:grid [&>legend]:sr-only"
+  segmented
+  bind:value={() => filter, onFilter}
+  options={[
+    { value: 'mine', label: `My actions (${own.length})` },
+    { value: 'discussion', label: `Needs discussion (${discussion.length})` },
+    { value: 'all', label: `All (${conflicts.length})` },
+  ]}
+/>
 {#if !conflicts.length}<p>
     No copy or unique conflicts in the main decks.
   </p>{:else}{#if filter === 'mine'}{#if own.length}<section>

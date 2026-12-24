@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Button } from '@chrisjobando/obando-ui/svelte';
+  import { selectionMotion } from '@chrisjobando/obando-ui/refined';
+  import { Button, Notice, TopNav } from '@chrisjobando/obando-ui/svelte';
   import { Plus, SlidersHorizontal, Trophy } from '@lucide/svelte';
   import { untrack } from 'svelte';
 
@@ -36,6 +37,8 @@
     viewer: string;
   } = $props();
 
+  const allGames = { href: resolve('/games'), label: 'All games' };
+  const campaigns = { href: resolve('/games?campaigns'), label: 'Campaigns' };
   let listing = $derived('campaigns' in data);
   let page = $state(untrack(() => ('history' in data ? data.history : null)));
   let campaign = $derived(page?.campaign ?? null);
@@ -99,23 +102,14 @@
     <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Games</h1>
     {#if !listing && !campaign}{@render logger()}{/if}
   </header>
-  <nav aria-label="Games" class="flex items-center gap-1 border-b pb-2">
-    <a
-      aria-current={!listing && !campaign ? 'page' : undefined}
-      class="mc-nav-link"
-      href={resolve('/games')}
-    >
-      All games
-    </a>
-    <a
-      aria-current={listing || campaign ? 'page' : undefined}
-      class="mc-nav-link"
-      href={resolve('/games?campaigns')}
-    >
-      Campaigns
-    </a>
-  </nav>
-  {#if campaignId && !campaign}<p class="ob-notice" role="alert">Campaign not found.</p>{/if}
+  <div class="border-b [&>nav]:max-w-60">
+    <TopNav
+      current={listing || campaign ? campaigns.href : allGames.href}
+      items={[allGames, campaigns]}
+      label="Games"
+    />
+  </div>
+  {#if campaignId && !campaign}<Notice kind="error">Campaign not found.</Notice>{/if}
   <div class="empty:sr-only" role="status">
     {#if saved}<p class="ob-notice">
         {#if saved.won}Win saved.{:else}Loss saved.{/if}
@@ -186,29 +180,32 @@
               </Button>
             </div>
             {#if expanded}<div class="grid w-full min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                {#each BREAKDOWNS as key (key)}<label class="ob-field min-w-0">
+                {#each BREAKDOWNS as key (key)}
+                  <label class="ob-field">
                     <span>{key}</span>
                     <select
+                      {@attach selectionMotion}
                       class="ob-control"
                       disabled={pending}
-                      onchange={(e) => {
-                        const select = e.currentTarget;
-                        const next = { ...filters, [key]: select.value };
-                        select.value = filters[key] ?? '';
+                      onchange={({ currentTarget }) => {
+                        const next = { ...filters, [key]: currentTarget.value };
+                        // Keep the last confirmed filter until the new history query succeeds.
+                        currentTarget.value = filters[key] ?? '';
                         void load(next);
                       }}
                       value={filters[key] ?? ''}
                     >
                       <option value="">All</option>
-                      {#each page.groups[key] as row (row.id)}<option value={row.id}>
-                          {row.label}
-                        </option>{/each}
+                      {#each page.groups[key] as row (row.id)}
+                        <option value={row.id}>{row.label}</option>
+                      {/each}
                     </select>
-                  </label>{/each}
+                  </label>
+                {/each}
               </div>{/if}
           </div>
           {#if pending}<p role="status">Loading games…</p>{/if}
-          {#if !total}<p class="ob-notice">No games match those filters.</p>{:else}<div
+          {#if !total}<Notice kind="empty">No games match those filters.</Notice>{:else}<div
               class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]"
             >
               <Performance groups={page.groups} />

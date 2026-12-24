@@ -2,7 +2,7 @@
   import { Dialog } from '@chrisjobando/obando-ui/svelte';
   import { Check, ChevronRight } from '@lucide/svelte';
 
-  import { dialogLayout } from '@/components/decks/dialogLayout';
+  import { dialogInteractions } from '@/components/ui/dialogInteractions';
 
   import type { DeckOwnership } from '@/lib/deckLibrary';
 
@@ -37,7 +37,7 @@
       />
     </button>
     <Dialog bind:open title="Missing from your collection">
-      <div class="space-y-3" {@attach dialogLayout()}>
+      <div class="space-y-3" {@attach dialogInteractions}>
         <p class="[overflow-wrap:anywhere]">
           {name} · Includes the hero kit, main deck and sideboard. Reprints count together.
         </p>

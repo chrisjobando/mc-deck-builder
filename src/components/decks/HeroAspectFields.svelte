@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Button } from '@chrisjobando/obando-ui/svelte';
+  import { selectionMotion } from '@chrisjobando/obando-ui/refined';
+  import { Button, Select } from '@chrisjobando/obando-ui/svelte';
 
   import AspectMark from '@/components/cards/AspectMark.svelte';
   import { getMaxAspects } from '@/lib/deckRules';
@@ -25,26 +26,28 @@
   } = $props();
   const hero = $derived(heroes.find(({ id }) => id === heroId));
   const limit = $derived(getMaxAspects(hero ?? null));
+  const options = $derived([
+    { value: '', label: 'Choose a hero' },
+    ...heroes.map(({ id, name, packName }) => {
+      const taken = unavailable?.(id);
+      return {
+        value: id,
+        label: `${name}${packName ? ` · ${packName}` : ''}${taken ? ` · Taken by ${taken}` : ''}`,
+        disabled: !!taken,
+      };
+    }),
+  ]);
 </script>
 
 <div class="min-w-0 space-y-3">
-  <label class="ob-field">
-    <span>Hero</span><select
-      class="ob-control"
-      disabled={locked}
-      onchange={(event) => onChange(event.currentTarget.value, [])}
-      required
-      value={heroId}
-    >
-      <option value="">
-        Choose a hero
-      </option>{#each heroes as { id, name, packName } (id)}{const taken = $derived(
-          unavailable?.(id)
-        )}<option disabled={!!taken} value={id}>
-          {name}{packName ? ` · ${packName}` : ''}{taken ? ` · Taken by ${taken}` : ''}
-        </option>{/each}
-    </select>
-  </label>
+  <Select
+    {@attach selectionMotion}
+    label="Hero"
+    {options}
+    disabled={locked}
+    required
+    bind:value={() => heroId, (id: string) => onChange(id, [])}
+  />
   {#if hero}<fieldset class="min-w-0">
       <legend class="mb-2 font-semibold">
         {limit === 1 ? 'Choose an aspect' : `Choose ${limit} aspects`}

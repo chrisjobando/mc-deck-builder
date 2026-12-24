@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button } from '@chrisjobando/obando-ui/svelte';
+  import { Button, TextField } from '@chrisjobando/obando-ui/svelte';
   import { Copy, Link2 } from '@lucide/svelte';
 
   let { code }: { code: string } = $props();
@@ -40,8 +40,10 @@
   <span class="text-sm text-(--ob-success)" role="status">
     {copied}
   </span>
-  {#if manual}<label class="ob-field">
-      Copy manually
-      <input class="ob-control" onfocus={(e) => e.currentTarget.select()} readonly value={manual} />
-    </label>{/if}
+  {#if manual}<TextField
+      label="Copy manually"
+      onfocus={(e) => e.currentTarget.select()}
+      readonly
+      value={manual}
+    />{/if}
 </div>

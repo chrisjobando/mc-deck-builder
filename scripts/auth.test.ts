@@ -6,6 +6,8 @@ import test from 'node:test';
 
 import { createServer } from 'vite';
 
+import type { TestContext } from 'node:test';
+
 function authForm(html: string, action: string) {
   const form = [...html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/gi)].find(([tag]) =>
     tag.includes(`action="${action}"`)
@@ -22,16 +24,11 @@ function authForm(html: string, action: string) {
   return { callbackUrl: fields.get('callbackUrl'), csrfToken };
 }
 
-test('SvelteKit serves the account routes without a Supabase connection', async (t) => {
-  Object.assign(process.env, {
-    PUBLIC_SUPABASE_URL: 'http://127.0.0.1:1',
-    PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'test-publishable',
-    SUPABASE_SECRET_KEY: 'test-secret',
-    PUBLIC_TURNSTILE_SITE_KEY: '',
-  });
+async function serve(t: TestContext, configFile?: string) {
   const cacheDir = await mkdtemp(join(tmpdir(), 'mc-auth-test-'));
   const server = await createServer({
     cacheDir,
+    configFile,
     logLevel: 'error',
     server: { host: '127.0.0.1', port: 0 },
   });
@@ -42,10 +39,35 @@ test('SvelteKit serves the account routes without a Supabase connection', async 
   await server.listen();
   const address = server.httpServer?.address();
   assert.ok(address && typeof address !== 'string');
-  const origin = `http://127.0.0.1:${address.port}`;
+  return `http://127.0.0.1:${address.port}`;
+}
+
+test('SvelteKit serves the account routes without a Supabase connection', async (t) => {
+  Object.assign(process.env, {
+    PUBLIC_SUPABASE_URL: 'http://127.0.0.1:1',
+    PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'test-publishable',
+    SUPABASE_SECRET_KEY: 'test-secret',
+    PUBLIC_TURNSTILE_SITE_KEY: '',
+  });
+  const origin = await serve(t);
   const base = `${origin}/api/auth`;
 
-  const providerResponse = await fetch(`${base}/providers`);
+  const sample = await fetch(`${base}/session`, { headers: { cookie: 'mc-demo-player=ada' } });
+  assert.equal(await sample.json(), null);
+  const documentRequest = {
+    headers: { 'Sec-Fetch-Dest': 'document' },
+    redirect: 'manual',
+  } as const;
+  const preview = await fetch(`${origin}/account/signin?callbackUrl=%2Fheroes`, documentRequest);
+  assert.equal(preview.status, 200);
+  assert.match(preview.headers.get('cache-control') ?? '', /no-store/);
+  const shell = await preview.text();
+  assert.match(shell, /<iframe\b[^>]*data-preview-frame/);
+  assert.doesNotMatch(shell, /<form\b|name="csrfToken"/);
+  const bookmark = await fetch(`${origin}/preview`, documentRequest);
+  assert.equal(bookmark.headers.get('location'), '/browse');
+
+  const providerResponse = await fetch(`${base}/providers`, documentRequest);
   const providers = await providerResponse.json();
   for (const id of ['google', 'discord']) {
     assert.equal(providers[id].signinUrl, `${base}/signin/${id}`);
@@ -56,12 +78,13 @@ test('SvelteKit serves the account routes without a Supabase connection', async 
   assert.equal(loginRedirect.status, 302);
   const loginPage = new URL(loginRedirect.headers.get('location') ?? '', origin);
   assert.equal(loginPage.pathname, '/account/signin');
-  const signIn = await fetch(loginPage);
+  const signIn = await fetch(loginPage, { headers: { 'Sec-Fetch-Dest': 'iframe' } });
   assert.equal(signIn.status, 200);
   const cookies = signIn.headers.getSetCookie();
   assert.ok(cookies.some((value) => /^mc-csrf=.*HttpOnly/i.test(value)));
   assert.match(signIn.headers.get('cache-control') ?? '', /no-store/);
   const html = await signIn.text();
+  assert.doesNotMatch(html, /data-preview-frame/);
   assert.match(html, /href="\/privacy"[^>]*>Privacy policy<\/a>/);
   assert.match(html, /href="\/terms"[^>]*>Terms of use<\/a>/);
   assert.equal(authForm(html, '/api/auth/signin/email').callbackUrl, '/heroes');
@@ -76,12 +99,18 @@ test('SvelteKit serves the account routes without a Supabase connection', async 
     if (action === 'verify' || action === 'reset-password')
       assert.match(accountHtml, /pattern="\[0-9\]\{6,10\}"/);
   }
-  const privacy = await fetch(`${origin}/privacy`, { redirect: 'manual' });
+  const privacy = await fetch(`${origin}/privacy`, {
+    headers: { 'Sec-Fetch-Dest': 'iframe' },
+    redirect: 'manual',
+  });
   assert.equal(privacy.status, 200);
   assert.equal(privacy.headers.get('location'), null);
   const policy = (await privacy.text()).replace(/\s+/g, ' ');
   assert.match(policy, /<h1\b[^>]*>Privacy policy<\/h1>/);
   assert.match(policy, /<footer\b[^>]*>[\s\S]*href="\/privacy"/);
+  const githubLinks = policy.match(/<a\b[^>]*href="https:\/\/github\.com\/[^"]+"[^>]*>/g);
+  assert.ok(githubLinks);
+  for (const link of githubLinks) assert.match(link, /\btarget="_top"/);
   assert.match(policy, /<footer\b[^>]*>[\s\S]*href="\/terms"/);
   assert.match(policy, /href="mailto:obando-app-support@googlegroups\.com"/);
   assert.match(policy, /no self-service account-deletion control/);
@@ -235,4 +264,79 @@ test('SvelteKit serves the account routes without a Supabase connection', async 
   });
   assert.equal(result.status, 302);
   assert.equal(result.headers.get('location'), `${origin}/heroes`);
+});
+
+test('the local demo switches players without sharing private decks or enabling real sign-in', async (t) => {
+  const origin = await serve(t, join('scripts', 'demo', 'vite.demo.ts'));
+  const change = (player: string, returnTo: string, source = origin) =>
+    fetch(`${origin}/_preview/player`, {
+      method: 'POST',
+      headers: { origin: source },
+      body: new URLSearchParams({ player, returnTo }),
+      redirect: 'manual',
+    });
+  const switchTo = async (player: string, returnTo = '/decks', expected = returnTo) => {
+    const response = await change(player, returnTo);
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get('location'), expected);
+    const [cookie] = response.headers.getSetCookie();
+    assert.match(cookie, /^mc-demo-player=.*HttpOnly.*SameSite=Strict/i);
+    return cookie.split(';')[0];
+  };
+  const session = async (cookie = '') =>
+    (await fetch(`${origin}/api/auth/session`, { headers: { cookie } })).json();
+  const write = (path: string, body: object, cookie = '', method = 'POST') =>
+    fetch(origin + path, {
+      method,
+      redirect: 'manual',
+      headers: { origin, cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  assert.equal((await session()).user.id, 'ada');
+  const library = await fetch(`${origin}/decks`, { headers: { 'Sec-Fetch-Dest': 'iframe' } });
+  assert.equal(library.status, 200);
+  assert.match(await library.text(), /data-preview-controls[\s\S]+Browse as[\s\S]+Night Watch/);
+  assert.equal((await change('unknown', '/')).status, 400);
+  assert.equal((await change('ben', '/', 'https://example.org')).status, 403);
+  assert.equal((await write('/api/auth/signin/google', {})).status, 403);
+  assert.equal((await write('/api/decks/import', { input: '123' })).status, 400);
+  const saved = await write('/api/builder/save', {
+    name: 'Local draft',
+    heroCardId: '01001a',
+    aspects: ['Justice'],
+    cards: [],
+  });
+  assert.equal(saved.status, 201);
+  const { deckId } = await saved.json();
+  const ben = await switchTo('ben', `/build?deck=${deckId}`, '/decks');
+  assert.equal((await session(ben)).user.id, 'ben');
+  const edit = `/api/decks/${deckId}`;
+  assert.equal((await write(edit, { name: 'Not mine' }, ben, 'PUT')).status, 403);
+  const guest = await switchTo('guest', '/decks', '/');
+  assert.equal(await session(guest), null);
+  const prompt = await fetch(`${origin}/decks`, { headers: { cookie: guest } });
+  assert.equal(new URL(prompt.url).pathname, '/account/signin');
+  assert.doesNotMatch(await prompt.text(), /type="password"|action="\/api\/auth\/signin/);
+  assert.equal((await write(edit, { name: 'Signed out' }, guest, 'PUT')).status, 302);
+  const ada = await switchTo('ada', '/account/signin?callbackUrl=%2Fprofile', '/profile');
+  assert.equal((await write(edit, { name: 'Still mine' }, ada, 'PUT')).status, 204);
+
+  const team = (action: string, cookie = ada, player = 'ada') =>
+    write('/_preview/team', { action, code: 'ABC123', player }, cookie);
+  assert.equal((await team('join')).status, 200);
+  assert.equal((await team('pick')).status, 409);
+  assert.equal((await team('pick', ben, 'ben')).status, 403);
+  const room = '/api/sessions/ABC123';
+  assert.equal((await write(`${room}/status`, { status: 'drafting' }, ada, 'PATCH')).status, 200);
+  const pick = { heroCardId: '01040a', aspects: ['Justice'] };
+  assert.equal((await write(`${room}/participant`, pick, ben, 'PATCH')).status, 200);
+  assert.equal((await team('pick')).status, 200);
+  const response = await fetch(origin + room, { headers: { cookie: ada } });
+  const { participants } = await response.json();
+  const locked = participants.filter((p: { isLocked: boolean }) => p.isLocked);
+  assert.equal(locked.length, 1);
+  assert.notEqual(locked[0].userId, 'ada');
+  assert.notEqual(locked[0].userId, 'ben');
+  assert.notEqual(locked[0].heroCardId, pick.heroCardId);
 });

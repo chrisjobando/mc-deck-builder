@@ -57,6 +57,10 @@ export const POST: RequestHandler = async (context) => {
       );
     }
     const source = parseImportSource(body.input);
+    if (import.meta.env.DEV && source.kind === 'remote' && context.locals.preview)
+      throw new DeckInputError(
+        'MarvelCDB imports are disabled in the local demo. Paste a text list instead.'
+      );
     const list = source.kind === 'remote' ? await fetchDeck(source.url, source.id) : source;
     const catalog = await loadDeckCatalog();
     if (body.preview)

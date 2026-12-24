@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { selectionMotion } from '@chrisjobando/obando-ui/refined';
+  import { Select } from '@chrisjobando/obando-ui/svelte';
   import { ChevronDown } from '@lucide/svelte';
 
   import { BREAKDOWNS } from '@/lib/games';
@@ -28,19 +30,12 @@
     class={`${performance ? '' : 'hidden lg:block'} space-y-4 rounded-2xl border bg-card p-4`}
     id="performance"
   >
-    <label class="ob-field">
-      <span>Group by</span>
-      <select
-        class="ob-control"
-        onchange={(e) => {
-          const match = BREAKDOWNS.find((key) => key === e.currentTarget.value);
-          if (match) by = match;
-        }}
-        value={by}
-      >
-        {#each BREAKDOWNS as key (key)}<option>{key}</option>{/each}
-      </select>
-    </label>
+    <Select
+      {@attach selectionMotion}
+      label="Group by"
+      options={BREAKDOWNS.map((value) => ({ label: value, value }))}
+      bind:value={by}
+    />
     <div class="max-h-96 divide-y overflow-y-auto text-sm tabular-nums">
       {#each rows as row (row.id)}
         {const { wins, losses } = $derived(row)}

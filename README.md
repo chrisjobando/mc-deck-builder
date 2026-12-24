@@ -24,6 +24,12 @@ pnpm dev
 
 For a disposable local Supabase stack, configure Docker and run `pnpm exec supabase start` separately. Use its local API URL and keys in `.env`. In `supabase/config.jsonc`, enable only the OAuth providers you have configured locally. Hosted projects use the provider settings in Supabase, not the local CLI settings. After populating a development catalog, check `/browse` and `/heroes`.
 
+Open [the local app](http://localhost:4321/) or a direct link like [Browse](http://localhost:4321/browse). Browser pages on localhost automatically show a **Local preview** toolbar. Switch between Mobile, Tablet and Desktop without losing your place. The toolbar shows the app's viewport in CSS pixels and the scale when it shrinks to fit. The tab remembers your chosen view. Non-local visits and API requests don't get the toolbar. **`pnpm dev` and `pnpm preview` use your configured database**, regardless of the selected viewport.
+
+For **sample profiles**, run `pnpm demo` after installing dependencies and open [the isolated local app](http://localhost:4397/). No `.env` or Supabase account is needed. **Browse as** starts with Ada. Switch to Ben or Cam for different saved decks and collections, Dee for a new player, or Guest for signed-out screens. The selected player is shared across tabs in the same browser profile. The server keeps edits in memory until it stops.
+
+As Ada, open **Multiplayer** and choose **Open table** to add sample players or **Team practice** to try an active draft. **Simulate next pick** and **Autoplay other players** only fill unchosen teammate picks, never your own or a host-managed seat. Switch players to build their decks. The demo runs the app's routes and SQL rules with a small text-only catalog. It uses polling instead of hosted Realtime; real account actions and MarvelCDB downloads are disabled.
+
 The [PR checks workflow](.github/workflows/ci.yml) runs on every pull request using Ubuntu, Node.js 24 and the pnpm version from `package.json`. It checks lint, formatting, Svelte and TypeScript, runs both test suites and builds the production app without deploying it or using application secrets.
 
 Vercel builds production from `main`. [vercel.json](vercel.json) matches the project's SvelteKit preset. Use `pnpm install --frozen-lockfile` and `pnpm build`; leave the output directory automatic. Installation, tests and builds do not migrate, link, seed or sync a hosted database.
@@ -95,6 +101,7 @@ Local Supabase uses the settings in `supabase/config.jsonc` and the local mail i
 | Command                          | Action                                                                           |
 | -------------------------------- | -------------------------------------------------------------------------------- |
 | `pnpm dev`                       | Start dev server at `localhost:4321`                                             |
+| `pnpm demo`                      | Try the app with disposable sample players at `localhost:4397`                   |
 | `pnpm build`                     | Build for production                                                             |
 | `pnpm preview`                   | Preview production build                                                         |
 | `pnpm check`                     | Check Svelte components and TypeScript                                           |
@@ -209,7 +216,7 @@ Hover or focus a row on desktop to preview the card beside it. Press Escape to d
 
 **Browse** starts with player cards. Turn on **Include hero cards** to add hero-specific cards alongside the selected aspects. Search, type, cost and pack filters apply to both. **Owned only** shows cards you own in any product. The ownership count covers all products, while the × badge counts copies in the selected packs. **Reset** returns to all player cards.
 
-Search and filter results in Browse, Heroes, the hero picker and the builder briefly fade and slide into place. Turn on reduced motion in your device settings to skip these transitions.
+Search and filter results in Browse, Heroes, the hero picker and the builder fade in at their final positions. Only departing results slide away, so card and quantity buttons stay under your pointer. Turn on reduced motion in your device settings to skip these transitions.
 
 Browse and the builder’s card pool ignore punctuation and a leading **A**, **An** or **The** when sorting by name. For example, **The Bifrost** sorts under B. Printed titles, search text and hero set order are unchanged.
 
@@ -279,19 +286,28 @@ When upgrading an existing catalog to player side scheme threat, verify the `dec
 
 ## Development tools
 
-`src/styles/global.css` imports the versioned Obando UI archive from `vendor/` through pnpm and maps its color roles to Tailwind. Import its native controls from `@chrisjobando/obando-ui/svelte`. Keep the archive and its bundled MIT and font notices with the app. To upgrade, replace it with the verified [starter archive](https://github.com/chrisjobando/project-starter/tree/main/vendor) and update `package.json` and `pnpm-lock.yaml` together. No registry credentials are needed.
+Obando UI is installed from `vendor/obando-ui-0.5.1.tgz`, not the npm registry. To upgrade, download the `.tgz` and matching `.tgz.sha256` from the same [stable release](https://github.com/chrisjobando/obando-ui/releases). Verify the filename and SHA-256 against the checksum and release digest. Check the package name, version, public exports and Svelte peer range before replacing the archive. Keep its bundled MIT and font notices. Update the `file:` dependency in `package.json`, run `pnpm install --lockfile-only` and verify with `pnpm install --frozen-lockfile`. Keep the archive, manifest and lockfile together.
 
-Use native controls with the shared classes, e.g. `<button type="button" class="ob-button"><span>Reset</span></button>`. Use `data-variant="secondary"` for secondary actions and `aria-pressed` for toggles. The header’s System, Light or Dark choice applies to portals and account pages. `/admin/design` is the admin-only interactive reference.
+`src/styles/global.css` loads `style.css` then `refined.css` before the app overrides. The root layout mounts `refinedHybrid` once on `body.ob-refined.ob-honeycomb`, so account pages and portaled previews share the same palette and motion preferences. Do not add another parallax layer or attach the effects to each card. The header’s System, Light or Dark choice applies throughout the app. `/admin/design` is the admin-only interactive reference.
 
-| Pattern  | Usage                                                                                                                                                                                                                                    |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Forms    | Use labelled `input`, `textarea` and `select` elements with `ob-control`. Wrap a checkbox or `role="switch"` input in `label.ob-choice`. Use `aria-invalid` with a linked error.                                                         |
-| Actions  | Use `ob-button` for links and native buttons, or Obando UI's Svelte `Button`. Icon buttons need an accessible name. Use `mc-segments` for related choices and `QuantityControl` for card counts.                                         |
-| Overlays | Use Obando UI's Svelte `Dialog`, `Drawer` and `ActionMenu`, with app-specific primitives in `src/components/ui` where needed. Label each dialog, preserve Escape and focus return, and share filter state across widths as in `/browse`. |
-| Feedback | Use `ob-notice` with `role="status"` for results and `ErrorAlert` for failures. Keep recovery actions accessible outside live regions.                                                                                                   |
+Import components from `@chrisjobando/obando-ui/svelte`. The packaged `Preview` owns the viewport buttons and highlight. MC supplies the dimensions, scale and tab preference and resizes the same iframe. The sample player and multiplayer tools run only inside `pnpm demo`.
+
+Use `TopNav` for route links, `TabGroup` for local panels and `Dropdown` for the account links and desktop filters. Keep the deck list mounted when switching to Strategy. Use `Switch` for immediate settings and `RadioGroup` for exclusive choices. For icon choices, pass `segmented` and a noninteractive `content` snippet with no IDs or actions. The theme highlight follows the preference, not the resolved system color.
+
+Attach `selectionMotion` from `@chrisjobando/obando-ui/refined` to single `Select` components or native selects with `{@attach selectionMotion}`. Bind persistent choices with `bind:value`. The strategy card picker resets after each addition; game history waits for the server to confirm its filters. Keep grouped options and numeric values native. Browsers without customizable selects keep their native picker.
+
+Use `AnimatedValue` for the stable, two-span markup around `valueMotion`. The package handles repeated labels, hidden changes and interrupted transitions. Only the count should move on a quantity control, not the plus and minus targets.
+
+| Pattern  | Usage                                                                                                                                                                                   |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Forms    | Use `TextField`, `Textarea`, `Select` and `Checkbox` where their label and value contracts fit. For custom fields use `ob-control`, `aria-invalid` and a linked error.                  |
+| Actions  | Use `Button` for actions and `a.ob-button` for destinations. Icon buttons need an accessible name. Use `QuantityControl` for card counts.                                               |
+| Overlays | Use `Dialog` and `Drawer` with `bind:open`, `oncancel` and `onclose`. Guard both Close and cancellation during writes. Keep backdrop and mobile swipe handling in `dialogInteractions`. |
+| Sections | Use `Accordion` for single-open sections. Keep independent native disclosures for simultaneous comparisons, deep links and lazy loading.                                                |
+| Feedback | Use `ob-notice` with `role="status"` for results and `ErrorAlert` for failures. Keep recovery actions accessible outside live regions.                                                  |
 
 Supabase Auth uses `/account/signin`, `/account/signout` and `/account/error` for presentation. Keep links, form actions, PKCE callbacks and CSRF handling under `/api/auth`.
 
 - [Copilot instructions](.github/copilot-instructions.md) cover project conventions and database workflows. Review and accept [the Copilot app configuration](.github/github-app.yml) to use its manual commands. Nothing runs automatically. The sync preview reads the configured database and calls MarvelCDB.
 - In VS Code, open **Extensions: Show Recommended Extensions** for [the workspace recommendations](.vscode/extensions.json). Svelte and Tailwind CSS IntelliSense help with templates and design tokens, and ESLint and Prettier power the existing save actions.
-- For UI work, use Playwright to check card filters, overlays and hero pages at desktop and mobile widths, in both themes and with reduced motion.
+- For UI work, use Playwright to check card filters, overlays and hero pages at desktop and mobile widths in both themes. Check that the theme highlight moves without shifting the icons and dropdowns animate the selected label, not just the chevron. With reduced motion, values and keyboard focus should update immediately without travel.

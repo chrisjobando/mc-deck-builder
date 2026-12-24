@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button } from '@chrisjobando/obando-ui/svelte';
+  import { Button, Textarea } from '@chrisjobando/obando-ui/svelte';
 
   import { deckCardList } from '@/lib/deckLibrary';
 
@@ -18,14 +18,14 @@
 </script>
 
 <div class="space-y-2">
-  <label class="ob-field">
-    <span>{label}</span><textarea
-      class="ob-control resize-y font-mono text-sm"
-      onfocus={(event) => event.currentTarget.select()}
-      readonly
-      rows={Math.min(5, entries.length)}
-      value={text}></textarea>
-  </label>
+  <Textarea
+    {label}
+    class="resize-y font-mono text-sm"
+    onfocus={(event) => event.currentTarget.select()}
+    readonly
+    rows={Math.min(5, entries.length)}
+    value={text}
+  />
   <div class="flex flex-wrap items-center gap-2">
     <Button onclick={copy} variant="secondary">Copy {label.toLowerCase()}</Button><span
       class="text-sm"

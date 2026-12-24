@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button, FeedbackCaption } from '@chrisjobando/obando-ui/svelte';
   import { Bookmark } from '@lucide/svelte';
   import { onMount } from 'svelte';
 
@@ -229,6 +230,7 @@
   ];
 
   let activeSection = $state('foundations');
+  let slowArtwork = $state(false);
   onMount(() => {
     const sections = document.querySelectorAll<HTMLElement>('[data-section]');
     const observer = new IntersectionObserver(
@@ -491,8 +493,8 @@
       <div class="ob-surface ob-cluster">
         <a class="ob-button" href="/build"><span>Build a deck</span></a>
         <a class="ob-button" data-variant="secondary" href="/browse"><span>Browse cards</span></a>
-        <button class="ob-button" disabled type="button">Saving…</button>
-        <a class="mc-action" href="https://chrisjobando.github.io/obando-ui/">
+        <Button busy><FeedbackCaption phase="sending" label="Saving…" /></Button>
+        <a class="mc-action" href="https://ui.chrisobando.dev/" target="_top">
           Obando UI reference
         </a>
       </div>
@@ -501,22 +503,26 @@
         title="Loading and motion"
       >
         <div class="flex items-start gap-4">
-          <div aria-hidden="true" class="mc-art aspect-[5/7] w-24 shrink-0" id="art-preview"></div>
+          <div
+            aria-hidden="true"
+            class="mc-art aspect-[5/7] w-24 shrink-0"
+            id="art-preview"
+            data-loading={slowArtwork}
+          ></div>
           <div class="min-w-0 space-y-2">
             <strong class="block max-w-52 [overflow-wrap:anywhere]">
               An Unexpected Turn of Events at the End of the Night
             </strong>
             <p class="text-sm motion-reduce:hidden">Motion enabled</p>
             <p class="hidden text-sm motion-reduce:block">Reduced motion</p>
-            <button
-              aria-pressed="false"
-              class="ob-button"
-              data-variant="secondary"
+            <Button
+              aria-pressed={slowArtwork}
+              variant="secondary"
               id="toggle-preview"
-              type="button"
+              onclick={() => (slowArtwork = !slowArtwork)}
             >
               Preview slow artwork
-            </button>
+            </Button>
           </div>
         </div>
       </Subsection>

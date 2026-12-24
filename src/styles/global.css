@@ -1,11 +1,15 @@
 @import 'tailwindcss';
 @import '@chrisjobando/obando-ui/style.css' layer(components);
+@import '@chrisjobando/obando-ui/refined.css' layer(components);
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Keep Tailwind and native Svelte overlays on the same document-level theme. */
 :root {
   color-scheme: light dark;
+}
+
+/* Resolve aliases where the refined palette is defined, including body portals. */
+.ob-refined {
   --radius: 0.625rem;
   --background: var(--ob-bg);
   --foreground: var(--ob-text);
@@ -27,7 +31,6 @@
   --input: var(--ob-line);
   --ring: var(--ob-focus);
   --mc-lift: 3px 3px var(--ob-lift);
-  --mc-edge: 2px 2px var(--ob-line);
 }
 
 @theme inline {
@@ -96,10 +99,16 @@
   }
 }
 
-/* Parent space-y utilities must not move native modals out of the viewport center. */
 @layer utilities {
+  /* Parent space-y utilities must not move native modals out of the viewport center. */
   .ob-dialog[data-placement='center'] {
     margin: auto;
+  }
+
+  /* Keep repeated add/remove taps precise; only the number should travel. */
+  .ob-button.mc-icon {
+    --ob-face-x: 0px;
+    --ob-face-y: 0px;
   }
 }
 
@@ -110,19 +119,50 @@
     justify-content: center;
     gap: inherit;
   }
-  .ob-dialog[data-placement='end'] {
+  .ob-dialog:has(> .mc-wide-dialog) {
+    width: min(48rem, 92vw);
+  }
+  .ob-dialog:has(> .mc-card-dialog, > .mc-identity-dialog) {
+    width: min(42rem, calc(100vw - 2rem));
+    max-width: calc(100vw - 2rem);
+  }
+  .ob-refined .ob-dialog[data-placement='end'] {
     inset: auto 0 0;
     width: 100%;
     max-width: 100%;
     height: auto;
     margin: 0;
+    border-width: 1px 0 0;
     border-radius: 0.75rem 0.75rem 0 0;
+    box-shadow: 0 -1px var(--ob-layer-edge);
+    transform: translateY(100%);
+  }
+  .ob-refined .ob-dialog[open][data-placement='end'] {
     transform: none;
   }
   @starting-style {
-    .ob-dialog[open][data-placement='end'] {
+    .ob-refined .ob-dialog[open][data-placement='end'] {
       transform: translateY(100%);
     }
+  }
+  /* Only the menu or filter list scrolls; keep the heading and actions in reach. */
+  .ob-dialog[data-placement='end']:has(> .mc-sheet) {
+    max-height: 90dvh;
+    flex-direction: column;
+    padding: 0;
+    border-radius: 18px 18px 0 0;
+  }
+  .ob-dialog[open]:has(> .mc-sheet) {
+    display: flex;
+  }
+  .ob-dialog:has(> .mc-sheet) > .ob-dialog-heading {
+    flex-shrink: 0;
+    margin-bottom: 0;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .ob-dialog:has(> .mc-sheet) > .ob-dialog-heading h2 {
+    font-size: 1.25rem;
   }
   .mc-badge,
   .mc-count {
@@ -231,7 +271,7 @@
     height: 1rem;
   }
   .mc-feedback[data-kind='warning'] {
-    border-color: var(--color-aspect-justice);
+    border-inline-start-color: var(--color-aspect-justice);
   }
   .mc-disclosure > summary {
     display: flex;
@@ -435,8 +475,8 @@
       animation: none;
     }
   }
-  .mc-panel {
-    box-shadow: var(--mc-lift);
+  .ob-surface.mc-panel {
+    box-shadow: 0 2px var(--ob-layer-edge);
   }
   .mc-nav-link {
     display: flex;
@@ -477,39 +517,11 @@
     text-decoration: underline;
     text-underline-offset: 3px;
   }
-  .mc-segments {
-    display: inline-flex;
-    flex-wrap: wrap;
-    padding: var(--ob-space-1);
-    gap: var(--ob-space-1);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--ob-surface);
-  }
-  .mc-segments > :is(button, label) {
-    display: inline-grid;
-    place-items: center;
-    min-height: 2.5rem;
-    padding-inline: var(--ob-space-3);
-    border-radius: var(--ob-space-2);
-    font-size: 0.875rem;
-    font-weight: 600;
-    color: var(--ob-muted);
-    transition: background-color var(--ob-select) var(--ob-ease);
-  }
-  .mc-segments > :is(button, label):hover {
-    background: var(--muted);
-  }
-  .mc-segments > :is([aria-pressed='true'], label:has(:checked)) {
-    background: var(--ob-accent);
-    color: var(--ob-on-accent);
-    box-shadow: inset 0 -2px color-mix(in srgb, var(--ob-on-accent) 32%, transparent);
-  }
-  .ob-button[data-variant='secondary'][aria-pressed='true'] {
-    background-color: var(--secondary);
-    border-color: var(--ob-focus);
-    color: var(--ob-focus);
-    box-shadow: inset 0 -2px var(--ob-focus);
+  @media (forced-colors: active) {
+    button[role='option'][aria-selected='true'] {
+      text-decoration: underline 2px;
+      text-underline-offset: 0.2em;
+    }
   }
   .mc-aspect-mark > * {
     transform-origin: center;
@@ -531,38 +543,26 @@
     }
     .mc-aspect-mark path {
       transition:
-        transform 200ms cubic-bezier(0.3, 0.7, 0.35, 1.35),
+        transform var(--ob-tab-time) var(--ob-ease),
         stroke-dashoffset var(--ob-select) var(--ob-ease);
     }
     [aria-pressed='true'] .mc-aspect-mark circle {
       transition-delay: 0ms;
     }
   }
-  .mc-menu {
-    z-index: 50;
-    max-width: calc(100vw - 1.5rem);
-    overflow: auto;
-    overscroll-behavior: contain;
-    background: var(--ob-surface);
-    color: var(--ob-text);
-    border: 1px solid var(--ob-line);
-    border-radius: var(--radius);
-    box-shadow: var(--mc-edge);
-    padding: var(--ob-space-3);
-    font: 400 0.9375rem/1.45 var(--ob-body);
+  a.ob-button:not([data-variant='secondary']) {
+    box-shadow: 0 1.5px var(--ob-edge);
   }
-  @media (prefers-reduced-motion: no-preference) {
-    .mc-menu:popover-open {
-      animation: mc-appear var(--ob-menu) var(--ob-ease);
+  @media (hover: hover) and (pointer: fine) {
+    a.ob-button:not([data-variant='secondary']):hover {
+      box-shadow: 0 3px var(--ob-edge);
+    }
+    a.ob-button[data-variant='secondary']:hover {
+      background-color: var(--muted);
     }
   }
-  @media (hover: hover) {
-    a.ob-button:hover {
-      box-shadow: 2px 2px var(--ob-lift);
-    }
-    a.ob-button:active {
-      box-shadow: inset 3px 3px color-mix(in srgb, var(--ob-focus) 36%, transparent);
-    }
+  a.ob-button:not([data-variant='secondary']):active {
+    box-shadow: var(--ob-recess);
   }
 }
 

@@ -2,6 +2,7 @@
   import { Button } from '@chrisjobando/obando-ui/svelte';
   import { Minus, Plus } from '@lucide/svelte';
 
+  import AnimatedValue from '@/components/ui/AnimatedValue.svelte';
   import { cn } from '@/lib/utils';
 
   let {
@@ -50,9 +51,11 @@
   >
     <Minus class="size-4" />
   </Button>
-  <span aria-live="polite" class="min-w-5 text-center text-sm font-semibold tabular-nums">
-    {count}
-  </span>
+  <AnimatedValue
+    aria-live="polite"
+    class="min-w-5 text-center text-sm font-semibold tabular-nums"
+    value={count}
+  />
   <Button
     aria-label={`Add one copy of ${name}`}
     class={size}

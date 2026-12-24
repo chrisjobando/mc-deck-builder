@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { Button, FeedbackCaption, Notice, TextField } from '@chrisjobando/obando-ui/svelte';
 
   import { signInWithReturn } from '@/lib/clientFetch';
 
@@ -27,62 +27,76 @@
     message,
   } = $derived(data);
   const href = (page: string) => `/account/${page}?${new URLSearchParams({ callbackUrl })}`;
-  onMount(() => {
-    const forms = [...document.querySelectorAll<HTMLFormElement>('main form')];
-    function submit(event: SubmitEvent) {
-      for (const button of document.querySelectorAll<HTMLButtonElement>('main form button')) {
-        button.disabled = true;
-        if (button === event.submitter) {
-          button.dataset.label = button.textContent ?? '';
-          button.textContent = button.dataset.pending ?? 'Working...';
-        }
-      }
-    }
-    function restore() {
-      for (const button of document.querySelectorAll<HTMLButtonElement>('main form button')) {
-        button.disabled = false;
-        if (button.dataset.label) button.textContent = button.dataset.label;
-      }
-    }
-    forms.forEach((form) => form.addEventListener('submit', submit));
-    window.addEventListener('pageshow', restore);
-    return () => {
-      forms.forEach((form) => form.removeEventListener('submit', submit));
-      window.removeEventListener('pageshow', restore);
-    };
-  });
+  let pending = $state('');
+  const pendingLabel = $derived(
+    signingIn
+      ? 'Signing in…'
+      : verify
+        ? 'Verifying…'
+        : create
+          ? 'Creating account…'
+          : action === 'forgot-password'
+            ? 'Sending…'
+            : 'Saving…'
+  );
+  const screenTitle = $derived(
+    import.meta.env.DEV && data.preview && !signingIn && action !== 'signout'
+      ? 'Sample account'
+      : title
+  );
 </script>
 
+<svelte:window onpageshow={() => (pending = '')} />
+
 <svelte:head>
-  <title>{`${title} · MC Deckbuilder`}</title>{#if siteKey}<script
+  <title>{`${screenTitle} · MC Deckbuilder`}</title>{#if siteKey}<script
       async
       src="https://challenges.cloudflare.com/turnstile/v0/api.js"
     ></script>{/if}
 </svelte:head>
-<main class="mx-auto grid min-h-dvh max-w-md content-center gap-6 px-4 py-8" data-sveltekit-reload>
+<main
+  class="mx-auto grid w-full max-w-md grow content-center gap-6 px-4 py-8"
+  data-sveltekit-reload
+>
   <a class="justify-self-center font-heading text-xl font-bold tracking-tight" href="/">
     MC Deckbuilder
   </a>
   <section class="ob-surface mc-panel grid gap-5">
-    <h1 class="ob-title">{title}</h1>
-    {#if action === 'error'}
-      <p class="ob-notice" data-kind="error" role="alert">
+    <h1 class="ob-title">{screenTitle}</h1>
+    {#if import.meta.env.DEV && data.preview}
+      {#if action === 'signout'}
+        <p class="text-muted-foreground">Sign out of this preview and browse as Guest?</p>
+        <form action="/_preview/player" data-sveltekit-reload method="post">
+          <input name="player" type="hidden" value="guest" />
+          <input name="returnTo" type="hidden" value="/" />
+          <Button class="w-full" type="submit">Sign out</Button>
+        </form>
+      {:else}
+        <p class="text-sm text-muted-foreground">
+          Choose a sample player under
+          <a class="font-semibold text-ring underline" href="#preview-player">Browse as</a>
+          instead of signing in. This preview doesn’t send emails or change passwords.
+        </p>
+      {/if}
+    {:else if action === 'error'}
+      <Notice kind="error">
         {#if error === 'Review'}We couldn’t safely match your account. Ask an administrator to
           review the link before signing in again.{:else}We couldn’t sign you in. Try again or
           choose another provider.{/if}
-      </p>
+      </Notice>
       <a class="ob-button" href={signInWithReturn(callbackUrl)}>Try again</a>
     {:else}{#if action === 'signout'}
         <p class="text-muted-foreground">Sign out of MC Deckbuilder on this device?</p>
-        {#if error}<p class="ob-notice" data-kind="error" role="alert">
-            Sign-out failed. Please try again.
-          </p>{/if}
-        <form action={`${authPath}/signout`} method="post">
+        {#if error}<Notice kind="error">Sign-out failed. Please try again.</Notice>{/if}
+        <form action={`${authPath}/signout`} method="post" onsubmit={() => (pending = 'signout')}>
           <input name="csrfToken" type="hidden" value={csrfToken} />
           <input name="callbackUrl" type="hidden" value={callbackUrl} />
-          <button class="ob-button w-full" data-pending="Signing out…" type="submit">
-            <span>Sign out</span>
-          </button>
+          <Button class="w-full" busy={!!pending} type="submit">
+            <FeedbackCaption
+              phase={pending ? 'sending' : 'idle'}
+              label={pending ? 'Signing out…' : 'Sign out'}
+            />
+          </Button>
         </form>
       {:else}
         {#if create}<p class="text-sm text-muted-foreground">
@@ -112,60 +126,48 @@
             {/if}
             Enter the code and choose a new password.
           </p>{/if}
-        {#if signingIn && notice === 'changed'}<p class="ob-notice" role="status">
+        {#if signingIn && notice === 'changed'}<Notice kind="success">
             Password reset. Sign in with your new password.
-          </p>{/if}
-        {#if error}<p class="ob-notice" data-kind="error" role="alert">
-            {message}
-          </p>{/if}
+          </Notice>{/if}
+        {#if error}<Notice kind="error">{message}</Notice>{/if}
         <form
           action={`${authPath}/${signingIn ? 'signin/email' : action}`}
           class="grid min-w-0 gap-4"
           method="post"
+          onsubmit={({ submitter }) =>
+            (pending = submitter?.hasAttribute('formaction') ? 'resend' : 'email')}
         >
           <input name="csrfToken" type="hidden" value={csrfToken} />
           <input name="callbackUrl" type="hidden" value={callbackUrl} />
-          {#if create}<label class="ob-field">
-              <span>Display name</span>
-              <input
-                autocomplete="nickname"
-                class="ob-control"
-                maxlength={maxDisplayName}
-                name="name"
-                required
-              />
-              <span class="text-sm font-normal text-muted-foreground">
-                Shown on public decks and in multiplayer.
-              </span>
-            </label>{/if}
-          <label class="ob-field min-w-0">
-            <span>Email address</span>
-            <input
-              autocomplete="username"
-              class="ob-control"
-              maxlength="254"
-              name="email"
-              readonly={changing}
+          {#if create}<TextField
+              label="Display name"
+              autocomplete="nickname"
+              maxlength={maxDisplayName}
+              name="name"
+              hint="Shown on public decks and in multiplayer."
               required
-              type="email"
-              value={email}
-            />
-          </label>
-          {#if verify || reset}<label class="ob-field">
-              <span>
-                {#if verify}Verification code{:else}Reset code{/if}
-              </span>
-              <input
-                autocomplete="one-time-code"
-                class="ob-control tracking-widest tabular-nums"
-                inputmode="numeric"
-                maxlength="10"
-                name="code"
-                pattern={'[0-9]{6,10}'}
-                required
-                type="text"
-              />
-            </label>{/if}
+            />{/if}
+          <TextField
+            label="Email address"
+            autocomplete="username"
+            maxlength={254}
+            name="email"
+            readonly={changing}
+            required
+            type="email"
+            value={email}
+          />
+          {#if verify || reset}<TextField
+              label={verify ? 'Verification code' : 'Reset code'}
+              autocomplete="one-time-code"
+              class="tracking-widest tabular-nums"
+              inputmode="numeric"
+              maxlength={10}
+              name="code"
+              pattern={'[0-9]{6,10}'}
+              required
+              type="text"
+            />{/if}
           {#if signingIn || changing}<div class="grid gap-1.5">
               <div class="-my-2 flex flex-wrap items-center justify-between gap-x-2 text-sm">
                 <label for="current">
@@ -183,66 +185,49 @@
               />
             </div>{/if}
           {#if create || reset || changing}
-            <label class="ob-field">
-              <span>
-                {#if create}Password{:else}New password{/if}
-              </span>
-              <input
-                aria-describedby="password-hint"
-                autocomplete="new-password"
-                class="ob-control"
-                minlength={minPasswordLength}
-                name="password"
-                required
-                type="password"
-              />
-              <span class="text-sm font-normal text-muted-foreground" id="password-hint">
-                Use at least {minPasswordLength} characters.
-              </span>
-            </label>
-            <label class="ob-field">
-              <span>
-                Confirm {#if create}password{:else}new password{/if}
-              </span>
-              <input
-                autocomplete="new-password"
-                class="ob-control"
-                minlength={minPasswordLength}
-                name="confirm"
-                required
-                type="password"
-              />
-            </label>
+            <TextField
+              label={create ? 'Password' : 'New password'}
+              hint={`Use at least ${minPasswordLength} characters.`}
+              autocomplete="new-password"
+              minlength={minPasswordLength}
+              name="password"
+              required
+              type="password"
+            />
+            <TextField
+              label={create ? 'Confirm password' : 'Confirm new password'}
+              autocomplete="new-password"
+              minlength={minPasswordLength}
+              name="confirm"
+              required
+              type="password"
+            />
           {/if}
           {#if siteKey}
             <div class="cf-turnstile" data-sitekey={siteKey} data-size="flexible"></div>
 
             <noscript>Enable JavaScript to complete the security check.</noscript>
           {/if}
-          <button
-            class="ob-button w-full"
-            data-pending={signingIn
-              ? 'Signing in…'
-              : verify
-                ? 'Verifying…'
-                : create
-                  ? 'Creating account…'
-                  : action === 'forgot-password'
-                    ? 'Sending…'
-                    : 'Saving…'}
-            type="submit"
-          >
-            <span>{submitLabel}</span>
-          </button>
-          {#if verify}<button
-              class="mc-action justify-self-center"
-              data-pending="Sending…"
+          <Button class="w-full" type="submit" busy={pending === 'email'} disabled={!!pending}>
+            <FeedbackCaption
+              phase={pending === 'email' ? 'sending' : 'idle'}
+              label={pending === 'email' ? pendingLabel : submitLabel}
+            />
+          </Button>
+          {#if verify}<Button
+              class="justify-self-center"
+              variant="secondary"
+              busy={pending === 'resend'}
+              disabled={!!pending}
               formaction={`${authPath}/resend`}
               formnovalidate
               type="submit"
             >
-              Resend code
-            </button>{/if}
+              <FeedbackCaption
+                phase={pending === 'resend' ? 'sending' : 'idle'}
+                label={pending === 'resend' ? 'Sending…' : 'Resend code'}
+              />
+            </Button>{/if}
         </form>
         {#if signingIn}
           <p class="-my-3 flex flex-wrap items-center justify-center gap-x-2 text-sm">
@@ -257,17 +242,25 @@
             {#each providers as provider (provider.id)}<form
                 action={`${authPath}/signin/${provider.id}`}
                 method="post"
+                target="_top"
+                onsubmit={() => (pending = provider.id)}
               >
                 <input name="csrfToken" type="hidden" value={csrfToken} />
                 <input name="callbackUrl" type="hidden" value={callbackUrl} />
-                <button
-                  class="ob-button w-full"
-                  data-pending="Signing in…"
-                  data-variant="secondary"
+                <Button
+                  class="w-full"
+                  busy={pending === provider.id}
+                  disabled={!!pending}
+                  variant="secondary"
                   type="submit"
                 >
-                  <span>Sign in with {provider.name}</span>
-                </button>
+                  <FeedbackCaption
+                    phase={pending === provider.id ? 'sending' : 'idle'}
+                    label={pending === provider.id
+                      ? 'Signing in…'
+                      : `Sign in with ${provider.name}`}
+                  />
+                </Button>
               </form>{/each}
           </div>
         {/if}
@@ -291,7 +284,7 @@
               </a>{/if}
           </div>{/if}
       {/if}{/if}
-    {#if signingIn || action === 'error' || action === 'signout'}<a
+    {#if (import.meta.env.DEV && data.preview) || signingIn || action === 'error' || action === 'signout'}<a
         class="mc-action justify-self-center"
         href="/"
       >

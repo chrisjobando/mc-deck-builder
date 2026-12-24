@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Dialog, Drawer } from '@chrisjobando/obando-ui/svelte';
+  import { Button, Dialog, Drawer } from '@chrisjobando/obando-ui/svelte';
   import { ArrowRightLeft, X } from '@lucide/svelte';
   import { fromAction } from 'svelte/attachments';
 
@@ -37,16 +37,11 @@
   let destination = $derived(other === 'cards' ? 'deck' : 'sideboard');
   let full = $derived(sideCount >= MAX_SIDEBOARD);
 
-  let overlay1 = $state(true);
-
-  $effect(() => {
-    if ((drawer && !overlay1) || (!drawer && !overlay3)) {
-      trigger.focus({ preventScroll: true });
-      onClose();
-    }
-  });
-
-  let overlay3 = $state(true);
+  let open = $state(true);
+  function closed() {
+    trigger.focus({ preventScroll: true });
+    onClose();
+  }
 </script>
 
 <BuilderOverlayStyles />
@@ -77,65 +72,43 @@
         Sideboard full ({MAX_SIDEBOARD}/{MAX_SIDEBOARD})
       </p>{/if}
   </div>{/snippet}
-{#if drawer}<Drawer
-    title={card.name}
-    bind:open={
-      () => overlay1,
-      (next: boolean) => {
-        overlay1 = next;
-      }
-    }
-  >
-    {#if overlay1}
-      <div
-        aria-describedby={undefined}
-        class="mx-auto max-w-xl"
-        data-pool-details
-        data-builder-overlay="card-drawer"
-        {@attach drawerInteractions}
-      >
-        <header>
-          <h2>{card.name}</h2>
-          <button
-            type="button"
-            aria-label="Close card details"
-            class="ob-button mc-icon"
-            data-variant="secondary"
-            onclick={() => {
-              overlay1 = false;
-            }}
-          >
-            <X class="size-4"></X>
-          </button>
-        </header>
-        <div class="grid gap-3 overflow-y-auto overscroll-contain p-4">
-          <CardDetails {card}></CardDetails>
-        </div>
-        <div class="shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          {@render controls()}
-        </div>
-      </div>
-    {/if}
-  </Drawer>{:else}<Dialog
-    title={card.name}
-    bind:open={
-      () => overlay3,
-      (next: boolean) => {
-        overlay3 = next;
-      }
-    }
-  >
-    {#if overlay3}
-      <div
-        aria-describedby={undefined}
-        class="sm:max-w-2xl"
-        data-pool-details
-        data-builder-overlay="card"
-        {@attach fromAction(pickup)}
-      >
+{#if drawer}
+  <Drawer title={card.name} bind:open onclose={closed}>
+    <div
+      class="mx-auto max-w-xl"
+      data-pool-details
+      data-builder-overlay="card-drawer"
+      {@attach drawerInteractions}
+    >
+      <header>
         <h2>{card.name}</h2>
+        <Button
+          aria-label="Close card details"
+          class="mc-icon"
+          variant="secondary"
+          onclick={() => (open = false)}
+        >
+          <X class="size-4"></X>
+        </Button>
+      </header>
+      <div class="grid gap-3 overflow-y-auto overscroll-contain p-4">
         <CardDetails {card}></CardDetails>
+      </div>
+      <div class="shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
         {@render controls()}
       </div>
-    {/if}
+    </div>
+  </Drawer>
+{:else}
+  <Dialog title={card.name} bind:open onclose={closed}>
+    <div
+      class="sm:max-w-2xl"
+      data-pool-details
+      data-builder-overlay="card"
+      {@attach fromAction(pickup)}
+    >
+      <h2>{card.name}</h2>
+      <CardDetails {card}></CardDetails>
+      {@render controls()}
+    </div>
   </Dialog>{/if}

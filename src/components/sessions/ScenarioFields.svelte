@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { ChevronDown, Search, X } from '@lucide/svelte';
+  import { selectionMotion } from '@chrisjobando/obando-ui/refined';
+  import { Accordion, Checkbox, Select } from '@chrisjobando/obando-ui/svelte';
+  import { Search, X } from '@lucide/svelte';
 
   import { createScenario } from '@/components/sessions/createScenario.svelte.ts';
   import VillainPicker from '@/components/sessions/VillainPicker.svelte';
@@ -24,47 +26,42 @@
     setQuery,
     setModules,
   } = $derived(setup);
+  const moduleLabel = $derived(`Modular sets (${modules.length})`);
+  const recommendation = $derived(
+    recommended.length ? (isRecommended ? 'Recommended' : 'Custom') : ''
+  );
 </script>
 
 {#if locked}<p class="font-semibold">
     {sets.find((s) => s.setCode === villain)?.setName ?? villain}
   </p>{:else}<VillainPicker onChange={choose} {sets} value={villain} />{/if}
 {#if difficulty.expert}<div class="grid grid-cols-2 gap-3">
-    {#if difficulty.standard}<label class="ob-field min-w-0">
-        <span class="text-sm font-semibold">Standard set</span>
-        <select
-          class="ob-control"
-          onchange={(e) => setStandard(e.currentTarget.value)}
-          value={standard}
-        >
-          {#each [...STANDARD_SETS] as [code, label] (code)}<option value={code}>
-              {label}
-            </option>{/each}
-        </select>
-      </label>{:else}<p class="self-center text-sm text-muted-foreground">
+    {#if difficulty.standard}<Select
+        {@attach selectionMotion}
+        label="Standard set"
+        options={[...STANDARD_SETS].map(([value, label]) => ({ value, label }))}
+        bind:value={() => standard, setStandard}
+      />{:else}<p class="self-center text-sm text-muted-foreground">
         Kingpin skips the Standard set.
       </p>{/if}
-    <label class="ob-field min-w-0">
-      <span class="text-sm font-semibold">Expert set</span>
-      <select class="ob-control" onchange={(e) => setExpert(e.currentTarget.value)} value={expert}>
-        <option value="">None</option>
-        {#each [...EXPERT_SETS] as [code, label] (code)}<option value={code}>
-            {label}
-          </option>{/each}
-      </select>
-    </label>
+    <Select
+      {@attach selectionMotion}
+      label="Expert set"
+      options={[
+        { value: '', label: 'None' },
+        ...[...EXPERT_SETS].map(([value, label]) => ({ value, label })),
+      ]}
+      bind:value={() => expert, setExpert}
+    />
   </div>{:else}<p class="text-sm text-muted-foreground">
     The Wrecking Crew uses neither Standard nor Expert sets.
   </p>{/if}
-<details class="mc-disclosure border-t">
-  <summary>
-    <span class="flex-1">Modular sets ({modules.length})</span>
-    {#if recommended.length > 0}<span class="text-xs font-normal text-muted-foreground">
-        {#if isRecommended}Recommended{:else}Custom{/if}
-      </span>{/if}
-    <ChevronDown aria-hidden="true" class="size-4" />
-  </summary>
-  <label class="relative block">
+{#snippet moduleSummary()}
+  <strong>{moduleLabel}</strong>
+  {#if recommendation}<span class="ob-caption">{recommendation}</span>{/if}
+{/snippet}
+{#snippet moduleOptions()}
+  <label class="ob-field relative block">
     <Search
       aria-hidden="true"
       class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -81,24 +78,35 @@
       value={query}
     />
   </label>
-  <div class="my-2 max-h-44 divide-y overflow-y-auto overscroll-contain">
-    {#each matches as s (s.setCode)}<label class="ob-choice flex min-h-11 w-full">
-        <input
-          checked={modules.includes(s.setCode)}
-          oninput={(event) =>
-            event.currentTarget.checked ? setModules([...modules, s.setCode]) : remove(s.setCode)}
-          type="checkbox"
-        />
-        <span>
+  <div class="my-2 grid max-h-44 divide-y overflow-y-auto overscroll-contain">
+    {#each matches as s (s.setCode)}
+      <Checkbox
+        label={[s.setName, s.packName].filter(Boolean).join(' ')}
+        checked={modules.includes(s.setCode)}
+        onchange={(event) =>
+          event.currentTarget.checked ? setModules([...modules, s.setCode]) : remove(s.setCode)}
+      >
+        {#snippet content()}
           {s.setName}
           <span class="text-xs font-normal text-muted-foreground">{s.packName}</span>
-        </span>
-      </label>{/each}
+        {/snippet}
+      </Checkbox>
+    {/each}
     {#if !matches.length}<p class="py-2 text-sm text-muted-foreground" role="status">
         No matching sets.
       </p>{/if}
   </div>
-</details>
+{/snippet}
+<Accordion
+  items={[
+    {
+      id: 'modules',
+      label: `${moduleLabel} ${recommendation}`.trim(),
+      summary: moduleSummary,
+      content: moduleOptions,
+    },
+  ]}
+/>
 {#if modules.length > 0 || villain}<div
     aria-live="polite"
     class="flex flex-wrap items-center gap-x-4 gap-y-1"

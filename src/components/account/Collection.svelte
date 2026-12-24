@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Dialog } from '@chrisjobando/obando-ui/svelte';
+  import { Checkbox, Dialog, RadioGroup, Switch } from '@chrisjobando/obando-ui/svelte';
   import { ArrowLeft, Check, ChevronDown, Lock, Search } from '@lucide/svelte';
   import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
@@ -7,10 +7,10 @@
   import DeckGaps from '@/components/account/DeckGaps.svelte';
   import { saveCollection } from '@/components/account/settings';
   import SettingsActions from '@/components/account/SettingsActions.svelte';
-  import { dialogLayout } from '@/components/decks/dialogLayout';
+  import { dialogInteractions } from '@/components/ui/dialogInteractions';
+  import Progress from '@/components/ui/Progress.svelte';
   import { compareCardNames } from '@/lib/cardFormatting';
   import { ALL_PACKS, ALWAYS_OWNED_CODES, CYCLES } from '@/lib/packs';
-  import { cn } from '@/lib/utils';
 
   import type { CollectionSettings, Pack } from '@/lib/packs';
 
@@ -153,13 +153,13 @@
         <h2 class="text-lg font-semibold">Owned products</h2>
         <strong class="tabular-nums" role="status">{selected.length} / {ALL_PACKS.length}</strong>
       </div>
-      <progress
+      <Progress
         aria-label="Owned products"
         aria-valuetext={`${selected.length} of ${ALL_PACKS.length} products`}
-        class="h-2 w-full accent-ring"
-        value={selected.length}
+        class="h-2"
         max={ALL_PACKS.length}
-      ></progress>
+        value={selected.length}
+      />
       <dl class="grid grid-cols-2 gap-2 text-sm">
         <div>
           <dt class="text-muted-foreground">Heroes</dt>
@@ -187,19 +187,18 @@
         {#if tracking}<DeckGaps {owned} />{/if}
       </div>
       <div class="border-t pt-2">
-        <label class="ob-choice">
-          <input
-            checked={tracking}
-            disabled={busy}
-            onchange={(event) => {
-              tracking = event.currentTarget.checked;
+        <Switch
+          disabled={busy}
+          label="Track my collection"
+          bind:checked={
+            () => tracking,
+            (next: boolean) => {
+              tracking = next;
               confirmed = false;
               error = null;
-            }}
-            role="switch"
-            type="checkbox"
-          />Track my collection
-        </label>
+            }
+          }
+        />
         <p class="text-sm text-muted-foreground">
           {tracking
             ? 'Show ownership in Browse and My decks. The builder starts with Owned only.'
@@ -211,7 +210,7 @@
     <fieldset class="min-w-0 space-y-4 lg:col-start-1 lg:row-start-1" disabled={busy}>
       <legend class="sr-only">Choose products you own</legend>
       <div class="flex flex-wrap items-center gap-3">
-        <label class="relative min-w-0 flex-1 basis-60">
+        <label class="ob-field relative block min-w-0 flex-1 basis-60">
           <Search
             aria-hidden="true"
             class="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
@@ -223,15 +222,14 @@
             type="search"
           />
         </label>
-        <div aria-label="Filter products" class="mc-segments" role="group">
-          {#each ['All', 'Owned', 'Missing'] as option (option)}<button
-              aria-pressed={filter === option}
-              onclick={() => (filter = option)}
-              type="button"
-            >
-              {option}
-            </button>{/each}
-        </div>
+        <RadioGroup
+          label="Filter products"
+          name="product-filter"
+          class="[&>legend]:sr-only"
+          segmented
+          options={['All', 'Owned', 'Missing'].map((value) => ({ label: value, value }))}
+          bind:value={filter}
+        />
       </div>
       {#if shown.length}
         <div class="flex flex-wrap items-center justify-between gap-x-4">
@@ -286,40 +284,35 @@
               <span class="tabular-nums text-muted-foreground">{count}/{packs.length}</span>
             </button>
           </div>
-          <div class="grid gap-2 sm:grid-cols-2">
+          <div class="products grid gap-2 sm:grid-cols-2">
             {#each packs as pack (pack.code)}
               {const included = $derived(owned.has(pack.code))}{const art = $derived(
                 heroes.find((hero) => hero.packCode === pack.code)?.imageUrl
               )}
-              <label
-                class={cn(
-                  'ob-choice min-w-0 gap-3 rounded-lg border p-2 has-focus-visible:outline-2 has-focus-visible:outline-ring',
-                  included ? 'border-ring/60 bg-secondary' : 'hover:bg-muted'
-                )}
+              {const detail = $derived(pack.alwaysOwned ? 'Always included' : TYPES[pack.type])}
+              <Checkbox
+                label={`${pack.name} ${detail}`}
+                checked={included}
+                disabled={pack.alwaysOwned}
+                onchange={(event) => change([pack], event.currentTarget.checked)}
               >
-                <input
-                  aria-label={pack.name}
-                  checked={included}
-                  disabled={pack.alwaysOwned}
-                  onchange={(event) => change([pack], event.currentTarget.checked)}
-                  type="checkbox"
-                /><span class="min-w-0 flex-1">
-                  <span class="block font-semibold">{pack.name}</span><span
-                    class="block text-xs font-normal text-muted-foreground"
-                  >
-                    {pack.alwaysOwned ? 'Always included' : TYPES[pack.type]}
+                {#snippet content()}
+                  <span class="flex items-center gap-3">
+                    <span class="min-w-0 flex-1">
+                      <span class="block font-semibold">{pack.name}</span>
+                      <span class="block text-xs font-normal text-muted-foreground">{detail}</span>
+                    </span>
+                    {#if pack.alwaysOwned}<Lock aria-hidden="true" class="size-4" />{/if}
+                    {#if art}<img
+                        alt=""
+                        class="h-11 w-9 rounded-md object-cover object-[center_24%]"
+                        loading="lazy"
+                        onerror={(event) => event.currentTarget.setAttribute('hidden', '')}
+                        src={art}
+                      />{/if}
                   </span>
-                </span>{#if pack.alwaysOwned}<Lock
-                    aria-hidden="true"
-                    class="size-4"
-                  />{/if}{#if art}<img
-                    alt=""
-                    class="h-11 w-9 rounded-md object-cover object-[center_24%]"
-                    loading="lazy"
-                    onerror={(event) => ((event.currentTarget as HTMLImageElement).hidden = true)}
-                    src={art}
-                  />{/if}
-              </label>
+                {/snippet}
+              </Checkbox>
             {/each}
           </div>
         </section>
@@ -333,7 +326,7 @@
   </div>
 </form>
 <Dialog bind:open={missingOpen} title="Missing player cards">
-  <div class="space-y-3" {@attach dialogLayout()}>
+  <div class="space-y-3" {@attach dialogInteractions}>
     <p>Cards not in your selection. Owning any listed pack adds that card. Reprints count once.</p>
     <input
       aria-label="Search missing cards"
@@ -370,3 +363,23 @@
     </div>
   </div>
 </Dialog>
+
+<style>
+  .products > :global(label) {
+    min-width: 0;
+    padding: var(--ob-space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--ob-space-2);
+  }
+  .products > :global(label > span) {
+    min-width: 0;
+    flex: 1;
+  }
+  .products > :global(label:hover) {
+    background: var(--muted);
+  }
+  .products > :global(label:has(:checked)) {
+    border-color: color-mix(in srgb, var(--ob-focus) 60%, transparent);
+    background: var(--secondary);
+  }
+</style>

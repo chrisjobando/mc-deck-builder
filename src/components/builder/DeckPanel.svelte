@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '@chrisjobando/obando-ui/svelte';
   import {
     ArrowDown,
     ArrowUp,
@@ -16,6 +17,7 @@
   import HeroSets from '@/components/builder/HeroSets.svelte';
   import { canMoveCopy } from '@/components/builder/useDeckBuilder';
   import CardListItem from '@/components/cards/CardListItem.svelte';
+  import AnimatedValue from '@/components/ui/AnimatedValue.svelte';
   import Progress from '@/components/ui/Progress.svelte';
   import {
     getMaxCopies,
@@ -156,9 +158,7 @@
           <span class="break-all">
             Unknown card {cardId} ×{quantity}
           </span>
-          <button class="ob-button" disabled={saving} onclick={() => remove()} type="button">
-            Remove one
-          </button>
+          <Button disabled={saving} onclick={() => remove()}>Remove one</Button>
         </div>{/key}{:else}
       {const max = $derived(getMaxCopies(card, hero.id))}
 
@@ -264,9 +264,11 @@
       tabindex="-1"
     >
       Chosen cards
-      <span class="text-sm font-medium text-muted-foreground tabular-nums" data-pile-count="cards">
-        {chosenCount}
-      </span>
+      <AnimatedValue
+        class="text-sm font-medium text-muted-foreground tabular-nums"
+        data-pile-count="cards"
+        value={chosenCount}
+      />
     </h3>
     <button
       class="mc-action gap-1 text-xs"
@@ -274,7 +276,7 @@
       type="button"
     >
       <ArrowDown aria-hidden="true" class="size-3.5"></ArrowDown>
-      Sideboard ({sideCount}/{MAX_SIDEBOARD})
+      <span>Sideboard (<AnimatedValue value={sideCount} />/{MAX_SIDEBOARD})</span>
     </button>
   </div>
   {#if draft.cards.length > 0}<div class="divide-y" data-pile="cards">
@@ -288,16 +290,15 @@
         </details>{/each}
     </div>{:else}<div class="space-y-2 pb-3">
       <p class="text-sm text-muted-foreground">Use + in the card pool to add a card here.</p>
-      {#if onStarter}<button
-          class="ob-button w-full"
-          data-variant="secondary"
+      {#if onStarter}<Button
+          class="w-full"
+          variant="secondary"
           disabled={saving}
           onclick={onStarter}
-          type="button"
         >
           <Layers aria-hidden="true" class="size-4 shrink-0"></Layers>
           <span>Use {hero.name}’s starter deck</span>
-        </button>{/if}
+        </Button>{/if}
     </div>{/if}
   <section class="border-t" data-pile="sideboard">
     <div class="flex flex-wrap items-center justify-between gap-x-2">
@@ -317,7 +318,7 @@
           class="text-sm font-medium text-muted-foreground tabular-nums"
           data-pile-count="sideboard"
         >
-          {sideCount} / {MAX_SIDEBOARD}
+          <AnimatedValue value={sideCount} /> / {MAX_SIDEBOARD}
         </span>
       </h3>
       <button

@@ -45,6 +45,13 @@
     width: min(48rem, calc(100vw - 2rem));
   }
 
+  :global([data-builder-overlay] > [role='tabpanel']:not([hidden])) {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    gap: var(--ob-gap);
+  }
+
   :global(.ob-dialog:has([data-builder-overlay='strategy'])),
   :global(.ob-dialog:has([data-builder-overlay='suggestions'])),
   :global(.ob-dialog:has([data-builder-overlay='analysis'])) {

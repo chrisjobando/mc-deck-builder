@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { selectionMotion } from '@chrisjobando/obando-ui/refined';
+  import { Checkbox } from '@chrisjobando/obando-ui/svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
   import { compareCardNames, costBucket } from '@/lib/cardFormatting';
@@ -36,7 +38,7 @@
 <div class="flex flex-wrap items-center justify-between gap-2">
   <label class="flex items-center gap-2 font-medium">
     Cards drawn
-    <select class="ob-control w-20" bind:value={draws}>
+    <select {@attach selectionMotion} class="ob-control w-20" bind:value={draws}>
       {#each pile as _, i (i)}<option value={i + 1}>
           {i + 1}
         </option>{/each}
@@ -79,19 +81,25 @@
     <span>{titles.filter(([, copies]) => copies === 1).length} single-copy titles</span>
     <span>At least one</span>
   </div>
-  <div class="divide-y">
-    {#each titles as [name, copies] (name)}<label
-        class="ob-choice flex min-h-11 w-full gap-2 px-1 hover:bg-muted has-checked:bg-secondary"
+  <div
+    class="grid divide-y [&>label]:px-1 [&>label]:hover:bg-muted [&>label]:has-checked:bg-secondary [&>label>span]:min-w-0 [&>label>span]:flex-1"
+  >
+    {#each titles as [name, copies] (name)}
+      {const odds = $derived(percentage(chance(copies)))}
+      <Checkbox
+        label={`${name} ×${copies} ${odds}`}
+        checked={selected.has(name)}
+        class="scroll-mt-12"
+        onchange={() => setSelected(toggle(selected, name))}
       >
-        <input
-          checked={selected.has(name)}
-          class="scroll-mt-12"
-          oninput={() => setSelected(toggle(selected, name))}
-          type="checkbox"
-        />
-        <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{name}</span>
-        <span class="text-muted-foreground">×{copies}</span>
-        <span class="w-16 text-right tabular-nums">{percentage(chance(copies))}</span>
-      </label>{/each}
+        {#snippet content()}
+          <span class="flex items-center gap-2">
+            <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{name}</span>
+            <span class="text-muted-foreground">×{copies}</span>
+            <span class="w-16 text-right tabular-nums">{odds}</span>
+          </span>
+        {/snippet}
+      </Checkbox>
+    {/each}
   </div>
 </div>

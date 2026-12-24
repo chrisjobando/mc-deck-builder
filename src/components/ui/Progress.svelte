@@ -12,23 +12,22 @@
     max?: number;
     value?: number | null;
   } = $props();
+  const current = $derived(value == null ? undefined : Math.max(0, Math.min(max, value)));
 </script>
 
 <div
   {...rest}
-  class={cn(
-    'relative flex h-1 w-full items-center overflow-x-hidden rounded-full bg-muted',
-    className
-  )}
+  class={cn('relative h-1 w-full overflow-hidden rounded-full bg-muted', className)}
   data-slot="progress"
   role="progressbar"
   aria-valuemin={0}
   aria-valuemax={max}
-  aria-valuenow={value ?? undefined}
+  aria-valuenow={current}
 >
   <div
-    class="size-full flex-1 bg-primary motion-safe:transition-transform motion-safe:duration-(--ob-select)"
+    aria-hidden="true"
+    class="ob-meter-fill"
     data-slot="progress-indicator"
-    style:transform={`translateX(-${100 - Math.max(0, Math.min(100, ((value ?? 0) / max) * 100))}%)`}
+    style:--ob-meter-value={max > 0 ? (current ?? 0) / max : 0}
   ></div>
 </div>

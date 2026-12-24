@@ -1,9 +1,14 @@
 <script lang="ts">
-  import { Button, Dialog } from '@chrisjobando/obando-ui/svelte';
+  import { Button, Dialog, TextField } from '@chrisjobando/obando-ui/svelte';
   import { ArrowLeft, ChevronDown, Crown, Pencil, RefreshCw, UserRoundPlus } from '@lucide/svelte';
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
 
+  import {
+    getLobbyRegistration,
+    hasLobbyRegistration,
+  } from '@/components/app/PreviewControls.svelte';
   import AspectChip from '@/components/cards/AspectChip.svelte';
+  import { guardDialog } from '@/components/sessions/dialogGuard';
   import HeroDraft from '@/components/sessions/HeroDraft.svelte';
   import Invite from '@/components/sessions/Invite.svelte';
   import LobbyError from '@/components/sessions/LobbyError.svelte';
@@ -46,13 +51,23 @@
     userId: string;
   };
   const lobby = untrack(() => useLobby(initial, onRead));
+  if (import.meta.env.DEV && hasLobbyRegistration()) {
+    const register = getLobbyRegistration();
+    onMount(() => register(lobby));
+  }
   let { error, recap, refresh, refreshing, session } = $derived(lobby);
   const seatChange = useChangedSeat(() => session);
   let changed = $derived(seatChange.id);
   let code = $derived(initial.inviteCode);
   let host = $derived(session.hostId === userId);
   let name = $state('');
-  let setupOpened = $state(false);
+  const { oncancel, setOpen } = guardDialog(
+    () => setupBusy,
+    (value) => (setupOpen = value)
+  );
+  let setupBusy = $state(false);
+  let setupMounted = $state(false);
+  let setupOpen = $state(false);
   let busy = $state(false);
   let seatError: Error | null = $state(null);
   let handoff = $state('');
@@ -80,9 +95,9 @@
   let count = $derived(session.participants.length);
   let full = $derived(count >= MAX_PLAYERS);
   let accepting = $derived(session.status === 'draft' || session.status === 'drafting');
-  let setTitle = $derived(
-    (value: string) => sets.find((s) => s.setCode === value)?.setName ?? value
-  );
+  function setTitle(value: string) {
+    return sets.find((s) => s.setCode === value)?.setName ?? value;
+  }
   let difficulty = $derived(difficultyOptions(sets, session.villainSetCode));
   let { standard, expert, modules } = $derived(encounterSelection(session.modularSetCodes));
   let encounterSets = $derived(
@@ -94,8 +109,6 @@
   let products = $derived(ALL_PACKS.filter((pack) => session.productCounts[pack.code]));
   let mode = $derived(COLLECTION_MODES[session.collectionMode]);
   let unavailable = $derived(error instanceof ApiError && [401, 403, 404].includes(error.status));
-
-  let dialog1 = $state(false);
 </script>
 
 <div class="mx-auto max-w-4xl space-y-5">
@@ -130,8 +143,8 @@
         {#if host && session.status === 'draft'}<button
             class="mc-action"
             onclick={() => {
-              dialog1 = true;
-              setupOpened = true;
+              setupMounted = true;
+              setupOpen = true;
             }}
             type="button"
           >
@@ -147,8 +160,10 @@
         />{:else}<p class="mt-3 text-muted-foreground">
           {#if full}All four seats are taken.{:else}This session is closed to new players.{/if}
         </p>{/if}
-    </header>{/if}<Dialog bind:open={dialog1} title="Session setup">
-    {#if setupOpened && host && session.status === 'draft' && (!unavailable || (error instanceof ApiError && error.status === 401))}<LobbyForm
+    </header>{/if}
+  <Dialog bind:open={() => setupOpen, setOpen} {oncancel} title="Session setup">
+    {#if setupMounted && host && session.status === 'draft' && (!unavailable || (error instanceof ApiError && error.status === 401))}<LobbyForm
+        bind:busy={setupBusy}
         initial={session}
         {onSave}
         {sets}
@@ -280,21 +295,15 @@
               void manage({ action: 'add', name });
             }}
           >
-            <label class="ob-field">
-              <span>Prepare a deck for someone else</span>
-              <input
-                class="ob-control"
-                disabled={busy}
-                maxlength={40}
-                oninput={(e) => (name = e.currentTarget.value)}
-                placeholder="Seat name, e.g. Sam"
-                required
-                value={name}
-              />
-            </label>
-            <p class="text-sm text-muted-foreground">
-              You pick and build for this seat. It adds no extra cards to your collection.
-            </p>
+            <TextField
+              disabled={busy}
+              hint="You pick and build for this seat. It adds no extra cards to your collection."
+              label="Prepare a deck for someone else"
+              maxlength={40}
+              placeholder="Seat name, e.g. Sam"
+              required
+              bind:value={name}
+            />
             <Button disabled={busy || !name.trim()} type="submit" variant="secondary">
               <UserRoundPlus aria-hidden="true" class="size-4" />
               Add seat

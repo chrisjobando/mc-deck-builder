@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Dialog } from '@chrisjobando/obando-ui/svelte';
-  import { ArrowLeftRight, ChevronDown } from '@lucide/svelte';
+  import { Accordion, Dialog } from '@chrisjobando/obando-ui/svelte';
+  import { ArrowLeftRight } from '@lucide/svelte';
 
   import { getDeckStats } from '@/components/builder/deckAnalysis';
   import DeckStatistics from '@/components/builder/DeckStatistics.svelte';
@@ -10,7 +10,7 @@
   import CardArtRow from '@/components/decks/CardArtRow.svelte';
   import DeckCollection from '@/components/decks/DeckCollection.svelte';
   import DeckTabs from '@/components/decks/DeckTabs.svelte';
-  import { dialogLayout } from '@/components/decks/dialogLayout';
+  import { dialogInteractions } from '@/components/ui/dialogInteractions';
   import { createDeckCatalog } from '@/lib/deckInput';
   import { deckOwnership } from '@/lib/deckLibrary';
   import { consolidateCards, validateDeck } from '@/lib/deckRules';
@@ -137,7 +137,7 @@
   </button>
 </header>
 <Dialog bind:open={identity} title={`${hero.name} identity`}>
-  <div {@attach dialogLayout({ wide: true })}>
+  <div class="mc-wide-dialog" {@attach dialogInteractions}>
     <HeroHeaderStrip detailsOnly {hero} identities={hero.identities} />
   </div>
 </Dialog>
@@ -155,13 +155,11 @@
       <DeckStatistics expandOnDesktop handSize={guideDeck.handSize} {stats} />
     </aside>
     <div class="@container min-w-0 space-y-5 lg:col-start-1 lg:row-start-1">
-      <section class="ob-surface overflow-clip p-0">
-        <details class="mc-disclosure">
-          <summary class="px-4">
-            <span class="flex-1">{hero.name} signature cards</span><span class="mc-count">
-              {signature.count}
-            </span><ChevronDown aria-hidden="true" class="size-4" />
-          </summary>
+      <section class="ob-surface p-0">
+        {#snippet summary()}
+          {hero.name} signature cards <span class="mc-count">{signature.count}</span>
+        {/snippet}
+        {#snippet kit()}
           <div class="divide-y border-t">
             {#each groupHeroCopies(signature.cards) as copies (copies[0].id)}<CardArtRow
                 card={copies[0]}
@@ -169,7 +167,17 @@
                 count={copies.length}
               />{/each}
           </div>
-        </details>
+        {/snippet}
+        <Accordion
+          items={[
+            {
+              id: 'signature',
+              label: `${hero.name} signature cards ${signature.count}`,
+              summary,
+              content: kit,
+            },
+          ]}
+        />
       </section>
       {#each groupDeckEntries(cards, cardLookup) as { type, count, entries } (type)}<section
           class="space-y-2"

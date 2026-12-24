@@ -1,53 +1,35 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { guardDialog } from '@/components/sessions/dialogGuard';
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
-describe('busy native dialogs', () => {
-  it('prevents Escape while saving and restores closing after saving', () => {
-    const dialog = new EventTarget();
-    const guard = guardDialog({ closest: () => dialog } as unknown as HTMLElement, true);
+describe('busy dialog dismissal', () => {
+  it('vetoes Escape and backdrop cancellation only while saving', () => {
+    let busy = true;
+    const { oncancel } = guardDialog(() => busy, vi.fn());
     const saving = new Event('cancel', { cancelable: true });
-    dialog.dispatchEvent(saving);
+    oncancel(saving);
     expect(saving.defaultPrevented).toBe(true);
 
-    guard.update(false);
+    busy = false;
     const ready = new Event('cancel', { cancelable: true });
-    dialog.dispatchEvent(ready);
+    oncancel(ready);
     expect(ready.defaultPrevented).toBe(false);
-    guard.destroy();
   });
 
-  it('blocks the native Close button without blocking form controls', () => {
-    class ElementStub {
-      constructor(private close: boolean) {}
-      closest() {
-        return this.close ? this : null;
-      }
-    }
-    vi.stubGlobal('Element', ElementStub);
-    const dialog = new EventTarget();
-    const guard = guardDialog({ closest: () => dialog } as unknown as HTMLElement, true);
-    function click(close: boolean) {
-      const event = new Event('click', { cancelable: true });
-      Object.defineProperty(event, 'target', { value: new ElementStub(close) });
-      dialog.dispatchEvent(event);
-      return event;
-    }
-    expect(click(true).defaultPrevented).toBe(true);
-    expect(click(false).defaultPrevented).toBe(false);
-    guard.destroy();
-  });
+  it('ignores Close for the pending dialog but allows another dialog to close', () => {
+    let busy = true;
+    const change = vi.fn();
+    const otherChange = vi.fn();
+    const saving = guardDialog(() => busy, change);
+    const other = guardDialog(() => false, otherChange);
 
-  it('removes its event listeners when the dialog content unmounts', () => {
-    const dialog = new EventTarget();
-    const guard = guardDialog({ closest: () => dialog } as unknown as HTMLElement, true);
-    guard.destroy();
-    const event = new Event('cancel', { cancelable: true });
-    dialog.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(false);
+    saving.setOpen(false);
+    other.setOpen(false);
+    expect(change).not.toHaveBeenCalled();
+    expect(otherChange).toHaveBeenCalledWith(false);
+
+    busy = false;
+    saving.setOpen(false);
+    expect(change).toHaveBeenCalledWith(false);
   });
 });

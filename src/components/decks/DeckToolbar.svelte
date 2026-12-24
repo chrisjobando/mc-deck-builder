@@ -6,7 +6,8 @@
   import ErrorAlert from '@/components/app/ErrorAlert.svelte';
   import CopyList from '@/components/decks/CopyList.svelte';
   import { setDeckVisibility } from '@/components/decks/deckActions';
-  import { dialogLayout } from '@/components/decks/dialogLayout';
+  import { guardDialog } from '@/components/sessions/dialogGuard';
+  import { dialogInteractions } from '@/components/ui/dialogInteractions';
   import { signInWithReturn } from '@/lib/clientFetch';
   import { DeckInputError } from '@/lib/deckInput';
 
@@ -36,6 +37,10 @@
   let error = $state<Error | null>(null);
   let copied = $state(false);
   let manualLink = $state('');
+  const { oncancel, setOpen } = guardDialog(
+    () => pending,
+    (value) => (confirm = value)
+  );
   const path = $derived(`/decks/${encodeURIComponent(id)}`);
   async function copyLink() {
     const url = new URL(path, window.location.origin).href;
@@ -120,7 +125,7 @@
     </label>{/if}
 </div>
 <Dialog bind:open={copying} title="Copy card list">
-  <div class="space-y-3" {@attach dialogLayout()}>
+  <div class="space-y-3" {@attach dialogInteractions}>
     {#if lists}
       <p>
         {lists.cards.length
@@ -136,10 +141,11 @@
 </Dialog>
 {#if canManageVisibility}
   <Dialog
-    bind:open={confirm}
+    bind:open={() => confirm, setOpen}
+    {oncancel}
     title={published ? 'Make this deck private?' : 'Make this deck public?'}
   >
-    <div class="space-y-3" {@attach dialogLayout({ busy: () => pending })}>
+    <div class="space-y-3" {@attach dialogInteractions}>
       <p>
         {published
           ? 'Only you will be able to view this deck. Previously shared links will stop working for others.'
@@ -158,7 +164,7 @@
       <div class="flex justify-end gap-2">
         <Button disabled={pending} onclick={() => (confirm = false)} variant="secondary">
           Cancel
-        </Button><Button disabled={pending} onclick={updateVisibility}>
+        </Button><Button busy={pending} onclick={updateVisibility}>
           {pending ? 'Saving…' : published ? 'Make private' : 'Make public'}
         </Button>
       </div>

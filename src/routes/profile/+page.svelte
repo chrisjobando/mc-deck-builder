@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { Button } from '@chrisjobando/obando-ui/svelte';
   import { Boxes, ChevronRight, LogOut } from '@lucide/svelte';
 
   import ProfileEditor from '@/components/account/ProfileEditor.svelte';
   import ThemePicker from '@/components/app/ThemePicker.svelte';
+  import Progress from '@/components/ui/Progress.svelte';
   import { ALL_PACKS } from '@/lib/packs';
   import { feedbackKey } from '@/lib/profile';
 
@@ -46,12 +48,9 @@
             <h2 class="text-xl font-semibold group-hover:text-ring">My collection</h2>
             <span class="text-sm font-medium text-ring tabular-nums">{collectionLabel}</span>
           </div>
-          {#if tracking}<progress
-              class="ob-progress"
-              max="100"
-              aria-hidden="true"
-              value={(owned / ALL_PACKS.length) * 100}
-            ></progress>{/if}
+          {#if tracking}
+            <Progress aria-hidden="true" class="h-2" max={ALL_PACKS.length} value={owned} />
+          {/if}
         </div>
         <ChevronRight aria-hidden class="size-5 shrink-0 text-ring" />
       </a>
@@ -65,16 +64,14 @@
         </p>
         <p class="text-sm empty:hidden" id="feedback-status" role="status">{feedbackStatus}</p>
       </div>
-      <button
-        class="ob-button"
-        data-variant="secondary"
+      <Button
+        variant="secondary"
         data-viewer={viewerId}
         id="reset-feedback"
         onclick={resetFeedback}
-        type="button"
       >
         Reset preferences
-      </button>
+      </Button>
     </section>
     <section class="flex flex-wrap items-center justify-between gap-x-5 gap-y-1 py-4">
       <div class="min-w-0 space-y-1">

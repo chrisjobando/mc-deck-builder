@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Button } from '@chrisjobando/obando-ui/svelte';
+  import { selectionMotion } from '@chrisjobando/obando-ui/refined';
+  import { Button, Notice, RadioGroup, Select } from '@chrisjobando/obando-ui/svelte';
   import { untrack } from 'svelte';
 
   import Comparison from '@/components/builder/Comparison.svelte';
@@ -61,12 +62,7 @@
         : value;
   }
   let showTeam = $state(untrack(() => team));
-  function setShowTeam(value: typeof showTeam | ((current: typeof showTeam) => typeof showTeam)) {
-    showTeam =
-      typeof value === 'function'
-        ? (value as (current: typeof showTeam) => typeof showTeam)(showTeam)
-        : value;
-  }
+  const viewName = $props.id();
   let filter = $state<TeamFilter>('mine');
   function setFilter(value: TeamFilter | ((current: typeof filter) => typeof filter)) {
     filter =
@@ -203,28 +199,29 @@
   }
 </script>
 
-{#if team && !preview}<div
-    aria-label="Suggestions view"
-    class="mc-segments grid grid-cols-2 [&>button]:min-h-11 [&>button]:px-1"
-    role="group"
-  >
-    <button aria-pressed={showTeam} onclick={() => setShowTeam(true)} type="button">
-      Team plan{#if plan.conflicts.length}{` (${plan.conflicts.length})`}{/if}
-    </button>
-    <button
-      aria-pressed={!showTeam}
-      onclick={() => {
-        setShowTeam(false);
-        if (!personal?.error) personal?.start();
-      }}
-      type="button"
-    >
-      My suggestions
-    </button>
-  </div>{/if}
-{#if error}<p class="ob-notice text-sm" data-kind="error" role="alert">
-    {error}
-  </p>{/if}
+{#if team && !preview}
+  <RadioGroup
+    label="Suggestions view"
+    name={viewName}
+    segmented
+    class="[&>div]:grid [&>legend]:sr-only"
+    options={[
+      {
+        value: 'team',
+        label: plan.conflicts.length ? `Team plan (${plan.conflicts.length})` : 'Team plan',
+      },
+      { value: 'mine', label: 'My suggestions' },
+    ]}
+    bind:value={
+      () => (showTeam ? 'team' : 'mine'),
+      (next: string) => {
+        showTeam = next === 'team';
+        if (!showTeam && !personal?.error) personal?.start();
+      }
+    }
+  />
+{/if}
+{#if error}<Notice kind="error">{error}</Notice>{/if}
 <p class="text-sm [overflow-wrap:anywhere] empty:hidden" role="status">
   {#if pending}Updating protected cards…{:else}{#if message}{#key message}<span
           class="motion-safe:animate-[mc-appear_var(--ob-select)_var(--ob-ease)]"
@@ -280,32 +277,24 @@
             <p role="alert">{personal.error} The team plan is still available.</p>
             <Button onclick={personal.start} variant="secondary">Retry</Button>
           {:else}<p role="status">Checking your deck…</p>{/if}{:else}
-          {#if team}{#if scenarioName}<p>Scenario: {scenarioName}</p>{/if}{:else}<label
-              class="ob-field"
-            >
-              <span class="font-semibold">Scenario</span>
-              <select
-                class="ob-control"
-                onchange={(event) => setScenario(event.currentTarget.value || null)}
-                value={selected ?? ''}
-              >
-                <option value="">Any villain</option>
-                {#each data.villains as { code, name } (code)}<option value={code}>
-                    {name}
-                  </option>{/each}
-              </select>
-            </label>{/if}
+          {#if team}{#if scenarioName}<p>Scenario: {scenarioName}</p>{/if}{:else}
+            <Select
+              {@attach selectionMotion}
+              label="Scenario"
+              bind:value={() => selected ?? '', (value: string) => setScenario(value || null)}
+              options={[
+                { value: '', label: 'Any villain' },
+                ...data.villains.map(({ code, name }) => ({ value: code, label: name })),
+              ]}
+            />
+          {/if}
           {#if !!plan.insights.length}<ul class="list-disc space-y-1 pl-4 text-muted-foreground">
               {#each plan.insights as text (text)}<li>{text}</li>{/each}
             </ul>{/if}
           <p class="text-muted-foreground">Estimated card roles: {plan.coverage}</p>
           <label class="ob-field">
             <span class="font-semibold">Main deck change</span>
-            <select
-              class="ob-control"
-              onchange={(e) => setFrom(e.currentTarget.value)}
-              value={from}
-            >
+            <select {@attach selectionMotion} class="ob-control" bind:value={() => from, setFrom}>
               <option value="">Add one card</option>
               <optgroup label="Replace one copy">
                 {#each plan.byName(mine) as { cardId } (cardId)}<option

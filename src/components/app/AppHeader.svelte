@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BookOpen, Layers, Library, Trophy, Users, UsersRound } from '@lucide/svelte';
+  import { TopNav } from '@chrisjobando/obando-ui/svelte';
 
   import MobileNav from '@/components/app/MobileNav.svelte';
   import ThemePicker from '@/components/app/ThemePicker.svelte';
@@ -13,15 +13,15 @@
     currentPath: string;
     user: { email: string; image: string | null; isAdmin: boolean; name: string | null } | null;
   } = $props();
+  const currentRoot = $derived(currentPath.match(/^\/[^/?#]*/)?.[0] ?? '/');
   const navItems = [
-    { href: '/heroes', label: 'Heroes', Icon: Users },
-    { href: '/browse', label: 'Browse', Icon: BookOpen },
-    { href: '/build', label: 'Build', Icon: Layers },
-    { href: '/decks', label: 'Decks', Icon: Library },
-    { href: '/sessions', label: 'Multiplayer', Icon: UsersRound },
-    { href: '/games', label: 'Games', Icon: Trophy },
+    { href: '/heroes', label: 'Heroes' },
+    { href: '/browse', label: 'Browse' },
+    { href: '/build', label: 'Build' },
+    { href: '/decks', label: 'Decks' },
+    { href: '/sessions', label: 'Multiplayer' },
+    { href: '/games', label: 'Games' },
   ];
-  const pathname = $derived(currentPath.split('?')[0]);
 </script>
 
 <header class="@container sticky top-0 z-40 border-b border-border bg-card">
@@ -34,17 +34,9 @@
       <img alt="" class="size-9 shrink-0" height="36" src="/favicon.svg" width="36" />
       <span>MC <span class="hidden @sm:inline">Deckbuilder</span></span>
     </a>
-    <nav aria-label="Main" class="hidden items-center gap-1 @6xl:flex">
-      {#each navItems as { Icon, href, label } (href)}
-        <a
-          aria-current={pathname === href || pathname.startsWith(`${href}/`) ? 'page' : undefined}
-          class="mc-nav-link"
-          {href}
-        >
-          <Icon aria-hidden="true" class="size-4" />{label}
-        </a>
-      {/each}
-    </nav>
+    <div class="hidden min-w-0 flex-1 self-stretch @6xl:grid [&>nav]:max-w-none">
+      <TopNav current={currentRoot} items={navItems} label="Main" />
+    </div>
     <div class="ml-auto flex items-center gap-1 @6xl:gap-5">
       {#if !user}<ThemePicker />{/if}
       <div class="hidden @6xl:block">
@@ -55,11 +47,7 @@
             <span>Sign in</span>
           </a>{/if}
       </div>
-      <MobileNav
-        {currentPath}
-        navItems={navItems.map(({ href, label }) => ({ href, label }))}
-        user={user && { isAdmin: user.isAdmin }}
-      />
+      <MobileNav {currentPath} {currentRoot} {navItems} user={user && { isAdmin: user.isAdmin }} />
     </div>
   </div>
 </header>

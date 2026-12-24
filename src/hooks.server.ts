@@ -1,8 +1,25 @@
 import { AUTH_PATH, hasSession, refreshHeaders } from '@/lib/authConfig';
+import { isLocalRequest, PREVIEW_SEARCH } from '@/lib/preview';
 
 import type { Handle } from '@sveltejs/kit/hooks';
 
 export const handle: Handle = async ({ event, resolve }) => {
+  if (
+    event.request.method === 'GET' &&
+    event.request.headers.get('sec-fetch-dest') === 'document' &&
+    !event.isDataRequest &&
+    !event.isSubRequest &&
+    event.route.id &&
+    event.route.id !== '/preview' &&
+    !event.route.id.startsWith('/api/') &&
+    isLocalRequest(event)
+  ) {
+    // Preserve the path for relative assets. Only the iframe should load the page's data.
+    const shell = new URL(event.url);
+    shell.search = PREVIEW_SEARCH;
+    return event.fetch(shell, { credentials: 'omit' });
+  }
+
   const privateRequest = event.url.pathname.startsWith(`${AUTH_PATH}/`) || hasSession(event);
   const resolved = await resolve(event);
   // Keep Kit data requests successful so client navigation renders the same recovery controls.
