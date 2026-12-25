@@ -1,7 +1,7 @@
 {
   "name": "mc-deckbuilder",
   "type": "module",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "packageManager": "pnpm@10.33.1",
   "engines": {
     "node": "^22.23.4 || >=24.0.0"
@@ -22,7 +22,7 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
-    "@chrisjobando/obando-ui": "file:vendor/obando-ui-0.5.1.tgz",
+    "@chrisjobando/obando-ui": "file:vendor/obando-ui-0.6.0.tgz",
     "@lucide/svelte": "^1.95.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.1",

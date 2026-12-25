@@ -32,6 +32,8 @@ As Ada, open **Multiplayer** and choose **Open table** to add sample players or 
 
 The [PR checks workflow](.github/workflows/ci.yml) runs on every pull request using Ubuntu, Node.js 24 and the pnpm version from `package.json`. It checks lint, formatting, Svelte and TypeScript, runs both test suites and builds the production app without deploying it or using application secrets.
 
+The same checks also run on pushes to `chrisjobando-mc-deck-builder-ui-upgrade` for CI-only upgrade validation without a pull request. `vercel.json` disables automatic deployments for that exact branch; other branches retain their existing deployment behavior.
+
 Vercel builds production from `main`. [vercel.json](vercel.json) matches the project's SvelteKit preset. Use `pnpm install --frozen-lockfile` and `pnpm build`; leave the output directory automatic. Installation, tests and builds do not migrate, link, seed or sync a hosted database.
 
 For a functional preview, set `PUBLIC_SUPABASE_URL`, `PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY` from a separate test project in Vercel's **Preview** environment before building. Never copy the production secret into previews. Use the preview's stable HTTPS origin for both [Auth redirects](#account-and-realtime-cutover) and keep deployment protection enabled. A successful build alone does not confirm that catalog, sign-in or multiplayer requests will work.
@@ -286,7 +288,7 @@ When upgrading an existing catalog to player side scheme threat, verify the `dec
 
 ## Development tools
 
-Obando UI is installed from `vendor/obando-ui-0.5.1.tgz`, not the npm registry. To upgrade, download the `.tgz` and matching `.tgz.sha256` from the same [stable release](https://github.com/chrisjobando/obando-ui/releases). Verify the filename and SHA-256 against the checksum and release digest. Check the package name, version, public exports and Svelte peer range before replacing the archive. Keep its bundled MIT and font notices. Update the `file:` dependency in `package.json`, run `pnpm install --lockfile-only` and verify with `pnpm install --frozen-lockfile`. Keep the archive, manifest and lockfile together.
+Obando UI is installed from `vendor/obando-ui-0.6.0.tgz`, not the npm registry. To upgrade, download the `.tgz` and matching `.tgz.sha256` from the same [stable release](https://github.com/chrisjobando/obando-ui/releases). Verify the filename and SHA-256 against the checksum and release digest. Check the package name, version, public exports and Svelte peer range before replacing the archive. Keep its bundled MIT and font notices. Update the `file:` dependency in `package.json`, run `pnpm install --lockfile-only` and verify with `pnpm install --frozen-lockfile`. Keep the archive, manifest and lockfile together.
 
 `src/styles/global.css` loads `style.css` then `refined.css` before the app overrides. The root layout mounts `refinedHybrid` once on `body.ob-refined.ob-honeycomb`, so account pages and portaled previews share the same palette and motion preferences. Do not add another parallax layer or attach the effects to each card. The header’s System, Light or Dark choice applies throughout the app. `/admin/design` is the admin-only interactive reference.
 
@@ -295,6 +297,8 @@ Import components from `@chrisjobando/obando-ui/svelte`. The packaged `Preview` 
 Use `TopNav` for route links, `TabGroup` for local panels and `Dropdown` for the account links and desktop filters. Keep the deck list mounted when switching to Strategy. Use `Switch` for immediate settings and `RadioGroup` for exclusive choices. For icon choices, pass `segmented` and a noninteractive `content` snippet with no IDs or actions. The theme highlight follows the preference, not the resolved system color.
 
 Attach `selectionMotion` from `@chrisjobando/obando-ui/refined` to single `Select` components or native selects with `{@attach selectionMotion}`. Bind persistent choices with `bind:value`. The strategy card picker resets after each addition; game history waits for the server to confirm its filters. Keep grouped options and numeric values native. Browsers without customizable selects keep their native picker.
+
+Obando UI 0.6.0 updates `Select` bindings before calling `onchange`, allowing controlled resets in the callback. Existing reset and server-confirmed filters remain native here. Its six new interaction components are opt-in and are not adopted by this package upgrade.
 
 Use `AnimatedValue` for the stable, two-span markup around `valueMotion`. The package handles repeated labels, hidden changes and interrupted transitions. Only the count should move on a quantity control, not the plus and minus targets.
 

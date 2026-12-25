@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1 - 2026-12-24
+
+- Upgrade the verified vendored Obando UI package from 0.5.1 to 0.6.0 while preserving existing navigation, forms and Momentum behavior.
+- Keep the new interaction components opt-in; local villain-picker and card-removal experiments are not included in this release.
+- Validate the full Vercel production build on Ubuntu without deploying the upgrade branch.
+
 ## 1.2.0 - 2026-12-24
 
 - Upgrade to Obando UI 0.5.1 for shared navigation, forms and dialogs across the deck builder, collection, games and multiplayer.
