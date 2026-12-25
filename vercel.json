@@ -1,4 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "sveltekit"
+  "framework": "sveltekit",
+  "git": {
+    "deploymentEnabled": {
+      "chrisjobando-mc-deck-builder-ui-upgrade": false
+    }
+  }
 }

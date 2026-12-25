@@ -1,12 +1,16 @@
 name: PR checks
 
-on: pull_request
+on:
+  pull_request:
+  push:
+    branches:
+      - chrisjobando-mc-deck-builder-ui-upgrade
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
