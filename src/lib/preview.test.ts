@@ -1,11 +1,12 @@
+import { previewViewport } from '@chrisjobando/obando-ui/preview';
 import { describe, expect, it } from 'vitest';
 
-import { isLocalRequest, previewSize } from '@/lib/preview';
+import { isLocalRequest } from '@/lib/preview';
 
 describe('local preview', () => {
   it('keeps the full responsive viewport while fitting smaller panes without cropping', () => {
-    expect(previewSize('desktop', 640, 480)).toEqual({ height: 960, scale: 0.5, width: 1280 });
-    const tablet = previewSize('tablet', 550, 540);
+    expect(previewViewport('desktop', 640, 480)).toEqual({ height: 960, scale: 0.5, width: 1280 });
+    const tablet = previewViewport('tablet', 550, 540);
     expect(tablet.width).toBe(768);
     expect(tablet.width * tablet.scale).toBeCloseTo(550);
     expect(tablet.height * tablet.scale).toBeLessThanOrEqual(540);
@@ -13,8 +14,8 @@ describe('local preview', () => {
   });
 
   it('caps a phone at device size but lets a wide desktop use the full space', () => {
-    expect(previewSize('mobile', 1600, 1000)).toEqual({ height: 844, scale: 1, width: 390 });
-    expect(previewSize('desktop', 1600, 1000)).toEqual({ height: 1000, scale: 1, width: 1600 });
+    expect(previewViewport('mobile', 1600, 1000)).toEqual({ height: 844, scale: 1, width: 390 });
+    expect(previewViewport('desktop', 1600, 1000)).toEqual({ height: 1000, scale: 1, width: 1600 });
   });
 
   it.each([

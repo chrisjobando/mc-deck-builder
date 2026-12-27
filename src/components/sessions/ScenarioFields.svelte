@@ -1,7 +1,7 @@
 <script lang="ts">
   import { selectionMotion } from '@chrisjobando/obando-ui/refined';
-  import { Accordion, Checkbox, Select } from '@chrisjobando/obando-ui/svelte';
-  import { Search, X } from '@lucide/svelte';
+  import { Accordion, Checkbox, SearchField, Select } from '@chrisjobando/obando-ui/svelte';
+  import { X } from '@lucide/svelte';
 
   import { createScenario } from '@/components/sessions/createScenario.svelte.ts';
   import VillainPicker from '@/components/sessions/VillainPicker.svelte';
@@ -61,23 +61,16 @@
   {#if recommendation}<span class="ob-caption">{recommendation}</span>{/if}
 {/snippet}
 {#snippet moduleOptions()}
-  <label class="ob-field relative block">
-    <Search
-      aria-hidden="true"
-      class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-    />
-    <input
-      aria-label="Search modular sets"
-      class="ob-control pl-10"
-      oninput={(event) => setQuery(event.currentTarget.value)}
+  <div class="min-w-0 [&_label]:sr-only">
+    <SearchField
+      label="Search modular sets"
+      bind:value={() => query, setQuery}
       onkeydown={(e) => {
         if (e.key === 'Enter') e.preventDefault();
       }}
       placeholder="Search by set or pack"
-      type="search"
-      value={query}
     />
-  </label>
+  </div>
   <div class="my-2 grid max-h-44 divide-y overflow-y-auto overscroll-contain">
     {#each matches as s (s.setCode)}
       <Checkbox

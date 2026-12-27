@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button } from '@chrisjobando/obando-ui/svelte';
+  import { Button, Link } from '@chrisjobando/obando-ui/svelte';
   import { Check, Save } from '@lucide/svelte';
 
   import ErrorAlert from '@/components/app/ErrorAlert.svelte';
@@ -36,8 +36,7 @@
   {#if error}
     <ErrorAlert title={error.message} />
     {#if error instanceof ApiError && error.status === 401}
-      <a
-        class="underline"
+      <Link
         href={signInWithReturn(
           typeof window === 'undefined' ? '/profile' : window.location.pathname
         )}
@@ -45,7 +44,7 @@
         target="_blank"
       >
         Sign in
-      </a>
+      </Link>
     {/if}
   {/if}
   <div class={cn('flex flex-wrap items-center gap-x-3 gap-y-1', alignEnd && 'justify-end')}>

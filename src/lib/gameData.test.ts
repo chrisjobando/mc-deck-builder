@@ -4,8 +4,16 @@ import { gameActions } from '@/components/games/requests';
 import { loadCampaigns } from '@/lib/campaignData';
 import { testDatabase } from '@/lib/db/testDatabase';
 import { loadGameHistory, loadGameOptions, loadGames, loadGamesHub } from '@/lib/gameData';
+import { EVENTS, notifySession } from '@/lib/realtime';
 import { getSessionByCode, sessionWrite } from '@/lib/sessions';
-import { POST as createCampaign } from '@/routes/api/campaigns/+server';
+import {
+  DELETE as deleteCampaign,
+  PATCH as updateCampaign,
+} from '@/routes/api/campaigns/[id]/+server';
+import {
+  PATCH as applyBrowserArchives,
+  POST as createCampaign,
+} from '@/routes/api/campaigns/+server';
 import { DELETE as deleteGame, GET as readGame } from '@/routes/api/games/[id]/+server';
 import { POST as logGame } from '@/routes/api/games/+server';
 import { GET as history } from '@/routes/api/games/history/+server';
@@ -37,6 +45,10 @@ vi.mock('@/lib/db', () => ({
     }
     return call(name, args);
   },
+}));
+vi.mock('@/lib/realtime', async () => ({
+  ...(await import('@/lib/realtimeEvents')),
+  notifySession: vi.fn(),
 }));
 
 function context(method: string, body?: unknown, id = '', search = '') {
@@ -89,6 +101,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   actor = 'me';
   beforeRecord = undefined;
+  vi.mocked(notifySession).mockClear();
   await db.exec('begin');
 });
 afterEach(async () => {
@@ -167,15 +180,143 @@ it('creates a validated campaign route for the signed-in owner only', async () =
   expect(index.campaigns).toHaveLength(2);
   expect(index.campaigns).toContainEqual({
     id,
+    archived: null,
     name: 'Friday',
     packCode: 'fne',
     scenarios: ['electro', 'bullseye', 'kingpin'],
     next: 'electro',
+    version: expect.any(String),
     wins: 0,
     losses: 0,
   });
   expect(index.sets.some((set) => set.setCode === 'bomb')).toBe(false);
   expect(await loadGameHistory('other', new URLSearchParams(`campaign=${id}`))).toBeNull();
+});
+
+it('requires owner and current version to rename or archive without changing progress', async () => {
+  expect((await log({ campaignId: 'run' })).status).toBe(201);
+  const [run] = await loadCampaigns('me');
+  const patch = (changes: object) =>
+    updateCampaign(context('PATCH', { version: run.version, ...changes }, run.id));
+  for (const changes of [
+    { name: '  ' },
+    { name: 'x'.repeat(81) },
+    { archived: 'false' },
+    { name: 'Both', archived: true },
+    { archived: true, version: undefined },
+    { action: 'delete' },
+  ])
+    expect((await patch(changes)).status).toBe(400);
+  actor = 'other';
+  expect((await patch({ name: 'Not mine' })).status).toBe(404);
+  expect((await patch({ archived: true })).status).toBe(404);
+  actor = 'me';
+  const renamed = await (await patch({ name: '  Friday  ' })).json();
+  expect(renamed).toEqual({
+    id: run.id,
+    name: 'Friday',
+    archived: null,
+    version: expect.any(String),
+  });
+  expect((await patch({ archived: true })).status).toBe(409);
+  const archive = await patch({ archived: true, version: renamed.version });
+  expect(archive.status).toBe(200);
+  const archived = await archive.json();
+  expect(archived).toMatchObject({ name: 'Friday', archived: true });
+  expect(await loadGamesHub('me', new URLSearchParams())).toMatchObject({
+    campaigns: [{ ...archived, next: 'klaw', wins: 1 }],
+  });
+  expect(await loadGameHistory('me', new URLSearchParams('campaign=run'))).toMatchObject({
+    campaign: { name: 'Friday', next: 'klaw' },
+    items: [{ campaignName: 'Friday' }],
+  });
+});
+
+it('imports only owned browser archives once and never overwrites an explicit restore', async () => {
+  const sync = () =>
+    applyBrowserArchives(context('PATCH', { archiveIds: ['run', 'run', 'hidden-run', 'gone'] }));
+  expect((await applyBrowserArchives(context('PATCH', { archiveIds: ['run', 2] }))).status).toBe(
+    400
+  );
+  const first = await (await sync()).json();
+  expect(first).toMatchObject({ imported: 1, campaigns: [{ id: 'run', archived: true }] });
+  expect(await loadCampaigns('other')).toMatchObject([{ id: 'hidden-run', archived: null }]);
+  expect(await (await sync()).json()).toEqual({ ...first, imported: 0 });
+  const version = first.campaigns[0].version;
+  const restored = await updateCampaign(context('PATCH', { archived: false, version }, 'run'));
+  expect(restored.status).toBe(200);
+  expect(await (await sync()).json()).toMatchObject({
+    imported: 0,
+    campaigns: [{ ...(await restored.json()), archived: false }],
+  });
+});
+
+it('unlinks only the owner’s campaign while preserving rooms, game history and deck snapshots', async () => {
+  await db.exec(`update sessions set campaign_id = 'run' where id = 'room'`);
+  const [original] = await loadCampaigns('me');
+  const archive = await updateCampaign(
+    context('PATCH', { version: original.version, archived: true }, original.id)
+  );
+  expect(archive.status).toBe(200);
+  const {
+    campaigns: [run],
+    sessions: [{ code, version }],
+  } = await loadGameOptions('me');
+  expect(run.archived).toBe(true);
+  const play = await log({ campaignId: run.id, sessionCode: code, version, notes: 'Keep me' });
+  expect(play.status).toBe(201);
+  const { id } = await play.json();
+  const remove = (version: string) => deleteCampaign(context('DELETE', { version }, run.id));
+  actor = 'other';
+  expect((await remove(run.version)).status).toBe(404);
+  actor = 'me';
+  expect((await remove(original.version)).status).toBe(409);
+  expect(notifySession).not.toHaveBeenCalled();
+  expect((await getSessionByCode(code))?.campaignId).toBe(run.id);
+  expect((await remove(run.version)).status).toBe(204);
+  expect((await remove(run.version)).status).toBe(404);
+  expect(notifySession).toHaveBeenCalledExactlyOnceWith('room', EVENTS.LOBBY_UPDATED);
+  expect(await loadCampaigns('me')).toEqual([]);
+  expect(await getSessionByCode(code)).toMatchObject({
+    campaignId: null,
+    name: 'Co-op',
+    participants: [{ deckId: 'saved' }, { deckId: 'hidden-deck' }],
+  });
+  expect((await history(context('GET', undefined, '', 'campaign=run'))).status).toBe(404);
+  expect(await loadGames('me', new URLSearchParams('campaign=run'))).toMatchObject({
+    campaigns: [],
+  });
+  for (const user of ['me', 'other']) {
+    const page = await loadGameHistory(user, new URLSearchParams());
+    expect(page?.items).toMatchObject([
+      { id, campaignId: null, campaignName: null, sessionCode: code, notes: 'Keep me' },
+    ]);
+  }
+  const snapshot = await readGame(context('GET', undefined, id));
+  expect((await snapshot.json()).cards).toContainEqual(expect.objectContaining({ cardId: 'card' }));
+});
+
+it('keeps campaign actions unconfirmed on a mismatched response or lost sign-in', async () => {
+  const [run] = await loadCampaigns('me');
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ ...run, archived: true }))
+    .mockResolvedValueOnce(Response.json({ campaigns: [], imported: 1 }))
+    .mockResolvedValueOnce(Response.json(null))
+    .mockResolvedValueOnce(new Response(null, { status: 302 }));
+  vi.stubGlobal('fetch', request);
+  try {
+    await expect(gameActions.updateCampaign(run, { archived: true })).rejects.toThrow(
+      'Change was not confirmed'
+    );
+    await expect(gameActions.importCampaignArchives([run.id])).rejects.toThrow(
+      'Import was not confirmed'
+    );
+    await expect(gameActions.deleteCampaign(run)).rejects.toThrow('Deletion was not confirmed');
+    await expect(gameActions.deleteCampaign(run)).rejects.toMatchObject({ status: 401 });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it('lists only the viewer’s sessions and campaigns on Games, not while viewing a campaign', async () => {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { selectionMotion } from '@chrisjobando/obando-ui/refined';
-  import { Button, Select, TabGroup, TextField } from '@chrisjobando/obando-ui/svelte';
+  import { Button, SearchField, Select, TabGroup } from '@chrisjobando/obando-ui/svelte';
   import { Plus } from '@lucide/svelte';
 
   import CardChoices from '@/components/builder/CardChoices.svelte';
@@ -283,7 +283,7 @@
           ...chosen.map(({ id, name }) => ({ value: id, label: name })),
         ]}
       />
-      <TextField
+      <SearchField
         label="Replacement"
         bind:value={
           () => search,
@@ -293,7 +293,6 @@
           }
         }
         placeholder="Search player cards…"
-        type="search"
       />
       {#if !to && search.trim()}<div class="max-h-44 overflow-y-auto rounded-lg border">
           {#each matches as card (card.id)}<button

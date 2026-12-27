@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Dialog } from '@chrisjobando/obando-ui/svelte';
+  import { Button, Dialog, IconButton, Link } from '@chrisjobando/obando-ui/svelte';
   import { Trash2 } from '@lucide/svelte';
 
   import ErrorAlert from '@/components/app/ErrorAlert.svelte';
@@ -31,17 +31,16 @@
   }
 </script>
 
-<button
-  aria-label={`Delete ${deck.name}`}
-  class="relative z-10 grid size-11 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
-  type="button"
+<IconButton
+  class="relative z-10 rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
+  label={`Delete ${deck.name}`}
   onclick={() => {
     error = null;
     open = true;
   }}
 >
-  <Trash2 aria-hidden="true" class="size-4" />
-</button>
+  <Trash2 class="size-4" />
+</IconButton>
 <Dialog bind:open={() => open, setOpen} {oncancel} title="Delete this deck?">
   <div class="space-y-3" {@attach dialogInteractions}>
     <p class="[overflow-wrap:anywhere]">
@@ -49,14 +48,13 @@
     </p>
     {#if error}<ErrorAlert
         title={error.message}
-      />{#if error instanceof DeckInputError && error.status === 401}<a
-          class="underline"
+      />{#if error instanceof DeckInputError && error.status === 401}<Link
           href={signInWithReturn('/decks')}
           rel="noopener noreferrer"
           target="_blank"
         >
           Sign in
-        </a>{/if}{/if}
+        </Link>{/if}{/if}
     <div class="flex justify-end gap-2">
       <Button disabled={busy} onclick={() => (open = false)} variant="secondary">
         Cancel

@@ -5,6 +5,8 @@
     Dialog,
     Drawer,
     FeedbackCaption,
+    IconButton,
+    Link,
   } from '@chrisjobando/obando-ui/svelte';
   import { ArrowLeft, ChevronRight, Layers, Save, TriangleAlert, X } from '@lucide/svelte';
   import { tick, untrack } from 'svelte';
@@ -386,14 +388,13 @@
     </Button>{/if}{/snippet}
 {#snippet saveError()}{#if error}<p class="ob-notice" data-kind="error" role="alert">
       {error.message}&#32;
-      {#if error instanceof ApiError && error.status === 401}<a
-          class="underline"
+      {#if error instanceof ApiError && error.status === 401}<Link
           href={signInWithReturn('/build')}
           rel="noopener noreferrer"
           target="_blank"
         >
           Sign in
-        </a>{/if}
+        </Link>{/if}
     </p>{/if}{/snippet}
 <div class="space-y-2 pb-24 lg:space-y-5 lg:pb-0">
   <AlterEgoPreload identities={hero.identities}></AlterEgoPreload>
@@ -428,14 +429,13 @@
           >
             <header>
               <h2>{hero.name}</h2>
-              <Button
-                aria-label="Close identity"
-                class="mc-icon"
-                variant="secondary"
+              <IconButton
+                class="ob-inline-icon"
+                label="Close identity"
                 onclick={() => (identityDrawerOpen = false)}
               >
-                <X class="size-4"></X>
-              </Button>
+                <X class="size-4" />
+              </IconButton>
             </header>
             <div class="p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{@render identity()}</div>
           </div>

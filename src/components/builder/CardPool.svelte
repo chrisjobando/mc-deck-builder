@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Button, Notice, RadioGroup, Switch } from '@chrisjobando/obando-ui/svelte';
-  import { Layers, Search, SlidersHorizontal } from '@lucide/svelte';
+  import { Button, Notice, RadioGroup, SearchField, Switch } from '@chrisjobando/obando-ui/svelte';
+  import { Layers, SlidersHorizontal } from '@lucide/svelte';
   import { prefersReducedMotion } from 'svelte/motion';
 
   import CardPeek from '@/components/builder/CardPeek.svelte';
@@ -295,20 +295,14 @@
     </div>
     <div class="space-y-2 [&_button]:scroll-mt-48 [&_input]:scroll-mt-48">
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <label class="ob-field relative block min-w-0 flex-1 basis-36">
-          <Search
-            aria-hidden="true"
-            class="absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground"
-          ></Search>
-          <input
-            aria-label="Search the card pool by name, trait or text"
-            class="ob-control pl-10 placeholder:text-[0.8125rem] @xl:placeholder:text-base"
-            oninput={(e) => updateFilters({ query: e.currentTarget.value })}
-            placeholder="Search name, trait or text…"
-            type="search"
-            value={filters.query}
+        <div class="min-w-0 flex-1 basis-44 [&_label]:sr-only">
+          <SearchField
+            label="Search the card pool by name, trait or text"
+            class="placeholder:text-[0.8125rem] @xl:placeholder:text-base"
+            bind:value={() => filters.query, (query: string) => updateFilters({ query })}
+            placeholder="Name, trait or text…"
           />
-        </label>
+        </div>
         <Button
           aria-controls={filterId}
           aria-expanded={expanded}

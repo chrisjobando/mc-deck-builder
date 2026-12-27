@@ -1,6 +1,11 @@
 <script lang="ts">
-  import { Button, Dialog, SelectableRow, Switch } from '@chrisjobando/obando-ui/svelte';
-  import { Search } from '@lucide/svelte';
+  import {
+    Button,
+    Dialog,
+    SearchField,
+    SelectableRow,
+    Switch,
+  } from '@chrisjobando/obando-ui/svelte';
 
   import { draftAction } from '@/components/sessions/requests';
   import { dialogInteractions } from '@/components/ui/dialogInteractions';
@@ -59,20 +64,9 @@
     {/if}
   </p>
   <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-    <label class="ob-field relative block min-w-0 flex-1 basis-56">
-      <Search
-        aria-hidden="true"
-        class="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-      />
-      <input
-        aria-label="Search heroes"
-        class="ob-control pl-10"
-        oninput={(e) => (query = e.currentTarget.value)}
-        placeholder="Hero or alter-ego"
-        type="search"
-        value={query}
-      />
-    </label>
+    <div class="min-w-0 flex-1 basis-56 [&_label]:sr-only">
+      <SearchField label="Search heroes" bind:value={query} placeholder="Hero or alter-ego" />
+    </div>
     <Switch label="Shared collection only" bind:checked={ownedOnly} />
   </div>
   <div class="grid min-h-32 gap-2 overflow-y-auto overscroll-contain p-1 sm:grid-cols-2">

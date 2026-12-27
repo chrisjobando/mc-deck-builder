@@ -1,17 +1,19 @@
 <script lang="ts">
   import { selectionMotion } from '@chrisjobando/obando-ui/refined';
   import {
+    Badge,
     Button,
     Dialog,
+    Link,
+    LinkCard,
     Notice,
     RadioGroup,
+    SearchField,
     Select,
     TextField,
   } from '@chrisjobando/obando-ui/svelte';
   import { ChevronDown, ChevronRight, ChevronUp, UsersRound } from '@lucide/svelte';
-  import { onMount } from 'svelte';
 
-  import { archivedCampaigns } from '@/components/games/preferences';
   import { guardDialog } from '@/components/sessions/dialogGuard';
   import LobbyError from '@/components/sessions/LobbyError.svelte';
   import LobbyForm from '@/components/sessions/LobbyForm.svelte';
@@ -47,25 +49,16 @@
     userId,
   }: Props = $props();
 
-  let archived = $state.raw<Set<string> | null>();
   let browsing = $state(false);
   let busy = $state(false);
   let launch = $derived(newSession);
-  const campaigns = $derived(allCampaigns.filter((c) => c.next));
-  const campaign = $derived(campaigns.find((c) => c.id === launch));
+  // A direct launch from campaign progress can still target an archived campaign.
+  const campaign = $derived(allCampaigns.find((c) => c.id === launch && c.next));
+  const campaigns = $derived(allCampaigns.filter((c) => c.next && !c.archived));
   let code = $derived(initialCode?.trim().toUpperCase() ?? '');
   let createdCode = $state('');
   let error = $state<Error | null>(null);
   const id = $props.id();
-
-  // Archiving is local to this viewer's browser. Don't flash archived runs during hydration.
-  onMount(() => {
-    try {
-      archived = archivedCampaigns(userId);
-    } catch {
-      archived = null;
-    }
-  });
 
   async function join(event: SubmitEvent & { currentTarget: EventTarget & HTMLFormElement }) {
     event.preventDefault();
@@ -154,9 +147,7 @@
     return code ? (villains.get(code) ?? code) : 'No villain selected';
   }
 
-  const visibleCampaigns = $derived(
-    browsing ? [] : campaigns.filter((c) => archived && !archived.has(c.id))
-  );
+  const visibleCampaigns = $derived(browsing ? [] : campaigns);
   const visibleRooms = $derived(
     rooms.filter((room) =>
       browsing
@@ -192,15 +183,15 @@
 {#if setupError && createdCode && !setupOpen}
   <Notice kind="error">
     {setupError.message}
-    <a class="underline" href={resolve('/sessions/[code]', { code: createdCode })}>
+    <Link href={resolve('/sessions/[code]', { code: createdCode })}>
       Continue in session {createdCode}
-    </a>
+    </Link>
   </Notice>
 {/if}
 {#if launch && !campaign}
   <Notice kind="error">
     This campaign is complete or unavailable.
-    <a class="underline" href={resolve('/games?campaigns')}>View campaigns</a>
+    <Link href={resolve('/games?campaigns')}>View campaigns</Link>
   </Notice>
 {/if}
 
@@ -237,9 +228,9 @@
       {/if}
     </div>
     {#if pending}
-      <p class="ob-notice" role="status">
+      <Notice>
         Waiting for the host to approve {pending.name} · {pending.hero}. Check approval to enter.
-      </p>
+      </Notice>
     {:else if seats.length}
       <RadioGroup
         aria-describedby="{id}-seat-hint"
@@ -294,11 +285,10 @@
   <div class="space-y-3" id="{id}-games">
     {#if browsing}
       <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_14rem]">
-        <TextField
+        <SearchField
           id="{id}-search"
           label="Search sessions"
           placeholder="Name, code or villain"
-          type="search"
           bind:value={query}
         />
         <Select
@@ -327,66 +317,50 @@
           </button>
         {/if}
       </div>
-    {:else if archived === null && campaigns.length}
-      <Notice>
-        Could not read the archive in this browser. Open All campaigns to see your campaigns.
-      </Notice>
     {/if}
     {#if visibleRooms.length || visibleCampaigns.length}
-      <ul class="divide-y rounded-2xl border bg-card">
+      <ul class="space-y-3">
         {#each visibleRooms as room (room.inviteCode)}
           {const solo = $derived(
             room._count.participants === 1 &&
               (room.status === 'building' || room.status === 'completed')
           )}
           <li>
-            <a
-              class="group flex items-center gap-3 rounded-lg px-4 py-3 hover:bg-muted"
-              href={resolve('/sessions/[code]', { code: room.inviteCode })}
-            >
-              <div class="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                <div class="flex flex-wrap items-center gap-x-2">
-                  <strong class="group-hover:text-ring">{room.name}</strong>
-                  {#if !solo && room.hostId === userId}<span class="mc-badge">Host</span>{/if}
-                </div>
-                <p class="text-sm text-muted-foreground">
-                  {STATUS_LABEL[room.status]} · {room.villain}
-                </p>
-              </div>
-              <span class="flex items-center gap-1 text-sm tabular-nums">
-                {#if solo}
-                  Solo
-                {:else}
-                  <UsersRound aria-hidden="true" class="size-4" />
-                  <span class="sr-only">Players:</span>
-                  {room._count.participants}/{MAX_PLAYERS}
-                {/if}
+            <LinkCard href={resolve('/sessions/[code]', { code: room.inviteCode })}>
+              <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <strong>{room.name}</strong>
+                {#if !solo && room.hostId === userId}<Badge label="Host" />{/if}
               </span>
-              <ChevronRight aria-hidden="true" class="size-4 shrink-0 text-ring" />
-            </a>
+              <span class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <span>{STATUS_LABEL[room.status]} · {room.villain}</span>
+                <span class="flex items-center gap-1 tabular-nums">
+                  {#if solo}
+                    Solo
+                  {:else}
+                    <UsersRound aria-hidden="true" class="size-4" />
+                    <span class="sr-only">Players:</span>
+                    {room._count.participants}/{MAX_PLAYERS}
+                  {/if}
+                </span>
+              </span>
+            </LinkCard>
           </li>
         {/each}
         {#each visibleCampaigns as run (run.id)}
           <li>
-            <a
-              class="group flex items-center gap-3 rounded-lg px-4 py-3 hover:bg-muted"
-              href={resolve(`/games?campaign=${encodeURIComponent(run.id)}`)}
-            >
-              <div class="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                <strong class="group-hover:text-ring">{run.name}</strong>
-                <p class="text-sm text-muted-foreground">
-                  Campaign · Next: {villainName(run.next)}
-                </p>
-              </div>
-              <span class="text-sm tabular-nums">{run.wins}/{run.scenarios.length} won</span>
-              <ChevronRight aria-hidden="true" class="size-4 shrink-0 text-ring" />
-            </a>
+            <LinkCard href={resolve(`/games?campaign=${encodeURIComponent(run.id)}`)}>
+              <strong>{run.name}</strong>
+              <span class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <span>Campaign · Next: {villainName(run.next)}</span>
+                <span class="tabular-nums">{run.wins}/{run.scenarios.length} won</span>
+              </span>
+            </LinkCard>
           </li>
         {/each}
       </ul>
     {:else if browsing}
       <p class="text-sm text-muted-foreground">No matching sessions. Try another name or stage.</p>
-    {:else if !campaigns.length || archived}
+    {:else}
       <p class="text-sm text-muted-foreground">No sessions or campaigns in progress.</p>
     {/if}
   </div>

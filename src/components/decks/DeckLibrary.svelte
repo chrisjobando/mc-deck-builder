@@ -1,6 +1,6 @@
 <script lang="ts">
   import { selectionMotion } from '@chrisjobando/obando-ui/refined';
-  import { Button, Select } from '@chrisjobando/obando-ui/svelte';
+  import { Button, SearchField, Select } from '@chrisjobando/obando-ui/svelte';
   import { ArrowDownToLine, CircleCheck, Globe, Layers, Lock, Pencil, Plus } from '@lucide/svelte';
   import { tick, untrack } from 'svelte';
 
@@ -34,7 +34,7 @@
   let deleted = $state('');
   let heading: HTMLHeadingElement;
   let importer: HTMLDivElement;
-  let search = $state<HTMLInputElement>();
+  const searchId = $props.id();
   let list = $state<HTMLUListElement>();
   const heroes = $derived(
     [...new Set(items.map(({ hero }) => hero))].sort((a, b) => a.localeCompare(b, 'en'))
@@ -91,16 +91,14 @@
       class="grid grid-cols-2 items-end gap-3 sm:grid-cols-[2fr_1fr_1fr_auto]"
       role="search"
     >
-      <label class="ob-field col-span-2 min-w-0 sm:col-span-1">
-        <span>Deck name</span><input
-          class="ob-control"
-          oninput={(event) => updateFilters({ query: event.currentTarget.value })}
+      <div class="col-span-2 min-w-0 sm:col-span-1">
+        <SearchField
+          id={searchId}
+          label="Deck name"
+          bind:value={() => filters.query, (query: string) => updateFilters({ query })}
           placeholder="Search decks…"
-          bind:this={search}
-          type="search"
-          value={filters.query}
         />
-      </label>
+      </div>
       <Select
         {@attach selectionMotion}
         label="Hero"
@@ -127,7 +125,7 @@
         disabled={!filters.hero && !filters.query && !filters.status}
         onclick={() => {
           updateFilters(EMPTY_FILTERS);
-          search?.focus();
+          document.getElementById(searchId)?.focus();
         }}
         type="button"
       >

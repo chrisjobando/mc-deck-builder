@@ -2,6 +2,7 @@
   import { selectionMotion } from '@chrisjobando/obando-ui/refined';
   import {
     Button,
+    IconButton,
     RadioGroup,
     ReorderableList,
     Select,
@@ -124,15 +125,14 @@
         {#snippet itemContent(item, i)}
           <div class="flex items-center justify-between">
             <span class="min-w-0 py-1">{i + 1}. {item.label}</span>
-            <button
-              aria-label={`Remove ${item.label}`}
-              class="mc-action w-11 shrink-0 justify-center"
+            <IconButton
+              class="ob-inline-icon text-ring"
               id={`${id}-remove-${item.id}`}
+              label={`Remove ${item.label}`}
               onclick={() => removeScenario(i)}
-              type="button"
             >
-              <X aria-hidden="true" class="size-4" />
-            </button>
+              <X class="size-4" />
+            </IconButton>
           </div>
         {/snippet}
       </ReorderableList>

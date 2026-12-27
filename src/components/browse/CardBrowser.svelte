@@ -1,7 +1,14 @@
 <script lang="ts">
   import { selectionMotion } from '@chrisjobando/obando-ui/refined';
-  import { Button, Checkbox, Drawer, Dropdown, Switch } from '@chrisjobando/obando-ui/svelte';
-  import { Columns2, Search, SlidersHorizontal, X } from '@lucide/svelte';
+  import {
+    Button,
+    Checkbox,
+    Drawer,
+    Dropdown,
+    SearchField,
+    Switch,
+  } from '@chrisjobando/obando-ui/svelte';
+  import { Columns2, SlidersHorizontal, X } from '@lucide/svelte';
   import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
 
@@ -121,9 +128,10 @@
       </Button>{/each}
   </div>
 {/snippet}
-{#snippet packChoices()}
+{#snippet packChoices(onEscape?: () => void)}
   {#key packReset}<PackChoices
       onChange={(packs) => browse.change({ packs })}
+      {onEscape}
       options={packOptions}
       selected={filters.packs}
     />{/key}
@@ -170,19 +178,13 @@
     class={cn('ob-surface mc-panel relative grid gap-4 p-3 sm:p-4', openFilter && 'z-50')}
   >
     <div class="flex items-center gap-3">
-      <label class="ob-field relative block min-w-0 flex-1">
-        <Search
-          aria-hidden="true"
-          class="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground"
-        /><input
-          aria-label="Search cards by name, trait or text"
-          class="ob-control pl-10 placeholder:text-muted-foreground"
-          oninput={(event) => browse.change({ search: event.currentTarget.value })}
+      <div class="min-w-0 flex-1 [&_label]:sr-only">
+        <SearchField
+          label="Search cards by name, trait or text"
+          bind:value={() => filters.search, (search: string) => browse.change({ search })}
           placeholder="Search"
-          type="search"
-          value={filters.search}
         />
-      </label>
+      </div>
       <div
         class="hidden items-center gap-3 @2xl:flex"
         bind:clientWidth={
@@ -224,9 +226,17 @@
                 )}
               />
             {/snippet}
-            <div {@attach openFilter === label && focusFilter}>
-              {#if label === 'Type'}{@render typeChoices()}{:else if label === 'Cost'}{@render costChoices()}{:else}{@render packChoices()}{/if}
-            </div>
+            {#snippet children(close)}
+              <div {@attach openFilter === label && focusFilter}>
+                {#if label === 'Type'}
+                  {@render typeChoices()}
+                {:else if label === 'Cost'}
+                  {@render costChoices()}
+                {:else}
+                  {@render packChoices(close)}
+                {/if}
+              </div>
+            {/snippet}
           </Dropdown>
         {/each}
       </div>

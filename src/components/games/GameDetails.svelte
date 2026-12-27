@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { Button } from '@chrisjobando/obando-ui/svelte';
-  import { Dialog } from '@chrisjobando/obando-ui/svelte';
+  import { Button, Dialog, Link } from '@chrisjobando/obando-ui/svelte';
   import { Trash2 } from '@lucide/svelte';
 
   import AspectChip from '@/components/cards/AspectChip.svelte';
@@ -70,9 +69,9 @@
 <div class="space-y-3 pb-4 text-sm [overflow-wrap:anywhere]">
   {#if game.campaignId}<p>
       Campaign:
-      <a class="underline" href={resolve(`/games?campaign=${encodeURIComponent(game.campaignId)}`)}>
+      <Link href={resolve(`/games?campaign=${encodeURIComponent(game.campaignId)}`)}>
         {game.campaignName}
-      </a>
+      </Link>
     </p>{/if}
   {#if game.sessionName}<p>Session: {game.sessionName}</p>{/if}
   {#if game.moduleNames.length > 0}<p>Encounter sets: {game.moduleNames.join(', ')}</p>{/if}

@@ -6,17 +6,12 @@ export type GameResult = SavedResult | RemovedResult;
 export type RemovedResult = { campaignId?: string; kind: 'removed' };
 export type SavedResult = Pick<GameInput, 'campaignId' | 'villainSetCode' | 'won'>;
 
-export function archiveCampaign(viewer: string, id: string, archive: boolean) {
-  const ids = archivedCampaigns(viewer);
-  if (archive) ids.add(id);
-  else ids.delete(id);
-  localStorage.setItem(`mc:campaign-archive:${viewer}`, JSON.stringify([...ids]));
-  return ids;
-}
-
+// Read only to offer the owner an import of this browser's pre-sync choices.
 export function archivedCampaigns(viewer: string) {
   const ids: unknown = JSON.parse(localStorage.getItem(`mc:campaign-archive:${viewer}`) ?? '[]');
-  return new Set<string>(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []);
+  if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string'))
+    throw new Error('Invalid campaign archive in this browser.');
+  return new Set<string>(ids);
 }
 
 export function consumeResult(viewer: string): GameResult | undefined {
@@ -50,6 +45,10 @@ export function consumeResult(viewer: string): GameResult | undefined {
   } catch {
     // Storage is optional; don't replay results from history.
   }
+}
+
+export function dismissCampaignArchives(viewer: string) {
+  localStorage.removeItem(`mc:campaign-archive:${viewer}`);
 }
 
 export function rememberResult(viewer: string, result: GameResult) {

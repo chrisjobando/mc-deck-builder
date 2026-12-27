@@ -1,6 +1,5 @@
 @import 'tailwindcss';
 @import '@chrisjobando/obando-ui/style.css' layer(components);
-@import '@chrisjobando/obando-ui/refined.css' layer(components);
 
 @custom-variant dark (&:where(.dark, .dark *));
 

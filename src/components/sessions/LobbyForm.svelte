@@ -1,6 +1,13 @@
 <script lang="ts">
   import { selectionMotion } from '@chrisjobando/obando-ui/refined';
-  import { Button, Checkbox, RadioGroup, Select, TextField } from '@chrisjobando/obando-ui/svelte';
+  import {
+    Button,
+    Checkbox,
+    IconButton,
+    RadioGroup,
+    Select,
+    TextField,
+  } from '@chrisjobando/obando-ui/svelte';
   import { ArrowLeft, ArrowRight, Plus, UserRoundPlus, X } from '@lucide/svelte';
   import { onMount, tick, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
@@ -334,14 +341,13 @@
               bind:value={seat.name}
             />
           </div>
-          <Button
-            aria-label={`Remove seat ${i + 2}`}
-            class="mc-icon mt-7"
+          <IconButton
+            class="ob-inline-icon mt-7"
+            label={`Remove seat ${i + 2}`}
             onclick={() => removeSeat(i)}
-            variant="secondary"
           >
-            <X aria-hidden="true" class="size-4" />
-          </Button>
+            <X class="size-4" />
+          </IconButton>
         </div>
       {/each}
       {#if canAddSeat}

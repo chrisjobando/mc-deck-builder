@@ -1,6 +1,6 @@
 <script lang="ts">
   import { selectionMotion } from '@chrisjobando/obando-ui/refined';
-  import { RadioGroup } from '@chrisjobando/obando-ui/svelte';
+  import { RadioGroup, Select } from '@chrisjobando/obando-ui/svelte';
   import { Plus, X } from '@lucide/svelte';
   import { onMount, untrack } from 'svelte';
 
@@ -12,6 +12,8 @@
   import { SELECTABLE_ASPECTS } from '@/lib/deckRules';
   import { gameLineup, gameSource } from '@/lib/games';
   import { MAX_PLAYERS } from '@/lib/sessionConstants';
+
+  import type { SelectOption, SelectOptionGroup } from '@chrisjobando/obando-ui/svelte';
 
   import type { Campaign } from '@/lib/campaigns';
   import type { GameInput, GameOptions, GamePick, GameRematch } from '@/lib/games';
@@ -46,6 +48,30 @@
     )
   );
   let source = $state(untrack(() => initialSource));
+  let sourceOptions = $derived.by(() => {
+    const items: (SelectOption | SelectOptionGroup)[] = [
+      { value: 'manual', label: 'Manual entry' },
+    ];
+    if (decks.length) {
+      items.push({
+        label: 'My decks',
+        options: decks.map((d) => ({
+          value: `deck:${d.id}`,
+          label: `${d.name} · ${heroes.find((h) => h.id === d.heroCardId)?.name ?? ''} · ${d.aspects.join(' / ')}`,
+        })),
+      });
+    }
+    if (sessions.length) {
+      items.push({
+        label: 'Completed sessions',
+        options: sessions.map((s) => ({
+          value: `session:${s.code}`,
+          label: `${s.name} · ${s.code}`,
+        })),
+      });
+    }
+    return items;
+  });
   let selection = $state('');
   let next = $state(false);
   let error: Error | null = $state(null);
@@ -71,7 +97,8 @@
   );
   let available = $derived(
     campaigns.filter(
-      (c) => c.next && (!session?.villainSetCode || c.next === session.villainSetCode)
+      (c) =>
+        !c.archived && c.next && (!session?.villainSetCode || c.next === session.villainSetCode)
     )
   );
   let lineup = $derived(
@@ -141,35 +168,20 @@
       : undefined}
     {session}
   >
-    <label class="ob-field">
-      <span>Played with</span>
-      <select
-        {@attach selectionMotion}
-        class="ob-control"
-        bind:value={
-          () => source,
-          (value: string) => {
-            const room = sessions.find((s) => value === `session:${s.code}`);
-            if (room?.campaignId || (room?.villainSetCode && room.villainSetCode !== current?.next))
-              selection = '';
-            source = value;
-          }
+    <Select
+      {@attach selectionMotion}
+      label="Played with"
+      options={sourceOptions}
+      bind:value={
+        () => source,
+        (value: string) => {
+          const room = sessions.find((s) => value === `session:${s.code}`);
+          if (room?.campaignId || (room?.villainSetCode && room.villainSetCode !== current?.next))
+            selection = '';
+          source = value;
         }
-      >
-        <option value="manual">Manual entry</option>
-        {#if !!decks.length}<optgroup label="My decks">
-            {#each decks as d (d.id)}<option value={`deck:${d.id}`}>
-                {d.name} · {heroes.find((h) => h.id === d.heroCardId)?.name} ·
-                {d.aspects.join(' / ')}
-              </option>{/each}
-          </optgroup>{/if}
-        {#if !!sessions.length}<optgroup label="Completed sessions">
-            {#each sessions as s (s.code)}<option value={`session:${s.code}`}>
-                {s.name} · {s.code}
-              </option>{/each}
-          </optgroup>{/if}
-      </select>
-    </label>
+      }
+    />
     {#if campaign || linked}<p class="text-sm [overflow-wrap:anywhere]">
         {#if current}{`${current.name} · ${options.sets.find((s) => s.setCode === current.next)?.setName}`}{:else}This
           campaign has moved past this scenario. This result will be logged as a standalone game.{/if}

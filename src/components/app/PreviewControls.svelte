@@ -140,7 +140,7 @@
 
 <aside
   aria-labelledby="local-preview-heading"
-  class="grid grid-cols-1 items-center gap-x-4 gap-y-1 border-b border-border bg-card px-2 py-1 text-sm min-[24rem]:px-3 sm:grid-cols-2 sm:px-4 lg:grid-cols-[auto_auto_minmax(0,1fr)]"
+  class="grid w-full grid-cols-1 items-center gap-x-4 gap-y-1 text-sm sm:grid-cols-2 lg:grid-cols-[auto_auto_minmax(0,1fr)]"
   data-preview-controls
 >
   <div class="flex min-w-0 items-center gap-3 lg:gap-4">

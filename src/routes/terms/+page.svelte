@@ -1,3 +1,7 @@
+<script lang="ts">
+  import { Link } from '@chrisjobando/obando-ui/svelte';
+</script>
+
 <svelte:head><title>Terms of use · MC Deckbuilder</title></svelte:head>
 
 <article class="mx-auto max-w-3xl space-y-8 leading-relaxed">
@@ -21,18 +25,16 @@
   </p>
   <p>
     Google and Discord sign-in are optional ways to authenticate. Each provider operates under its
-    own terms. See the <a class="font-semibold text-ring underline" href="/privacy">
-      Privacy policy
-    </a>
+    own terms. See the <Link class="font-semibold" href="/privacy">Privacy policy</Link>
     for information about data handled by this app.
   </p>
   <p>
     For support or privacy questions, email
-    <a
-      class="font-semibold text-ring underline [overflow-wrap:anywhere]"
+    <Link
+      class="font-semibold [overflow-wrap:anywhere]"
       href="mailto:obando-app-support@googlegroups.com"
     >
       obando-app-support@googlegroups.com
-    </a>. Do not send passwords, recovery codes or authentication tokens.
+    </Link>. Do not send passwords, recovery codes or authentication tokens.
   </p>
 </article>

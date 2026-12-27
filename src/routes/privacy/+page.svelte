@@ -1,3 +1,7 @@
+<script lang="ts">
+  import { Link } from '@chrisjobando/obando-ui/svelte';
+</script>
+
 <svelte:head>
   <title>Privacy policy · MC Deckbuilder</title><meta
     name="description"
@@ -8,18 +12,14 @@
   <header class="space-y-3">
     <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Privacy policy</h1>
     <p class="text-sm text-muted-foreground">
-      Last updated: <time datetime="2026-12-26">December 26, 2026</time>
+      Last updated: <time datetime="2026-12-27">December 27, 2026</time>
     </p>
     <p>
       MC Deckbuilder is an independent Marvel Champions deck-building app maintained by
-      <a
-        class="font-semibold text-ring underline"
-        href="https://github.com/chrisjobando"
-        target="_top"
-      >
+      <Link class="font-semibold" href="https://github.com/chrisjobando" target="_top">
         chrisjobando
-      </a>. This policy explains what the app handles when you browse cards, sign in, save decks or
-      play with a group.
+      </Link>. This policy explains what the app handles when you browse cards, sign in, save decks
+      or play with a group.
     </p>
   </header>
 
@@ -39,8 +39,8 @@
       </li>
       <li>
         <strong>Your saved content:</strong> decks, sideboards, descriptions, strategy notes, selected
-        products in your collection, game results and notes, campaign progress, and creation or update
-        times.
+        products in your collection, game results and notes, campaign names, progress and archive status,
+        and creation or update times.
       </li>
       <li>
         <strong>Multiplayer:</strong> session names and invite codes, membership, seat names, hero and
@@ -119,6 +119,8 @@
         or on the server, and a route pattern instead of the actual page address. They exclude raw error
         text, email addresses, authentication tokens, invite codes, form data and saved content. When
         your browser sends a report directly, Sentry also receives your IP address and browser details.
+        We configure Sentry to remove IP addresses and any location inferred from them before storing
+        error reports.
       </li>
       <li>
         <strong>MarvelCDB and image hosts:</strong> importing a MarvelCDB link or ID makes a server-side
@@ -139,10 +141,15 @@
       and sign-in verification cookies.
     </p>
     <p>
-      Local storage remembers your theme, accepted or dismissed card suggestions and which campaigns
-      you have hidden on this browser. Session storage briefly remembers a newly saved game result
-      when moving between pages. Some preferences are keyed to your account but remain in this
-      browser. Signing out does not clear all these preferences.
+      Local storage remembers your theme and accepted or dismissed card suggestions. Session storage
+      briefly remembers a newly saved game result when moving between pages. Some preferences are
+      keyed to your account but remain in this browser. Signing out does not clear all these
+      preferences.
+    </p>
+    <p>
+      Older versions kept a list of campaigns you hid in this browser. In All campaigns, you can
+      sync matching entries to your account or discard the old list. Nothing is imported unless you
+      choose to sync, and campaigns you’ve restored stay visible.
     </p>
     <p>
       You can clear the site's cookies and storage in your browser settings. This can sign you out
@@ -154,17 +161,22 @@
   <section aria-labelledby="controls" class="space-y-3">
     <h2 class="text-xl font-semibold" id="controls">Your controls and data retention</h2>
     <p>
-      In <a class="font-semibold text-ring underline" href="/profile">Profile &amp; settings</a>,
-      you can change your display name, choose initials instead of your sign-in photo, change your
-      password and reset local suggestion preferences. You can edit your collection, make decks
-      private, and delete decks or game results you recorded using their respective screens.
+      In <Link class="font-semibold" href="/profile">Profile &amp; settings</Link>, you can change
+      your display name, choose initials instead of your sign-in photo, change your password and
+      reset local suggestion preferences. You can edit your collection, make decks private, and
+      delete decks or game results you recorded using their respective screens.
+    </p>
+    <p>
+      You can rename, archive, restore or delete your campaigns. Archiving and restoring apply
+      across devices signed in to your account. Deleting a campaign permanently removes its progress
+      but keeps the logged games and sessions. They’re no longer linked to the campaign.
     </p>
     <p>
       Saved information remains until removed through available controls or maintenance; the app
-      does not automatically expire inactive accounts or saved content. Hiding a campaign is a
-      browser preference, not deletion. Deleting a shared game removes that result from everyone's
-      history, but does not delete their decks. Provider logs and backups follow the providers' own
-      retention settings and may outlast removal from the live app.
+      does not automatically expire inactive accounts or saved content. Deleting a shared game
+      removes that result from everyone's history, but does not delete their decks. Provider logs
+      and backups follow the providers' own retention settings and may outlast removal from the live
+      app.
     </p>
     <p>
       The app currently has no self-service account-deletion control. Signing out, clearing browser
@@ -173,13 +185,13 @@
     </p>
     <p>
       Privacy and account-data questions can be sent to
-      <a
-        class="font-semibold text-ring underline [overflow-wrap:anywhere]"
+      <Link
+        class="font-semibold [overflow-wrap:anywhere]"
         href="mailto:obando-app-support@googlegroups.com"
       >
         obando-app-support@googlegroups.com
-      </a>. Do not send passwords, recovery codes or authentication tokens. Contacting support does
-      not automatically delete your account or shared content.
+      </Link>. Do not send passwords, recovery codes or authentication tokens. Contacting support
+      does not automatically delete your account or shared content.
     </p>
   </section>
 

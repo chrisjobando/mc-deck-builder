@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Link } from '@chrisjobando/obando-ui/svelte';
   import { untrack } from 'svelte';
 
   import DeckBuilder from '@/components/builder/DeckBuilder.svelte';
@@ -68,9 +69,9 @@
     role="alert"
   >
     This seat has changed.
-    <a class="underline" href={resolve('/sessions/[code]', { code: session.inviteCode })}>
+    <Link href={resolve('/sessions/[code]', { code: session.inviteCode })}>
       Return to the lobby
-    </a>
+    </Link>
   </p>{:else}<div class="space-y-3">
     {#if error}<LobbyError {error} />{/if}
     {#if recap && !closed && !error}<p
@@ -81,9 +82,9 @@
       </p>{/if}
     {#if closed}<p class="ob-notice" role="status">
         Building is closed. New changes can’t be saved until the host reopens it.
-        <a class="underline" href={resolve('/sessions/[code]', { code: session.inviteCode })}>
+        <Link href={resolve('/sessions/[code]', { code: session.inviteCode })}>
           Return to the lobby
-        </a>
+        </Link>
       </p>{/if}
     <DeckBuilder
       {...builder}
