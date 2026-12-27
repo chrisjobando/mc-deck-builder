@@ -1,3 +1,5 @@
+import { tick } from 'svelte';
+
 export function dialogInteractions(
   node: HTMLElement,
   options: { beforeClose?: () => void; swipeDown?: boolean } = {}
@@ -90,4 +92,23 @@ export function dialogInteractions(
 
 export function drawerInteractions(node: HTMLElement) {
   return dialogInteractions(node, { swipeDown: true });
+}
+
+export async function focusStep(headingId: string, animate = false) {
+  await tick();
+  const heading = document.getElementById(headingId);
+  const dialog = heading?.closest('dialog[open]');
+  if (!heading || !dialog) return;
+  dialog.scrollTop = 0;
+  const body = dialog.querySelector<HTMLElement>('.mc-step-body');
+  if (body) body.scrollTop = 0;
+  heading.focus({ preventScroll: true });
+
+  // Only Next/Back opt in. Reversing hides the old fieldset and cancels its animation.
+  if (!animate) return;
+  const incoming = body?.querySelector(':scope > fieldset:not([hidden])');
+  if (!incoming?.getAnimations) return;
+  incoming.classList.add('mc-step-enter');
+  await Promise.allSettled(incoming.getAnimations().map((animation) => animation.finished));
+  incoming.classList.remove('mc-step-enter');
 }

@@ -52,7 +52,11 @@
   {#if current}Change hero{:else}Choose hero{/if}
 </Button><Dialog bind:open title="Choose your hero">
   <p {@attach dialogInteractions}>
-    Teammates see your pick right away. Only locking in reserves it.
+    {#if session.participants.length > 1}
+      Everyone can see your pick. Only a confirmed reservation holds the hero.
+    {:else}
+      Choose a hero here, then select your aspects and confirm the reservation.
+    {/if}
   </p>
   <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
     <label class="ob-field relative block min-w-0 flex-1 basis-56">
@@ -104,7 +108,7 @@
               {hero.aliases[0] ?? hero.packName}
             </span>
             {#if other}<span class="block text-xs font-semibold text-ring">
-                {#if taken}Locked{:else}Picked{/if} by {other.userName || 'teammate'}
+                {#if taken}Reserved{:else}Picked{/if} by {other.userName || 'teammate'}
               </span>{/if}
             {#if !owned}<span class="block text-xs text-muted-foreground">
                 Outside collection

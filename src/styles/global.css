@@ -105,6 +105,56 @@
     margin: auto;
   }
 
+  /* Session setup and Log game grow down from the same inset, not out from the center. */
+  .ob-dialog[data-placement='center']:has(> .mc-step-dialog) {
+    --mc-step-inset: max(5dvh, env(safe-area-inset-top), env(safe-area-inset-bottom));
+    --ob-dialog-entry: none;
+    inset-block: var(--mc-step-inset) auto;
+    margin-block: 0;
+    max-height: calc(100dvh - 2 * var(--mc-step-inset));
+    flex-direction: column;
+  }
+  .ob-dialog[open]:has(> .mc-step-dialog) {
+    display: flex;
+  }
+  .ob-dialog:has(> .mc-step-dialog) > .ob-dialog-heading {
+    flex: none;
+  }
+  .mc-step-dialog,
+  .mc-step-dialog > form {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    gap: var(--ob-space-4);
+  }
+  .mc-step-body {
+    /* At extreme zoom, keep at least one control reachable and let the dialog scroll. */
+    min-height: 4rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    /* Leave room for focus rings inside the scrollport. */
+    margin: calc(-1 * var(--ob-space-2));
+    padding: var(--ob-space-2);
+  }
+  @media (max-height: 32rem) {
+    .ob-dialog:has(> .mc-step-dialog) {
+      padding-block: var(--ob-space-2);
+    }
+    .ob-dialog:has(> .mc-step-dialog) > .ob-dialog-heading {
+      margin-bottom: var(--ob-space-2);
+    }
+    .mc-step-dialog,
+    .mc-step-dialog > form {
+      gap: var(--ob-space-2);
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .mc-step-body > .mc-step-enter {
+      animation: mc-step-enter var(--ob-menu) var(--ob-ease);
+    }
+  }
+
   /* Keep repeated add/remove taps precise; only the number should travel. */
   .ob-button.mc-icon {
     --ob-face-x: 0px;
@@ -569,6 +619,11 @@
 @keyframes mc-appear {
   from {
     opacity: 0;
+  }
+}
+@keyframes mc-step-enter {
+  from {
+    opacity: 0.7;
   }
 }
 @keyframes mc-card-swap {

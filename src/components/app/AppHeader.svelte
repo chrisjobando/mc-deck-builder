@@ -13,13 +13,15 @@
     currentPath: string;
     user: { email: string; image: string | null; isAdmin: boolean; name: string | null } | null;
   } = $props();
-  const currentRoot = $derived(currentPath.match(/^\/[^/?#]*/)?.[0] ?? '/');
+  const currentRoot = $derived.by(() => {
+    const root = currentPath.match(/^\/[^/?#]*/)?.[0] ?? '/';
+    return root === '/sessions' ? '/games' : root;
+  });
   const navItems = [
     { href: '/heroes', label: 'Heroes' },
     { href: '/browse', label: 'Browse' },
     { href: '/build', label: 'Build' },
     { href: '/decks', label: 'Decks' },
-    { href: '/sessions', label: 'Multiplayer' },
     { href: '/games', label: 'Games' },
   ];
 </script>

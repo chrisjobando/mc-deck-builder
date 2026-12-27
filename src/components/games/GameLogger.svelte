@@ -77,7 +77,7 @@
 
 {@render children(() => setOpen(true))}
 <Dialog bind:open={() => open, setOpen} {oncancel} {onclose} title="Log game">
-  <div class="space-y-4" {@attach dialogInteractions}>
+  <div class="mc-step-dialog" {@attach dialogInteractions}>
     {#if options && !unavailable && !stale}<GameForm
         busy={saving}
         campaign={campaign ?? undefined}

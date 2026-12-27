@@ -3,13 +3,14 @@ import { isRecord } from '@/lib/deckInput';
 import { isDeckJson } from '@/lib/deckRules';
 import { isMode } from '@/lib/lobby';
 import { kitHeroes } from '@/lib/sessionBuild';
-import { inviteCode, STATUS_LABEL } from '@/lib/sessionConstants';
+import { inviteCode, sessionBuildUrl, STATUS_LABEL } from '@/lib/sessionConstants';
 
 import type { SaveDeck } from '@/components/builder/useDeckBuilder';
 import type { CampaignDraft } from '@/lib/campaigns';
 import type { SessionStatus } from '@/lib/db';
+import type { GamePick } from '@/lib/games';
 import type { DraftPick } from '@/lib/heroDraft';
-import type { LobbySettings } from '@/lib/lobby';
+import type { LobbySettings, SessionOptions } from '@/lib/lobby';
 import type { LobbySnapshot } from '@/lib/sessions';
 
 export type LobbyView = 'builder' | 'lobby';
@@ -35,6 +36,12 @@ type SeatAction =
     }
   | { action: 'reserve'; reserved: string[]; seatId?: string; version?: string };
 
+type SessionStart = {
+  invite: boolean;
+  pick?: GamePick & { deckId?: string; deckVersion?: string };
+  seats: string[];
+};
+
 export async function draftAction(
   code: string,
   change: DraftPick | { status: SessionStatus },
@@ -49,6 +56,8 @@ export async function draftAction(
     }
   );
   if (result.ok !== true) throw new Error('Draft update not confirmed. Refresh before retrying.');
+  if ('status' in change && change.status === 'building' && result.soloBuild === true)
+    return sessionBuildUrl(code);
 }
 
 export async function joinLobby(code: string): Promise<string | PreparedSeat[]> {
@@ -69,6 +78,27 @@ export async function joinLobby(code: string): Promise<string | PreparedSeat[]> 
     return result.seats;
   if (result.inviteCode !== code) throw new Error('Joining was not confirmed. Check My sessions.');
   return code;
+}
+
+export async function loadSessionOptions(campaignId: string | undefined, signal: AbortSignal) {
+  const query = campaignId ? `?campaign=${encodeURIComponent(campaignId)}` : '';
+  const result = await request(`/api/sessions/options${query}`, { signal, cache: 'no-store' });
+  if (!sessionOptions(result)) throw new Error('Could not load your heroes and decks. Try again.');
+  return result;
+}
+
+// The room already exists. A failed step must resume that room, not create another one.
+export async function prepareSession(code: string, { invite, pick, seats }: SessionStart) {
+  const group = invite || seats.length > 0;
+  if (!group && !pick) throw new Error('Choose a hero and aspects before building.');
+  for (const name of seats) await seatAction(code, { action: 'add', name });
+  if (pick) {
+    await draftAction(code, { status: 'drafting' });
+    await draftAction(code, { ...pick, isLocked: true });
+  }
+  const lobby = `/sessions/${code}`;
+  if (group) return lobby;
+  return (await draftAction(code, { status: 'building' })) ?? lobby;
 }
 
 export async function readLobby(
@@ -123,13 +153,16 @@ async function request(path: string, init: RequestInit) {
       res.status,
       isRecord(body) && typeof body.error === 'string'
         ? body.error
-        : 'The server did not confirm the request. Refresh and try again.'
+        : 'The server did not confirm the request. Refresh and try again.',
+      isRecord(body) && typeof body.code === 'string' ? body.code : undefined
     );
   return body;
 }
 
 export async function saveLobby(
-  settings: LobbySettings & { campaignId?: string; newCampaign?: CampaignDraft },
+  settings:
+    | (LobbySettings & { campaignId?: string; newCampaign?: CampaignDraft })
+    | { newCampaign: CampaignDraft; useCampaignDefaults: true },
   code?: string
 ) {
   const result = await request(code ? `/api/sessions/${code}` : '/api/sessions', {
@@ -175,6 +208,19 @@ export async function seatAction(code: string, action: SeatAction) {
   if (result.ok !== true) throw new Error('Seat update not confirmed. Refresh before retrying.');
 }
 
+function sessionOptions(data: Record<string, unknown>): data is SessionOptions {
+  return (
+    Array.isArray(data.decks) &&
+    Array.isArray(data.heroes) &&
+    Array.isArray(data.ownedPacks) &&
+    (data.previous === null ||
+      (isRecord(data.previous) &&
+        data.previous.mine === true &&
+        typeof data.previous.heroCardId === 'string' &&
+        Array.isArray(data.previous.aspects)))
+  );
+}
+
 function snapshot(data: Record<string, unknown>, code: string): data is LobbySnapshot {
   return (
     data.inviteCode === code &&
@@ -184,6 +230,7 @@ function snapshot(data: Record<string, unknown>, code: string): data is LobbySna
     typeof data.hostId === 'string' &&
     typeof data.status === 'string' &&
     Object.hasOwn(STATUS_LABEL, data.status) &&
+    (data.soloTracking === undefined || typeof data.soloTracking === 'boolean') &&
     isMode(data.collectionMode) &&
     Array.isArray(data.modularSetCodes) &&
     isRecord(data.productCounts) &&

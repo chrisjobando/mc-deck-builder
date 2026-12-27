@@ -3,7 +3,7 @@ import { getUserWithAdmin } from '@/lib/auth';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async (event) => {
-  // The embedded app, not its viewport wrapper, owns the account and sample controls.
+  // The frame owns account and sample data, even when the shell hosts the demo controls.
   const shell = event.route.id === '/preview';
   const user = shell ? null : await getUserWithAdmin(event);
   return {

@@ -108,6 +108,20 @@ it('refreshes from the member endpoint for every room event instead of trusting 
   expect(listeners.change).not.toHaveBeenCalled();
 });
 
+it('announces readiness only after the hero reservation is confirmed', async () => {
+  const picking = {
+    ...initial,
+    status: 'drafting' as const,
+    participants: [{ ...initial.participants[0], isLocked: false }],
+  };
+  read.mockResolvedValueOnce(picking);
+  await watcher.refresh();
+  const ready = { ...picking, participants: initial.participants };
+  read.mockResolvedValueOnce(ready);
+  await watcher.refresh();
+  expect(listeners.change).toHaveBeenLastCalledWith(ready, 'Sam: ready');
+});
+
 it('coalesces five invalidations and a manual refresh, discarding the superseded response', async () => {
   const first = Promise.withResolvers<LobbySnapshot>();
   const last = Promise.withResolvers<LobbySnapshot>();
@@ -129,7 +143,7 @@ it('coalesces five invalidations and a manual refresh, discarding the superseded
   last.resolve(updated);
   await finished;
   expect(listeners.refreshing.mock.calls).toEqual([[true], [false]]);
-  expect(listeners.change).toHaveBeenCalledExactlyOnceWith(updated, 'Sam: reservations changed');
+  expect(listeners.change).toHaveBeenCalledExactlyOnceWith(updated, 'Sam: protected cards changed');
   const reordered = structuredClone(updated);
   reordered.participants[0].reserved.reverse();
   read.mockResolvedValue(reordered);

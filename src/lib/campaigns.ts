@@ -3,6 +3,8 @@ import { ALL_PACKS } from '@/lib/packs';
 
 import type { EncounterSet } from '@/lib/lobby';
 
+export const CUSTOM_CAMPAIGN = 'custom';
+
 export type Campaign = CampaignPlan & { id: string; next: string | null };
 export type CampaignDraft = { name: string; packCode: string; route: string[] };
 export type CampaignPlan = { name: string; packCode: string; scenarios: string[] };
@@ -38,13 +40,30 @@ export function campaignBoxes(sets: EncounterSet[]) {
 
 export function campaignPlan(input: unknown, sets: EncounterSet[]): CampaignPlan | string {
   if (!isRecord(input)) return 'Choose a campaign box.';
-  const box = campaignBoxes(sets).find((item) => item.code === input.packCode);
-  if (!box) return 'Choose an available campaign box.';
   if (typeof input.name !== 'string' || input.name.trim().length > 80)
     return 'Use at most 80 characters for the campaign name.';
+  const { route } = input;
+  if (input.packCode === CUSTOM_CAMPAIGN) {
+    const villains = new Set(sets.filter((s) => s.setType === 'villain').map((s) => s.setCode));
+    // Progress is tracked by villain code. A retry is a new attempt at the same step.
+    if (
+      !Array.isArray(route) ||
+      !route.length ||
+      route.length > villains.size ||
+      !route.every((code): code is string => typeof code === 'string' && villains.has(code)) ||
+      new Set(route).size !== route.length
+    )
+      return 'Choose one or more different villains in play order.';
+    return {
+      name: input.name.trim() || 'Custom campaign',
+      packCode: CUSTOM_CAMPAIGN,
+      scenarios: [...route],
+    };
+  }
+  const box = campaignBoxes(sets).find((item) => item.code === input.packCode);
+  if (!box) return 'Choose an available campaign box.';
   const name = input.name.trim() || box.name;
   if (box.code !== 'fne') return { name, packCode: box.code, scenarios: box.order };
-  const { route } = input;
   if (
     !Array.isArray(route) ||
     !route.length ||
@@ -56,6 +75,12 @@ export function campaignPlan(input: unknown, sets: EncounterSet[]): CampaignPlan
   )
     return 'Choose distinct villains to face before Kingpin.';
   return { name, packCode: box.code, scenarios: [...route, 'kingpin'] };
+}
+
+// Invited players see the table name, not the owner's private campaign name.
+export function campaignSessionName(villainSetCode: string, sets: EncounterSet[]) {
+  const villain = sets.find((s) => s.setType === 'villain' && s.setCode === villainSetCode);
+  return `${villain?.setName ?? villainSetCode} session`.slice(0, 80);
 }
 
 export function nextScenario(

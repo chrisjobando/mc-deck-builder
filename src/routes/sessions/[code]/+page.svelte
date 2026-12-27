@@ -3,10 +3,10 @@
 
   import type { PageProps } from './$types';
   let { data }: PageProps = $props();
-  const { initial, sets, heroes, userId, sessionName } = $derived(data);
+  const { campaignId, initial, sets, heroes, userId, sessionName } = $derived(data);
 </script>
 
-<svelte:head><title>{`${sessionName} · Multiplayer · MC Deckbuilder`}</title></svelte:head>
+<svelte:head><title>{`${sessionName} · Games · MC Deckbuilder`}</title></svelte:head>
 {#key data}
-  <Lobby {heroes} {initial} {sets} {userId} />
+  <Lobby {campaignId} {heroes} {initial} {sets} {userId} />
 {/key}

@@ -1,6 +1,13 @@
-import { deckNavigation, editDeck, sameDeck } from '@/components/builder/useDeckBuilder';
+import {
+  deckNavigation,
+  editDeck,
+  readDeck,
+  sameDeck,
+  writeOutcome,
+} from '@/components/builder/useDeckBuilder';
+import { ApiError } from '@/lib/clientFetch';
 
-import type { Draft, SaveDeck, Target } from '@/components/builder/useDeckBuilder';
+import type { Draft, ReadDeck, SaveDeck, Target } from '@/components/builder/useDeckBuilder';
 import type { PickChange } from '@/lib/changePick';
 
 import { beforeNavigate, goto } from '$app/navigation';
@@ -13,7 +20,8 @@ export function useDeckBuilder(
   deckId: string | undefined,
   onSave: SaveDeck,
   sessionMode = false,
-  initialVersion?: string
+  initialVersion?: string,
+  onRead: ReadDeck = readDeck
 ) {
   let draft = $state.raw(initial);
   let saved = $state.raw(initial);
@@ -25,9 +33,17 @@ export function useDeckBuilder(
   let failure = $state.raw<{ draft: Draft; error: Error } | null>(null);
   let inFlight: Promise<boolean> | null = null;
   let destination = $state<Destination>(null);
-  let leaving = false;
+  let leaving = $state(false);
+  // A write that may have committed even though no success reached the editor. It keeps
+  // the editor dirty until the stored deck is read back; see `persist`.
+  let uncertain = $state.raw<{
+    draft: Draft & { heroCardId: string };
+    id?: string;
+    version?: string;
+    warned?: boolean;
+  } | null>(null);
   let savedUrl: string | undefined;
-  const dirty = $derived(getHeroId() !== savedHeroId || !sameDeck(draft, saved));
+  const dirty = $derived(!!uncertain || getHeroId() !== savedHeroId || !sameDeck(draft, saved));
   const navigation = $derived(
     deckNavigation(destination, {
       dirty,
@@ -37,6 +53,7 @@ export function useDeckBuilder(
     })
   );
   const dispatch = (action: Parameters<typeof editDeck>[1]) => {
+    if (leaving) return;
     draft = editDeck(draft, action);
   };
 
@@ -49,10 +66,7 @@ export function useDeckBuilder(
   });
 
   $effect(() => {
-    if (!dirty && !pending) {
-      leaving = false;
-      return;
-    }
+    if (!dirty && !pending) return;
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if (leaving) return;
       event.preventDefault();
@@ -89,7 +103,7 @@ export function useDeckBuilder(
 
   async function leave(importedUrl?: string) {
     const url = importedUrl ?? navigation.leaveUrl;
-    if (!url || inFlight) return;
+    if (!url || inFlight || leaving) return;
     // Replacing a deck or changing a seat's pick can keep the exact same URL.
     await follow(url, importedUrl !== undefined);
   }
@@ -99,17 +113,52 @@ export function useDeckBuilder(
     failure = null;
     // Keep the exact immutable snapshot. Edits made while the request is in flight
     // must remain dirty and must never be treated as part of this save.
-    const original = draft;
-    const heroId = getHeroId();
+    let original = draft;
+    let heroId = getHeroId();
     const previousId = id;
-    const snapshot = { ...original, name: original.name.trim() };
+    let attempted: typeof uncertain = null;
     try {
-      const result = await onSave(
-        { ...snapshot, heroCardId: heroId },
-        id,
-        version,
-        heroId !== savedHeroId
-      );
+      if (uncertain) {
+        const { id: sentId, warned } = uncertain;
+        if (!sentId) {
+          // A first save has no ID to read back. A room rejects a second creation for the
+          // same seat, but a personal save has no such guard, so warn once and then let
+          // the next Save through; otherwise an offline user could never save again.
+          if (!sessionMode && !warned) {
+            uncertain = { ...uncertain, warned: true };
+            throw new Error(
+              'The first save may have created a deck. Check your deck library, then save again to create it anyway.'
+            );
+          }
+        } else {
+          const stored = await onRead(sentId);
+          const outcome = writeOutcome(stored, uncertain);
+          if (outcome === 'other') {
+            throw new ApiError(
+              409,
+              'A newer deck exists. Your changes are still here; reload before saving.'
+            );
+          }
+          // The user can keep editing while the recovery read is in flight.
+          original = draft;
+          heroId = getHeroId();
+          if (outcome === 'committed') {
+            version = stored.version;
+            saved = stored.draft;
+            savedHeroId = stored.draft.heroCardId;
+            uncertain = null;
+            if (heroId === savedHeroId && sameDeck(original, saved)) return true;
+          }
+          // An unchanged version doesn't rule out a pending commit. Even a revert
+          // must win the version check before we can stop guarding the draft.
+        }
+      }
+      const snapshot = { ...original, name: original.name.trim() };
+      attempted = { draft: { ...snapshot, heroCardId: heroId }, id, version };
+      const result = await onSave(attempted.draft, id, version, heroId !== savedHeroId);
+      if (!result?.deckId || !result.version) throw new Error('Save not confirmed.');
+      attempted = null;
+      uncertain = null;
       id = result.deckId;
       version = result.version;
       savedHeroId = heroId;
@@ -126,6 +175,11 @@ export function useDeckBuilder(
       }
       return true;
     } catch (cause) {
+      // Only a confirmed client rejection proves that the write did not happen.
+      // Network failures, server failures and malformed successes may have committed.
+      if (attempted && !(cause instanceof ApiError && cause.status >= 400 && cause.status < 500)) {
+        uncertain = attempted;
+      }
       if (destination === 'view') destination = null;
       failure = {
         draft: original,
@@ -137,7 +191,7 @@ export function useDeckBuilder(
 
   function save(afterSave?: 'view' | 'auto') {
     if (inFlight) return inFlight;
-    if (navigation.conflict) return Promise.resolve(false);
+    if (navigation.conflict || leaving) return Promise.resolve(false);
     if (afterSave === 'view') destination = 'view';
     inFlight = persist(afterSave).finally(() => {
       inFlight = null;
@@ -147,6 +201,7 @@ export function useDeckBuilder(
   }
 
   function switchPick(pick: PickChange) {
+    if (leaving) return;
     dispatch({ type: 'switch', pick });
     if (!navigation.conflict) failure = null;
     target = 'cards';
@@ -184,7 +239,7 @@ export function useDeckBuilder(
     },
     save,
     get saving() {
-      return pending === 'manual';
+      return pending === 'manual' || leaving;
     },
     setTarget: (value: Target) => {
       target = value;

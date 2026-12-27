@@ -8,7 +8,7 @@
   <header class="space-y-3">
     <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Privacy policy</h1>
     <p class="text-sm text-muted-foreground">
-      Last updated: <time datetime="2026-12-20">December 20, 2026</time>
+      Last updated: <time datetime="2026-12-26">December 26, 2026</time>
     </p>
     <p>
       MC Deckbuilder is an independent Marvel Champions deck-building app maintained by
@@ -112,6 +112,13 @@
       <li>
         <strong>Cloudflare Turnstile, when enabled,</strong> checks for automated account requests. Its
         widget receives browser and network information on account pages where it appears.
+      </li>
+      <li>
+        <strong>Sentry, when enabled,</strong> provides error alerts only, not session replay or usage
+        tracking. Reports include the error category, time, whether the error occurred in your browser
+        or on the server, and a route pattern instead of the actual page address. They exclude raw error
+        text, email addresses, authentication tokens, invite codes, form data and saved content. When
+        your browser sends a report directly, Sentry also receives your IP address and browser details.
       </li>
       <li>
         <strong>MarvelCDB and image hosts:</strong> importing a MarvelCDB link or ID makes a server-side

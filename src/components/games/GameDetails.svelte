@@ -4,7 +4,9 @@
   import { Trash2 } from '@lucide/svelte';
 
   import AspectChip from '@/components/cards/AspectChip.svelte';
+  import { createGameDeletion } from '@/components/games/gameDeletion';
   import GameLogger from '@/components/games/GameLogger.svelte';
+  import { rememberResult } from '@/components/games/preferences';
   import { gameActions } from '@/components/games/requests';
   import LobbyError from '@/components/sessions/LobbyError.svelte';
   import { dialogInteractions } from '@/components/ui/dialogInteractions';
@@ -28,16 +30,25 @@
   let snapshot: { cards: GameCard[]; hero: string } | undefined = $state(undefined);
   let error: Error | null = $state(null);
   let busy = $state(false);
+  let deleting = $state(false);
+  const deletion = createGameDeletion((pending) => {
+    deleting = pending;
+  });
   let owned = $derived(game.players.filter((p) => p.deckId));
   async function run(player?: GameRecord['players'][number]) {
+    if (busy) return;
     busy = true;
     error = null;
     try {
       if (!player) {
-        await actions.remove(game.id);
+        if (!(await deletion.run(() => actions.remove(game.id)))) return;
         const url = new URL(location.href);
         url.searchParams.delete('deck');
         url.searchParams.delete('session');
+        rememberResult(viewer, {
+          campaignId: url.searchParams.get('campaign') ?? undefined,
+          kind: 'removed',
+        });
         location.assign(url.pathname + url.search);
       } else {
         snapshot = {
@@ -119,10 +130,10 @@
       >
         <Trash2 aria-hidden="true" class="size-4" />
         Delete game
-      </button><Dialog bind:open={dialog1} title="Delete this game?">
+      </button><Dialog bind:open={dialog1} closeIcon title="Delete this game?">
         <p {@attach dialogInteractions}>
           This removes the result and saved card lists
-          {#if game.sessionName}
+          {#if game.sessionName && game.players.length > 1}
             for everyone in the session{:else}{/if}. Your decks won’t change.
         </p>
         <div class="flex justify-end gap-3">
@@ -146,4 +157,15 @@
         </div>
       </Dialog>{/if}
   </div>
+  {#if deleting}
+    <p
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      class="mt-4 border-l-2 border-ring pl-3 text-sm font-medium"
+    >
+      Deleting game… Waiting for acknowledgment. Your played game remains here until the request
+      succeeds.
+    </p>
+  {/if}
 </div>

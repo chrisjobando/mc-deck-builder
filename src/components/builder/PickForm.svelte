@@ -72,7 +72,7 @@
     }}
     {unavailable}
   ></HeroAspectFields>
-  {#if team}<p class="text-sm text-muted-foreground">
+  {#if team && team.session.participants.length > 1}<p class="text-sm text-muted-foreground">
       Your current hero stays reserved until you confirm.
     </p>{/if}
   <Button
@@ -89,6 +89,6 @@
       });
     }}
   >
-    Review changes
+    Apply changes
   </Button>
 </fieldset>

@@ -2,6 +2,7 @@ import { difficultyOptions, EXPERT_SETS, STANDARD_SETS } from '@/lib/scenario';
 import { COLLECTION_MODES } from '@/lib/sessionConstants';
 
 import type { CollectionMode, Session } from '@/lib/db';
+import type { GameDeck, GameHero, GamePlayer } from '@/lib/games';
 
 export type EncounterSet = {
   packName: string | null;
@@ -14,6 +15,13 @@ export type LobbySettings = Pick<
   Session,
   'collectionMode' | 'collectionOwnerId' | 'modularSetCodes' | 'name' | 'villainSetCode'
 >;
+
+export type SessionOptions = {
+  decks: GameDeck[];
+  heroes: GameHero[];
+  ownedPacks: string[];
+  previous: GamePlayer | null;
+};
 
 export type SessionSummary = Pick<
   Session,

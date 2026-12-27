@@ -1,8 +1,8 @@
 <script lang="ts">
   import { selectionMotion } from '@chrisjobando/obando-ui/refined';
-  import { Button, Notice, TopNav } from '@chrisjobando/obando-ui/svelte';
-  import { Plus, SlidersHorizontal, Trophy } from '@lucide/svelte';
-  import { untrack } from 'svelte';
+  import { Button, Notice } from '@chrisjobando/obando-ui/svelte';
+  import { ArrowLeft, ChevronRight, Plus, SlidersHorizontal, Trophy } from '@lucide/svelte';
+  import { onMount, untrack } from 'svelte';
 
   import EmptyState from '@/components/app/EmptyState.svelte';
   import CampaignProgress from '@/components/games/CampaignProgress.svelte';
@@ -10,15 +10,17 @@
   import GameDetails from '@/components/games/GameDetails.svelte';
   import GameLogger from '@/components/games/GameLogger.svelte';
   import GameRow from '@/components/games/GameRow.svelte';
+  import NewCampaign from '@/components/games/NewCampaign.svelte';
   import Performance from '@/components/games/Performance.svelte';
   import { consumeResult } from '@/components/games/preferences';
   import { gameActions } from '@/components/games/requests';
   import LobbyError from '@/components/sessions/LobbyError.svelte';
+  import Sessions from '@/components/sessions/Sessions.svelte';
   import { BREAKDOWNS } from '@/lib/games';
 
   import type { SavedResult } from '@/components/games/preferences';
   import type { loadGames } from '@/lib/gameData';
-  import type { GameFilters } from '@/lib/games';
+  import type { GameFilters, GamesHub } from '@/lib/games';
 
   import { resolve } from '$app/paths';
   let {
@@ -26,6 +28,7 @@
     campaignId,
     data,
     deckId,
+    hub,
     sessionCode,
     viewer,
   }: {
@@ -33,26 +36,23 @@
     campaignId?: string | null;
     data: Awaited<ReturnType<typeof loadGames>>;
     deckId?: string | null;
+    hub: GamesHub | null;
     sessionCode?: string | null;
     viewer: string;
   } = $props();
 
-  const allGames = { href: resolve('/games'), label: 'All games' };
-  const campaigns = { href: resolve('/games?campaigns'), label: 'Campaigns' };
-  let listing = $derived('campaigns' in data);
-  let page = $state(untrack(() => ('history' in data ? data.history : null)));
-  let campaign = $derived(page?.campaign ?? null);
-  let saved: SavedResult | undefined = $state(undefined);
-  let pending = $state(false);
-  let error: Error | undefined = $state(undefined);
-  let filters: GameFilters = $state(untrack(() => page?.filters ?? {}));
-  let expanded = $state(false);
-  let heading = $state<{ current: HTMLHeadingElement | null }>({ current: null });
-  let existing = $derived(
+  let page = $state.raw(untrack(() => ('history' in data ? data.history : null)));
+  const campaign = $derived(page?.campaign ?? null);
+  let error = $state<Error>();
+  const existing = $derived(
     sessionCode ? page?.items.find((g) => g.sessionCode === sessionCode) : undefined
   );
-  let preset = $derived(
-    !listing && !campaign && !existing
+  let expanded = $state(false);
+  let filters = $state.raw<GameFilters>(untrack(() => page?.filters ?? {}));
+  const active = $derived(Object.values(filters).filter(Boolean).length);
+  let pending = $state(false);
+  const preset = $derived(
+    hub && !existing
       ? deckId
         ? `deck:${deckId}`
         : sessionCode
@@ -60,17 +60,21 @@
           : undefined
       : undefined
   );
-  let active = $derived(Object.values(filters).filter(Boolean).length);
-  let stats = $derived(page?.totals);
-  let total = $derived(stats ? stats.wins + stats.losses : 0);
+  let removed = $state(false);
+  const resultsId = $props.id();
+  let saved = $state<SavedResult>();
+  const stats = $derived(page?.totals);
+  const total = $derived(stats ? stats.wins + stats.losses : 0);
 
-  $effect(() => {
-    [viewer, campaignId];
-    return untrack(() => {
-      const result = consumeResult(viewer);
-      if (result && result.campaignId === (campaignId ?? undefined)) saved = result;
-    });
+  // The route keys Games by page data. Consume feedback once, never on filter changes.
+  onMount(() => {
+    const result = consumeResult(viewer);
+    if (result && result.campaignId === (campaignId ?? undefined)) {
+      if ('kind' in result) removed = result.kind === 'removed';
+      else saved = result;
+    }
   });
+
   async function load(next: GameFilters, cursor?: string) {
     if (pending) return;
     pending = true;
@@ -79,7 +83,7 @@
       const result = await actions.history(campaign?.id, next, cursor);
       page = result;
       filters = next;
-      if (cursor) requestAnimationFrame(() => heading.current?.focus());
+      if (cursor) requestAnimationFrame(() => document.getElementById(resultsId)?.focus());
     } catch (cause) {
       if (!(cause instanceof Error)) throw cause;
       error = cause;
@@ -89,27 +93,7 @@
   }
 </script>
 
-{#snippet logger()}<GameLogger {actions} {campaign} {preset} {viewer}>
-    {#snippet children(openLogger)}
-      <Button onclick={openLogger}>
-        <Plus aria-hidden="true" class="size-4" />
-        {#if campaign}Log attempt{:else}Log game{/if}
-      </Button>
-    {/snippet}
-  </GameLogger>{/snippet}
-<div class="mx-auto max-w-5xl space-y-5">
-  <header class="flex flex-wrap items-center justify-between gap-3">
-    <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Games</h1>
-    {#if !listing && !campaign}{@render logger()}{/if}
-  </header>
-  <div class="border-b [&>nav]:max-w-60">
-    <TopNav
-      current={listing || campaign ? campaigns.href : allGames.href}
-      items={[allGames, campaigns]}
-      label="Games"
-    />
-  </div>
-  {#if campaignId && !campaign}<Notice kind="error">Campaign not found.</Notice>{/if}
+{#snippet feedback()}
   <div class="empty:sr-only" role="status">
     {#if saved}<p class="ob-notice">
         {#if saved.won}Win saved.{:else}Loss saved.{/if}
@@ -120,29 +104,89 @@
             Campaign complete.{/if}{/if}
       </p>{/if}
   </div>
-  {#if campaign}<CampaignProgress
-      {campaign}
-      confirmed={saved?.won ? saved.villainSetCode : undefined}
-    >
-      {@render logger()}
-    </CampaignProgress>{/if}
+  {#if removed}
+    <p class="ob-notice game-removed" role="status">Game removed.</p>
+  {/if}
   {#if existing && !active}<p class="ob-notice" role="status">
       This session already has a result.
       <a class="underline" href={`#game-${existing.id}`}> View game </a>
     </p>{/if}
-  {#if error}<LobbyError {error} />{/if}
-  {#if 'campaigns' in data}<Campaigns
-      {actions}
-      campaigns={data.campaigns}
-      sets={data.sets}
-      {viewer}
-    />{:else}{#if !active && !total && campaign}<p class="ob-notice">
-        Log your first attempt here or start a multiplayer session. A win unlocks the next scenario.
-      </p>{:else}{#if !active && !total}<EmptyState
-          body="Log a win or loss with a hero, a saved deck or a completed session. Your record and matchups will appear here."
-          icon={Trophy}
-          title="No games yet"
-        />{:else}{#if page && stats}
+{/snippet}
+
+{#snippet logger()}
+  <GameLogger {actions} {campaign} {preset} {viewer}>
+    {#snippet children(openLogger)}
+      <Button aria-haspopup="dialog" onclick={openLogger} variant="secondary">
+        {campaign ? 'Log attempt' : 'Log game'}
+      </Button>
+    {/snippet}
+  </GameLogger>
+{/snippet}
+
+<div class="mx-auto max-w-5xl space-y-6">
+  {#if hub}
+    <Sessions {...hub} userId={viewer}>
+      {#snippet header(openSession, openJoin)}
+        <header class="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <h1 class="mr-auto text-3xl font-bold tracking-tight sm:text-4xl">Games</h1>
+          <button aria-haspopup="dialog" class="mc-action" onclick={openJoin} type="button">
+            Join with code
+          </button>
+          <div class="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>button]:grow">
+            <Button aria-haspopup="dialog" onclick={openSession}>
+              <Plus aria-hidden="true" class="size-4" />
+              New session
+            </Button>
+            <NewCampaign {actions} sets={hub.sets} variant="secondary" />
+          </div>
+        </header>
+        {@render feedback()}
+      {/snippet}
+    </Sessions>
+  {:else}
+    <div class="flex flex-wrap items-center justify-between gap-x-4">
+      <a class="mc-action" href={resolve('/games')}>
+        <ArrowLeft aria-hidden="true" class="size-4" /> Games
+      </a>
+      {#if campaign}
+        <a class="mc-action" href={resolve('/games?campaigns')}>
+          All campaigns <ChevronRight aria-hidden="true" class="size-4" />
+        </a>
+      {/if}
+    </div>
+    {#if campaignId && !campaign}<Notice kind="error">Campaign not found.</Notice>{/if}
+    {@render feedback()}
+  {/if}
+  {#if 'campaigns' in data}
+    <Campaigns {actions} campaigns={data.campaigns} sets={data.sets} {viewer} />
+  {:else if page && stats}
+    {#if campaign}
+      <CampaignProgress
+        activeSession={data.activeSession}
+        {campaign}
+        confirmed={saved?.won ? saved.villainSetCode : undefined}
+      >
+        {@render logger()}
+      </CampaignProgress>
+    {/if}
+    <section class="space-y-3" aria-labelledby="history">
+      <header class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-xl font-semibold" id="history" tabindex="-1">History</h2>
+        {#if !campaign}{@render logger()}{/if}
+      </header>
+      {#if error}<LobbyError {error} />{/if}
+      {#if !active && !total}
+        {#if campaign}
+          <p class="ob-notice">No attempts logged yet. A win unlocks the next scenario.</p>
+        {:else}
+          <EmptyState
+            body="Log a win or loss with a hero, a saved deck or a completed session. Your record and matchups will appear here."
+            icon={Trophy}
+            title="No games yet"
+          />
+        {/if}
+      {:else}
+        <div class="space-y-4">
           <div
             class="flex flex-col items-start justify-between gap-2 border-y py-3 sm:flex-row sm:flex-wrap sm:items-center"
           >
@@ -176,7 +220,7 @@
                 variant="secondary"
               >
                 <SlidersHorizontal aria-hidden="true" class="size-4" />
-                Filters{#if active}{` (${active})`}{:else}{/if}
+                Filters{#if active}{` (${active})`}{/if}
               </Button>
             </div>
             {#if expanded}<div class="grid w-full min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -210,13 +254,9 @@
             >
               <Performance groups={page.groups} />
               <section class="min-w-0 space-y-3 lg:col-start-1 lg:row-start-1">
-                <h2
-                  class="scroll-mt-24 text-xl font-semibold"
-                  bind:this={heading.current}
-                  tabindex="-1"
-                >
-                  Game history
-                </h2>
+                <h3 class="scroll-mt-24 text-xl font-semibold" id={resultsId} tabindex="-1">
+                  Results
+                </h3>
                 <div class="divide-y rounded-2xl border bg-card px-4">
                   {#each page.items as game (game.id)}<GameRow
                       {game}
@@ -249,5 +289,29 @@
                   </nav>{/if}
               </section>
             </div>{/if}
-        {/if}{/if}{/if}{/if}
+        </div>
+      {/if}
+    </section>
+  {/if}
 </div>
+
+<style>
+  .game-removed {
+    animation: removed-settle var(--ob-menu, 160ms) var(--ob-ease, ease);
+  }
+
+  @keyframes removed-settle {
+    from {
+      opacity: 0.72;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .game-removed {
+      animation: none;
+    }
+  }
+</style>

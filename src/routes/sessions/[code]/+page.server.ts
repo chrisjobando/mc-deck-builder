@@ -20,11 +20,18 @@ export const load: PageServerLoad = async (event) => {
     session.hostId !== user.id &&
     !session.participants.some((player) => player.userId === user.id)
   )
-    redirect(302, `/sessions?join=${code}`);
+    redirect(302, `/games?join=${code}`);
   const [initial, sets, heroes] = await Promise.all([
     lobbySnapshot(session, user.id, 'lobby'),
     loadEncounterSets(),
     loadHeroList(),
   ]);
-  return { initial, sets, heroes, userId: user.id, sessionName: session.name };
+  return {
+    initial,
+    sets,
+    heroes,
+    campaignId: session.hostId === user.id ? session.campaignId : null,
+    userId: user.id,
+    sessionName: session.name,
+  };
 };

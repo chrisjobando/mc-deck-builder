@@ -18,6 +18,7 @@ export function isLocalRequest({
   url,
 }: Pick<RequestEvent, 'getClientAddress' | 'url'>) {
   return (
+    !import.meta.env.MC_VERCEL_BUILD &&
     isLocalHost(url.hostname) &&
     ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(getClientAddress())
   );

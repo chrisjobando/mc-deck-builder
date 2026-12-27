@@ -1,7 +1,10 @@
+import { waitUntil } from '@vercel/functions';
+
 import { AUTH_PATH, hasSession, refreshHeaders } from '@/lib/authConfig';
 import { isLocalRequest, PREVIEW_SEARCH } from '@/lib/preview';
+import { reportError } from '@/lib/sentry';
 
-import type { Handle } from '@sveltejs/kit/hooks';
+import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
 
 export const handle: Handle = async ({ event, resolve }) => {
   if (
@@ -33,4 +36,10 @@ export const handle: Handle = async ({ event, resolve }) => {
   if (privateRequest || headers) response.headers.set('Cache-Control', 'private, no-store');
   for (const [name, value] of Object.entries(headers ?? {})) response.headers.set(name, value);
   return response;
+};
+
+export const handleError: HandleServerError = ({ kind, error, event }) => {
+  if (kind !== 'unknown') return;
+  if (reportError) waitUntil(reportError('server', error, event.route.id));
+  else console.error(error);
 };

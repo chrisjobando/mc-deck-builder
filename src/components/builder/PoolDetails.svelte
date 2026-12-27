@@ -4,7 +4,6 @@
   import { fromAction } from 'svelte/attachments';
 
   import BuilderOverlayStyles from '@/components/builder/BuilderOverlayStyles.svelte';
-  import { canMoveCopy } from '@/components/builder/useDeckBuilder';
   import CardDetails from '@/components/cards/CardDetails.svelte';
   import QuantityControl from '@/components/cards/QuantityControl.svelte';
   import { drawerInteractions } from '@/components/ui/dialogInteractions';
@@ -20,22 +19,36 @@
     trigger: HTMLButtonElement;
   };
   type Props = {
-    builder: Pick<ReturnType<typeof useDeckBuilder>, 'dispatch' | 'draft' | 'saving' | 'target'>;
+    builder: Pick<ReturnType<typeof useDeckBuilder>, 'saving' | 'target'>;
+    canMove: (card: BuilderCard, from: Target) => boolean;
+    copyLimit: (card: BuilderCard, target: Target, transfer?: boolean) => number;
     counts: Record<Target, number>;
-    max: number;
     onChange: (id: string, delta: 1 | -1, target: Target) => void;
     onClose: () => void;
+    onMove: (card: BuilderCard, from: Target) => void;
     pickup: (node: HTMLElement) => { destroy(): void } | undefined;
     selection: PoolSelection;
     sideCount: number;
   };
-  let { builder, counts, max, onChange, onClose, pickup, selection, sideCount }: Props = $props();
-  let { dispatch, draft, saving, target } = $derived(builder);
+  let {
+    builder,
+    counts,
+    canMove,
+    copyLimit,
+    onChange,
+    onMove,
+    onClose,
+    pickup,
+    selection,
+    sideCount,
+  }: Props = $props();
+  let { saving, target } = $derived(builder);
   let { card, drawer, trigger } = $derived(selection);
   let other: Target = $derived(target === 'cards' ? 'sideboard' : 'cards');
   let label = $derived(target === 'cards' ? 'Deck' : 'Sideboard');
   let destination = $derived(other === 'cards' ? 'deck' : 'sideboard');
   let full = $derived(sideCount >= MAX_SIDEBOARD);
+  let max = $derived(copyLimit(card, target));
 
   let open = $state(true);
   function closed() {
@@ -61,8 +74,8 @@
     </div>
     <button
       class="mc-action disabled:opacity-60"
-      disabled={saving || !canMoveCopy(draft, card.id, target, max)}
-      onclick={() => dispatch({ type: 'move', cardId: card.id, from: target, max })}
+      disabled={saving || !canMove(card, target)}
+      onclick={() => onMove(card, target)}
       type="button"
     >
       <ArrowRightLeft aria-hidden="true" class="size-4"></ArrowRightLeft>
@@ -71,6 +84,9 @@
     {#if full}<p class="w-full text-sm text-muted-foreground">
         Sideboard full ({MAX_SIDEBOARD}/{MAX_SIDEBOARD})
       </p>{/if}
+    <p class="w-full text-sm text-muted-foreground">
+      {Math.max(0, max - counts[target])} more can be added to the {label.toLowerCase()}.
+    </p>
   </div>{/snippet}
 {#if drawer}
   <Drawer title={card.name} bind:open onclose={closed}>

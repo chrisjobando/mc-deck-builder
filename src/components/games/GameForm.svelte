@@ -8,6 +8,7 @@
   import HeroAspectFields from '@/components/decks/HeroAspectFields.svelte';
   import CampaignSelect from '@/components/games/CampaignSelect.svelte';
   import ScenarioForm from '@/components/games/ScenarioForm.svelte';
+  import { focusStep } from '@/components/ui/dialogInteractions';
   import { SELECTABLE_ASPECTS } from '@/lib/deckRules';
   import { gameLineup, gameSource } from '@/lib/games';
   import { MAX_PLAYERS } from '@/lib/sessionConstants';
@@ -54,8 +55,8 @@
   let drafts: Record<string, string> = $state({});
   let date = $state(today());
   let won: boolean | undefined = $state(undefined);
-  let title = $state<{ current: HTMLHeadingElement | null }>({ current: null });
-  onMount(() => title.current?.focus());
+  const titleId = $props.id();
+  onMount(() => void focusStep(titleId));
   let deck = $derived(decks.find((d) => source === `deck:${d.id}`));
   let session = $derived(sessions.find((s) => source === `session:${s.code}`));
   let { audience, input } = $derived(gameSource(drafts, deck, session));
@@ -83,7 +84,7 @@
   function step(value: boolean) {
     next = value;
     error = null;
-    requestAnimationFrame(() => title.current?.focus());
+    void focusStep(titleId, true);
   }
   async function submit(
     event: SubmitEvent & { currentTarget: EventTarget & HTMLFormElement },
@@ -116,7 +117,7 @@
 </script>
 
 <div class="space-y-1">
-  <h2 class="outline-none" bind:this={title.current} tabindex="-1">
+  <h2 class="outline-none" id={titleId} tabindex="-1">
     {#if next}Scenario &amp; notes{:else}{#if rematch}Log rematch{:else}Log game{/if}{/if}
   </h2>
   <p>
@@ -208,9 +209,11 @@
         }
       />
     </div>
-    {#if session}<p class="text-sm text-muted-foreground">
+    {#if session && lineup.length > 1}<p class="text-sm text-muted-foreground">
         One result and notes will appear for all {lineup.length} players. Each player can see their own
         saved card list.
+      </p>{:else if session}<p class="text-sm text-muted-foreground">
+        Only you will see this game and its notes.
       </p>{/if}
     {#each lineup as player, i (i)}<div class="space-y-2 border-t pt-3">
         {#if !session && !i && lineup.length > 1}<strong>You</strong>{/if}

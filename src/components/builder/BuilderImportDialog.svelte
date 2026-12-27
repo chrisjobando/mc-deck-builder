@@ -2,10 +2,11 @@
   import { selectionMotion } from '@chrisjobando/obando-ui/refined';
   import { Button, Dialog, RadioGroup, Select } from '@chrisjobando/obando-ui/svelte';
   import { ArrowLeft, Import, Pencil } from '@lucide/svelte';
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
 
   import ErrorAlert from '@/components/app/ErrorAlert.svelte';
   import BuilderOverlayStyles from '@/components/builder/BuilderOverlayStyles.svelte';
+  import { needsPickConfirmation } from '@/components/builder/pickChangeReview';
   import PickForm from '@/components/builder/PickForm.svelte';
   import RemovalPreview from '@/components/builder/RemovalPreview.svelte';
   import AspectChip from '@/components/cards/AspectChip.svelte';
@@ -22,6 +23,8 @@
   import type { Aspect } from '@/lib/db';
   import type { ImportChoices, ImportPreview } from '@/lib/deckImport';
   import type { LobbySnapshot } from '@/lib/sessions';
+
+  import { beforeNavigate } from '$app/navigation';
 
   type Change = {
     cardLookup: ReadonlyMap<string, { name: string }>;
@@ -66,8 +69,21 @@
   let preview = $state<ImportPreview>();
   let replace = $state(false);
   let source = $state('');
+  const modalTitle = { current: null as HTMLHeadingElement | null };
+  let reviewed:
+    | { currentId?: string; draft: Draft; heroId: string; teamKey: string; version?: string }
+    | undefined;
   const title = { current: null as HTMLHeadingElement | null };
   const uid = $props.id();
+  let visit = 0;
+
+  // Back can start loading another page before this editor is unmounted.
+  function invalidateVisit() {
+    visit++;
+  }
+  beforeNavigate(invalidateVisit);
+  onDestroy(invalidateVisit);
+
   $effect(() => {
     void [actions, currentId, open];
     return untrack(() => {
@@ -95,17 +111,7 @@
   let switchAspects = $derived(
     !!preview && aspects.length > 0 && !sameAspects(aspects, preview.aspects)
   );
-  let taken = $derived(team && hero && claimedBy(team.session.participants, team.userId, hero.id));
-  let blocked = $derived(
-    preview &&
-      (!hero
-        ? 'This hero is not available.'
-        : taken
-          ? `${taken.userName || 'A teammate'} already locked this hero. Choose another deck.`
-          : team
-            ? pickError(hero, preview.aspects, true, ownedPacks)
-            : null)
-  );
+  let blocked = $derived(preview && unavailablePick(preview));
   let swapping = $derived(
     switchHero && switchAspects
       ? 'hero and aspects'
@@ -116,11 +122,13 @@
           : null
   );
   let canReplace = $derived(current && !switchHero && current.heroCardId === heroId);
+  const shared = $derived((team?.session.participants.length ?? 0) > 1);
   let switchNotice = $derived(
     team
-      ? currentId
-        ? 'Your team will see the new pick. Autosave updates this same deck.'
-        : 'Your team will see the new pick. Autosave creates your first session deck.'
+      ? (shared ? 'Your team will see the new pick. ' : '') +
+          (currentId
+            ? 'Autosave updates this same deck.'
+            : 'Autosave creates your first session deck.')
       : currentId
         ? 'Switching only changes the editor. Save updates your existing deck.'
         : 'Switching only changes the editor. Nothing is saved until you select Save.'
@@ -136,13 +144,59 @@
     error = undefined;
     replace = false;
     preview = next;
-    requestAnimationFrame(() => title.current?.focus());
+    requestAnimationFrame(() => (title.current ?? modalTitle.current)?.focus());
+  }
+  function assertCurrent() {
+    if (!change) return;
+    if (
+      !reviewed ||
+      reviewed.draft !== change.draft ||
+      reviewed.heroId !== heroId ||
+      reviewed.currentId !== currentId ||
+      reviewed.teamKey !== teamKey() ||
+      reviewed.version !== version ||
+      disabled
+    ) {
+      throw new Error(
+        'The deck changed while checking your pick. Go back and apply your choices again.'
+      );
+    }
+  }
+  function teamKey() {
+    return team ? JSON.stringify([team.session.inviteCode, team.seatId, team.userId]) : '';
+  }
+  function unavailablePick(next: ImportPreview) {
+    const hero = choices?.heroes.find((h) => h.id === next.heroCardId);
+    if (!hero) return 'This hero is not available.';
+    const taken = team && claimedBy(team.session.participants, team.userId, hero.id);
+    if (taken) {
+      const suggestion = change ? 'Choose another hero.' : 'Choose another deck.';
+      return `${taken.userName || 'A teammate'} already reserved this hero. ${suggestion}`;
+    }
+    return team ? pickError(hero, next.aspects, true, ownedPacks) : null;
   }
   async function review(input: Parameters<typeof builderImports.preview>[0]) {
+    if (pending || disabled) return;
+    const started = visit;
     pending = 'preview';
     error = undefined;
+    reviewed = change
+      ? { currentId, draft: change.draft, heroId, teamKey: teamKey(), version }
+      : undefined;
     try {
-      showReview(await actions.preview(input));
+      const next = await actions.preview(input);
+      if (started !== visit) return;
+      assertCurrent();
+      if (
+        'change' in input &&
+        (next.heroCardId !== input.change.heroCardId ||
+          !sameAspects(next.aspects, input.change.aspects))
+      ) {
+        throw new Error('The preview did not match your choices. Apply them again.');
+      }
+      if (change && !unavailablePick(next) && !needsPickConfirmation(change.draft, heroId, next)) {
+        await apply(next);
+      } else showReview(next);
     } catch (cause) {
       if (!(cause instanceof Error) || 'input' in input) throw cause;
       error = cause;
@@ -152,18 +206,27 @@
   }
   async function confirm() {
     if (!preview || pending || blocked || disabled) return;
+    await apply(preview);
+  }
+  async function apply(next: ImportPreview) {
+    const started = visit;
     pending = 'save';
     error = undefined;
     try {
+      assertCurrent();
+      const unavailable = unavailablePick(next);
+      if (unavailable) throw new Error(unavailable);
       if (change && !team) {
         if (currentId && (!current || !version))
           throw new Error('The saved deck is no longer available. Reload before switching.');
-        const setup = switchHero ? await actions.setup(preview.heroCardId) : undefined;
-        change.onSwitch(preview, setup);
+        const setup = next.heroCardId !== heroId ? await actions.setup(next.heroCardId) : undefined;
+        if (started !== visit) return;
+        assertCurrent();
+        change.onSwitch(next, setup);
         return;
       }
       const { deckId } = await actions.apply({
-        deck: preview,
+        deck: next,
         currentId,
         mode: change ? 'switch' : replace && canReplace ? 'replace' : 'copy',
         sessionCode: team?.session.inviteCode,
@@ -172,10 +235,11 @@
         guide: change && { description: change.draft.description, strategy: change.draft.strategy },
         version,
       });
-      await onImported(deckId);
+      if (started === visit) await onImported(deckId);
     } catch (cause) {
       if (!(cause instanceof Error)) throw cause;
       error = cause;
+    } finally {
       pending = null;
     }
   }
@@ -186,6 +250,7 @@
       choices = undefined;
       source = '';
       preview = undefined;
+      reviewed = undefined;
       error = undefined;
     }
     onOpenChange(next);
@@ -196,7 +261,7 @@
 {#if change}
   <button
     aria-label={`Change hero or aspects: ${change.heroName}, ${aspects.join(', ')}`}
-    class="flex min-h-11 flex-wrap items-center gap-1 rounded-md text-sm font-semibold hover:bg-muted"
+    class="flex min-h-11 flex-wrap items-center gap-1 rounded-md px-3 text-sm font-semibold hover:bg-muted focus-visible:bg-muted"
     data-pool-aspects
     {disabled}
     title="Change hero or aspects"
@@ -204,7 +269,7 @@
     onclick={() => setOpen(true)}
   >
     {#each aspects as aspect (aspect)}<AspectChip {aspect} />{/each}
-    <span class="flex items-center gap-1 px-1 text-ring">
+    <span class="flex items-center gap-1 text-ring">
       <Pencil aria-hidden="true" class="size-3.5" />
       <span>Change <span class="@max-2xl:hidden">hero or aspects</span></span>
     </span>
@@ -231,7 +296,7 @@
           ? 'Review changes'
           : 'Review import'
     : change
-      ? 'Change hero or aspects'
+      ? 'Choose hero and aspects'
       : 'Import deck'}
   bind:open={() => open, setOpen}
   {oncancel}
@@ -240,39 +305,51 @@
     <div
       class={preview ? 'flex flex-col overflow-hidden sm:max-w-lg' : 'sm:max-w-lg'}
       data-builder-overlay="import"
+      data-builder-pick={change && !preview ? true : undefined}
       {@attach dialogInteractions}
+      {@attach (node) => {
+        modalTitle.current =
+          node.closest('dialog')?.querySelector<HTMLHeadingElement>('.ob-dialog-heading h2') ??
+          null;
+        if (modalTitle.current) modalTitle.current.tabIndex = -1;
+        return () => {
+          modalTitle.current = null;
+        };
+      }}
     >
-      <h2
-        class="outline-none"
-        {@attach (node) => {
-          title.current = node;
-          return () => {
-            title.current = null;
-          };
-        }}
-        tabindex="-1"
-      >
-        {preview
-          ? blocked
-            ? 'Pick unavailable'
-            : swapping
-              ? `Switch ${swapping}?`
-              : change
-                ? 'Review changes'
-                : 'Review import'
-          : change
-            ? 'Change hero or aspects'
-            : 'Import deck'}
-      </h2>
+      {#if !change || preview}<h2
+          class="outline-none"
+          {@attach (node) => {
+            title.current = node;
+            return () => {
+              title.current = null;
+            };
+          }}
+          tabindex="-1"
+        >
+          {preview
+            ? blocked
+              ? 'Pick unavailable'
+              : swapping
+                ? `Switch ${swapping}?`
+                : change
+                  ? 'Review changes'
+                  : 'Review import'
+            : change
+              ? 'Choose hero and aspects'
+              : 'Import deck'}
+        </h2>{/if}
       <p>
         {preview
           ? blocked
-            ? 'Go back to choose a different hero or aspect.'
+            ? change
+              ? 'Go back to choose a different hero or aspect.'
+              : 'Go back to choose a different deck.'
             : change
               ? switchNotice
               : 'Review the changes before saving.'
           : change
-            ? 'Keep compatible cards and review any removals before changing your pick.'
+            ? 'Choose your pick, then apply changes. You’ll confirm any removed cards or hero-kit replacement first.'
             : sources.length
               ? 'Choose a saved deck or paste a link or list. Nothing changes until you confirm.'
               : 'Paste a MarvelCDB link, ID or card list. Nothing changes until you confirm.'}
@@ -376,10 +453,10 @@
           </dl>
           {#if blocked}<ErrorAlert title={blocked}></ErrorAlert>{:else}
             {#if change}<RemovalPreview {change} {preview} {switchHero}></RemovalPreview>{/if}
-            {#if team && swapping && !change}<p class="text-sm">
-                This updates your locked pick for everyone in the session.
+            {#if shared && swapping && !change}<p class="text-sm">
+                This updates your reserved hero and aspects for everyone in the session.
               </p>{/if}
-            {#if team && hero && (!hero.packCode || !ownedPacks.has(hero.packCode))}<p
+            {#if shared && hero && (!hero.packCode || !ownedPacks.has(hero.packCode))}<p
                 class="ob-notice"
                 data-kind="warning"
               >
@@ -447,10 +524,10 @@
           {#if !blocked}<Button busy={!!pending} {disabled} onclick={() => void confirm()}>
               {pending
                 ? change
-                  ? 'Switching…'
+                  ? 'Applying…'
                   : 'Saving…'
                 : change
-                  ? 'Switch'
+                  ? 'Confirm changes'
                   : swapping
                     ? `Switch & ${replace ? 'replace' : 'import'}`
                     : replace
@@ -461,3 +538,19 @@
     </div>
   {/if}
 </Dialog>
+
+<style>
+  :global(.ob-dialog:has([data-builder-pick]) > .ob-dialog-heading) {
+    position: static;
+    margin-bottom: 1rem;
+  }
+
+  :global(.ob-dialog:has([data-builder-pick]) > .ob-dialog-heading h2) {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+  }
+</style>

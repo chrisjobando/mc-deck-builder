@@ -150,10 +150,16 @@ export async function lobbySnapshot(
   view: 'builder' | 'full' | 'lobby' = 'builder'
 ) {
   const { productCounts } = computeSessionCollection(session);
+  const inPlay = session.status === 'building' || session.status === 'completed';
+  const solo =
+    view !== 'full' &&
+    inPlay &&
+    session.participants.length === 1 &&
+    session.participants[0].userId === viewerId;
   const [pool, result] = await Promise.all([
-    session.status === 'building' || session.status === 'completed' ? sessionCards(session) : [],
+    inPlay ? sessionCards(session) : [],
     view !== 'full' && session.status === 'completed' && viewerId
-      ? rpc<boolean>('mc_session_has_result', { p_session: session.id, p_actor: viewerId })
+      ? sessionHasResult(session.id, viewerId)
       : null,
   ]);
   const progress = pool.length ? buildProgress(session.participants, pool) : [];
@@ -161,6 +167,8 @@ export async function lobbySnapshot(
   const signatures = session.status === 'building' ? pool.filter(isSignatureCard) : [];
   return {
     ...snapshot,
+    // Shared counts always include Core, even if the solo player has never enabled tracking.
+    ...(solo && { soloTracking: activePacks(session.participants[0].user).length > 0 }),
     hasResult: !!result,
     // Hash the actual projected kit: a catalog correction need not touch the session row.
     kitVersion:
@@ -169,7 +177,7 @@ export async function lobbySnapshot(
         : null,
     signatures: view === 'lobby' ? [] : signatures,
     conflicts:
-      session.status === 'building'
+      session.status === 'building' && !solo
         ? teamConflicts(
             planningSeats(snapshot.participants, progress, signatures),
             pool,
@@ -209,6 +217,10 @@ async function sessionCards(session: SessionWithParticipants) {
   }
   if (!heroes.length) return [];
   return loadDeckCards(heroes, [...ids]);
+}
+
+export function sessionHasResult(sessionId: string, viewerId: string) {
+  return rpc<boolean>('mc_session_has_result', { p_session: sessionId, p_actor: viewerId });
 }
 
 export async function sessionProgress(session: SessionWithParticipants) {

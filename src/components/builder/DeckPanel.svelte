@@ -15,17 +15,10 @@
   import DeckBreakdown from '@/components/builder/DeckBreakdown.svelte';
   import DeckTotal from '@/components/builder/DeckTotal.svelte';
   import HeroSets from '@/components/builder/HeroSets.svelte';
-  import { canMoveCopy } from '@/components/builder/useDeckBuilder';
   import CardListItem from '@/components/cards/CardListItem.svelte';
   import AnimatedValue from '@/components/ui/AnimatedValue.svelte';
   import Progress from '@/components/ui/Progress.svelte';
-  import {
-    getMaxCopies,
-    isCardLegalForDeck,
-    MAX_DECK_SIZE,
-    MAX_SIDEBOARD,
-    MIN_DECK_SIZE,
-  } from '@/lib/deckRules';
+  import { isCardLegalForDeck, MAX_DECK_SIZE, MAX_SIDEBOARD, MIN_DECK_SIZE } from '@/lib/deckRules';
   import { groupDeckEntries, typeHeading } from '@/lib/deckStats';
   import { openingHandSize } from '@/lib/openingHand';
 
@@ -37,7 +30,9 @@
   import type { DeckCardEntry } from '@/lib/types';
 
   type Props = {
+    canMove: (card: BuilderCard, from: Target) => boolean;
     cardLookup: ReadonlyMap<string, BuilderCard>;
+    copyLimit: (card: BuilderCard, target: Target, transfer?: boolean) => number;
     draft: Draft;
     hero: {
       id: string;
@@ -53,6 +48,8 @@
     validation: ValidationResult;
   };
   let {
+    canMove,
+    copyLimit,
     cardLookup,
     draft,
     hero,
@@ -160,7 +157,7 @@
           </span>
           <Button disabled={saving} onclick={() => remove()}>Remove one</Button>
         </div>{/key}{:else}
-      {const max = $derived(getMaxCopies(card, hero.id))}
+      {const max = $derived(copyLimit(card, target))}
 
       {const legal = $derived(
         !card.heroId &&
@@ -176,7 +173,7 @@
             (target === 'sideboard' && sideCount >= MAX_SIDEBOARD) ||
             !legal}
           move={{
-            disabled: !legal || !canMoveCopy(draft, cardId, target, max),
+            disabled: !legal || !canMove(card, target),
             onClick: () => remove(true),
             to: target === 'cards' ? 'sideboard' : 'deck',
           }}
@@ -245,13 +242,6 @@
       </ul>
     </details>{/if}
   <HeroSets {...sets}></HeroSets>
-  <DeckBreakdown
-    cards={draft.cards}
-    handSize={openingHandSize(hero.identities)}
-    kit={sets.signature.cards}
-    lookup={cardLookup}
-    {pile}
-  ></DeckBreakdown>
   <div class="flex flex-wrap items-center justify-between gap-x-2 border-t">
     <h3
       class="flex items-center gap-2 text-base font-semibold"
@@ -341,4 +331,13 @@
         Keep alternatives here without changing your deck size.
       </p>{/if}
   </section>
+  <div class="border-t">
+    <DeckBreakdown
+      cards={draft.cards}
+      handSize={openingHandSize(hero.identities)}
+      kit={sets.signature.cards}
+      lookup={cardLookup}
+      {pile}
+    />
+  </div>
 </div>

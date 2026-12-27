@@ -87,7 +87,10 @@
       </p>{/if}
     <DeckBuilder
       {...builder}
-      collection={{ collectionTracking: true, ownedPacks: Object.keys(session.productCounts) }}
+      collection={{
+        collectionTracking: session.soloTracking ?? true,
+        ownedPacks: Object.keys(session.productCounts),
+      }}
       onSave={(draft, id, version) => onSave(session.inviteCode, draft, id, version, seatId)}
       {pool}
       precon={precon && sameAspects(initial.aspects, precon.aspects) ? precon : undefined}

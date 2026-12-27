@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
-import { joinLobby, readLobby } from '@/components/sessions/requests';
+import { draftAction, joinLobby, prepareSession, readLobby } from '@/components/sessions/requests';
 import { pickError } from '@/lib/heroDraft';
 import { lobbySettings } from '@/lib/lobby';
 import {
@@ -23,6 +23,8 @@ import { POST as manageSeat } from '@/routes/api/sessions/[code]/seats/+server';
 import { PATCH as transition } from '@/routes/api/sessions/[code]/status/+server';
 import { POST as create } from '@/routes/api/sessions/+server';
 import { createRequestEvent } from '@/test/requestEvent';
+
+import type { GamePick } from '@/lib/games';
 
 const db = vi.hoisted(() => ({
   cards: vi.fn(),
@@ -225,6 +227,114 @@ it('starts or resumes a campaign in session setup without exposing its ID or cha
   expect(await response.json()).not.toHaveProperty('campaignId');
 });
 
+it('creates a session with the first scenario of a custom campaign, not an unrelated villain', async () => {
+  const newCampaign = { name: 'Custom', packCode: 'custom', route: ['klaw', 'rhino'] };
+  expect((await create(context('POST', { ...settings, newCampaign }))).status).toBe(400);
+  expect(db.create).not.toHaveBeenCalled();
+  db.create.mockResolvedValueOnce({ id: 'lobby', inviteCode: 'ABC123' });
+  const response = await create(
+    context('POST', { ...settings, villainSetCode: 'klaw', newCampaign })
+  );
+  expect(response.status).toBe(201);
+  expect(db.create.mock.lastCall?.[0].p_plan).toMatchObject({ scenarios: ['klaw', 'rhino'] });
+});
+
+it('uses the selected custom opener’s encounter rules when starting a campaign draft', async () => {
+  const newCampaign = { name: 'My order', packCode: 'custom', route: ['kingpin', 'rhino'] };
+  db.create.mockResolvedValue({ id: 'lobby', inviteCode: 'ABC123' });
+  const start = { newCampaign, useCampaignDefaults: true };
+  const response = await create(context('POST', start));
+  expect(response.status).toBe(201);
+  expect(db.create.mock.lastCall?.[0]).toMatchObject({
+    p_settings: { villainSetCode: 'kingpin', modularSetCodes: [], collectionMode: 'combined' },
+    p_plan: { name: 'My order', scenarios: ['kingpin', 'rhino'] },
+  });
+  expect((await create(context('POST', { ...start, villainSetCode: 'rhino' }))).status).toBe(400);
+  expect(db.create).toHaveBeenCalledTimes(1);
+});
+
+it('opens a solo builder only after the draft, host pick and build transition are confirmed', async () => {
+  const calls: [string, unknown][] = [];
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    calls.push([path, body]);
+    return Response.json(body.status === 'building' ? { ok: true, soloBuild: true } : { ok: true });
+  });
+  try {
+    const pick = {
+      heroCardId: 'host',
+      aspects: ['Justice'] satisfies GamePick['aspects'],
+      deckId: 'mine',
+      deckVersion: 'v1',
+    };
+    const path = await prepareSession('ABC123', { pick, invite: false, seats: [] });
+    expect(path).toBe('/build?session=ABC123');
+    expect(calls).toEqual([
+      ['/api/sessions/ABC123/status', { status: 'drafting' }],
+      ['/api/sessions/ABC123/participant', { ...pick, isLocked: true }],
+      ['/api/sessions/ABC123/status', { status: 'building' }],
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('opens the editor only for a confirmed one-seat draft, not a shared table or a reopen', async () => {
+  const [host, second] = build.participants;
+  const solo = { ...build, status: 'drafting', participants: [host] };
+  const start = () => draftAction(room.inviteCode, { status: 'building' });
+  vi.stubGlobal('fetch', (_path: string, init: RequestInit) =>
+    transition(context('PATCH', JSON.parse(String(init.body))))
+  );
+  try {
+    db.session.mockResolvedValue(solo);
+    db.host.mockResolvedValueOnce(false);
+    await expect(start()).rejects.toMatchObject({ status: 409 });
+    await expect(start()).resolves.toBe('/build?session=ABC123');
+    db.session.mockResolvedValueOnce({ ...solo, status: 'completed' });
+    await expect(start()).resolves.toBeUndefined();
+    db.session.mockResolvedValueOnce({ ...build, status: 'drafting' });
+    await expect(start()).resolves.toBeUndefined();
+    db.session.mockResolvedValueOnce({
+      ...solo,
+      participants: [host, { ...second, userId: 'host', managedName: 'Sam' }],
+    });
+    await expect(start()).resolves.toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps inviting and managed seats open for picks, and stops when a pick is rejected', async () => {
+  const fetch = vi.fn(async (_path: string, _init: RequestInit) => Response.json({ ok: true }));
+  vi.stubGlobal('fetch', fetch);
+  try {
+    const pick: GamePick = { heroCardId: 'host', aspects: ['Justice'] };
+    await expect(prepareSession('ABC123', { invite: true, seats: [] })).resolves.toBe(
+      '/sessions/ABC123'
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(prepareSession('ABC123', { invite: false, seats: ['Sam'], pick })).resolves.toBe(
+      '/sessions/ABC123'
+    );
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+      '/api/sessions/ABC123/seats',
+      '/api/sessions/ABC123/status',
+      '/api/sessions/ABC123/participant',
+    ]);
+    fetch.mockClear();
+    fetch
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(Response.json({ error: 'Hero taken.' }, { status: 409 }));
+    await expect(prepareSession('ABC123', { invite: false, seats: [], pick })).rejects.toThrow(
+      'Hero taken.'
+    );
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('lists villain boxes and scenario packs once in release order, with new products last', () => {
   const catalog = ['Age of Apocalypse', 'A new pack', 'The Green Goblin', 'Core Set'].map(
     (packName) => ({ ...sets[0], packName })
@@ -366,6 +476,39 @@ it('restricts reads to members, edits to the host and hides individual collectio
   expect(JSON.stringify(body)).not.toContain('ownedPacks');
   expect(body).not.toHaveProperty('revision');
   expect(response.headers.get('Cache-Control')).toContain('no-store');
+});
+
+it('distinguishes opting into just Core from an unconfigured or paused solo collection', async () => {
+  const host = build.participants[0];
+  db.cards.mockResolvedValue(
+    buildCards.map((card) => (card.id === 'card1' ? { ...card, packQuantities: { jj: 3 } } : card))
+  );
+  for (const { ownedPacks, collectionTracking, tracked } of [
+    { ownedPacks: [], collectionTracking: true, tracked: false },
+    { ownedPacks: ['jj'], collectionTracking: false, tracked: false },
+    { ownedPacks: ['core'], collectionTracking: true, tracked: true },
+  ]) {
+    db.session.mockResolvedValue({
+      ...build,
+      participants: [
+        {
+          ...host,
+          user: { ...host.user, ownedPacks, collectionTracking },
+          deckId: 'saved',
+          deck: { ...draft, userId: 'host', updatedAt: new Date() },
+        },
+      ],
+    });
+    for (const view of ['lobby', 'builder']) {
+      const snapshot = await (await readRoom(`view=${view}`)).json();
+      expect(snapshot).toMatchObject({ soloTracking: tracked, productCounts: { core: 1 } });
+      expect(snapshot.conflicts).toEqual([]);
+      expect(JSON.stringify(snapshot)).not.toContain('ownedPacks');
+    }
+    expect(await (await readRoom('')).json()).not.toHaveProperty('soloTracking');
+  }
+  db.session.mockResolvedValue(build);
+  expect(await (await readRoom('view=builder')).json()).not.toHaveProperty('soloTracking');
 });
 
 it('keeps four-seat lobby summaries private and reconstructs the same state as SSR', async () => {
@@ -733,6 +876,37 @@ it('maps guarded deck-link failures without broadcasting an uncommitted pick', a
   expect(db.notify).toHaveBeenCalledWith(room.id, 'pick');
 });
 
+it('requires the selected saved deck to still match its owner, version, hero and aspects', async () => {
+  const choice = {
+    deckId: 'mine',
+    deckVersion: 'v1',
+    heroCardId: 'host',
+    aspects: ['Justice'],
+    isLocked: true,
+  };
+  const submit = () => pick(context('PATCH', choice));
+  const deck = { id: 'mine', updatedAt: 'v1', heroCardId: 'host', aspects: ['Justice'] };
+  db.session.mockResolvedValue({ ...room, status: 'drafting' });
+  db.hero.mockResolvedValue({ id: 'host', isMultiAspect: false });
+  db.findDeck
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ ...deck, updatedAt: 'v2' })
+    .mockResolvedValueOnce({ ...deck, heroCardId: 'guest' })
+    .mockResolvedValueOnce({ ...deck, aspects: ['Protection'] })
+    .mockResolvedValueOnce(deck);
+  expect((await submit()).status).toBe(404);
+  expect(db.findDeck).toHaveBeenCalledWith({ p_owner: 'host', p_id: 'mine' });
+  for (let i = 0; i < 3; i++) expect((await submit()).status).toBe(409);
+  expect(db.pick).not.toHaveBeenCalled();
+  expect(db.notify).not.toHaveBeenCalled();
+  expect((await submit()).status).toBe(200);
+  expect(db.pick.mock.lastCall?.[0]).toMatchObject({
+    p_actor: 'host',
+    p_seat: 'host',
+    p_data: { deckId: 'mine', heroCardId: 'host', aspects: ['Justice'], isLocked: true },
+  });
+});
+
 it('allows tentative overlap and unowned heroes, but honors the first confirmed lock', async () => {
   const hero = { id: '06001a', isMultiAspect: false };
   const choice = { heroCardId: hero.id, aspects: ['Justice'] };
@@ -814,6 +988,25 @@ it('requires the host and fully locked distinct picks before building, allowing 
   db.session.mockResolvedValue({ ...room, status: 'drafting', participants: locked });
   expect((await change('building')).status).toBe(400);
   const second = { ...locked[1], heroCardId: 'b', heroCard: { id: 'b', isMultiAspect: false } };
+  db.session.mockResolvedValueOnce({
+    ...room,
+    status: 'drafting',
+    participants: [
+      {
+        ...locked[0],
+        deckId: 'saved',
+        deck: {
+          ...draft,
+          id: 'saved',
+          userId: 'host',
+          heroCardId: 'a',
+          aspects: ['Protection'],
+          updatedAt: new Date(),
+        },
+      },
+    ],
+  });
+  expect((await change('building')).status).toBe(409);
   db.session.mockResolvedValue({
     ...room,
     status: 'drafting',

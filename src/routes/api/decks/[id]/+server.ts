@@ -22,6 +22,31 @@ export const DELETE: RequestHandler = async (context) => {
   return deleted ? new Response(null, { status: 204 }) : unavailable(id);
 };
 
+// Lets the editor learn whether a save with a lost response committed. The version is
+// the same string PUT compares against, and only editable fields are returned.
+export const GET: RequestHandler = async (context) => {
+  const authResult = await requireAuth(context);
+  if (authResult instanceof Response) return authResult;
+  const user = authResult;
+
+  const { id } = context.params;
+  if (!id) return new Response(null, { status: 400 });
+
+  if (!user.id) return new Response(null, { status: 401 });
+  const deck = await rpc<Deck | null>('mc_owned_deck', { p_id: id, p_owner: user.id });
+  if (!deck) return unavailable(id);
+
+  const { aspects, cards, description, heroCardId, name, sideboard, strategy } = deck;
+  return Response.json(
+    {
+      deckId: deck.id,
+      draft: { aspects, cards, description, heroCardId, name, sideboard, strategy },
+      version: deck.updatedAt,
+    },
+    { headers: { 'Cache-Control': 'private, no-store' } }
+  );
+};
+
 export const PUT: RequestHandler = async (context) => {
   const authResult = await requireAuth(context);
   if (authResult instanceof Response) return authResult;
@@ -53,7 +78,7 @@ export const PUT: RequestHandler = async (context) => {
       return Response.json(
         {
           error:
-            'This deck changed or conflicts with a locked session pick. Reload or edit it in the session.',
+            'This deck changed or conflicts with a session pick. Reload or edit it in the session.',
         },
         { status: 409 }
       );

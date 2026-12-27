@@ -7,7 +7,9 @@
   let copied = $state('');
   let manual = $state('');
   async function copy(link: boolean) {
-    const value = link ? new URL(`/sessions/${code}`, location.origin).href : code;
+    const value = link
+      ? new URL(`/games?join=${encodeURIComponent(code)}`, location.origin).href
+      : code;
     copied = '';
     manual = '';
     try {
@@ -20,7 +22,7 @@
   }
 </script>
 
-<div class="mt-4 border-t pt-3">
+<div class="min-w-0">
   <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
     <span class="text-sm font-semibold text-muted-foreground">Invite code</span>
     <button

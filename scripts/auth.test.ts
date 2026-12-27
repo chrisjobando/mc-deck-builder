@@ -63,7 +63,7 @@ test('SvelteKit serves the account routes without a Supabase connection', async 
   assert.match(preview.headers.get('cache-control') ?? '', /no-store/);
   const shell = await preview.text();
   assert.match(shell, /<iframe\b[^>]*data-preview-frame/);
-  assert.doesNotMatch(shell, /<form\b|name="csrfToken"/);
+  assert.doesNotMatch(shell, /<form\b|name="csrfToken"|data-preview-tools|data-preview-controls/);
   const bookmark = await fetch(`${origin}/preview`, documentRequest);
   assert.equal(bookmark.headers.get('location'), '/browse');
 
@@ -204,6 +204,7 @@ test('SvelteKit serves the account routes without a Supabase connection', async 
     ['POST', '/api/games'],
     ['GET', '/api/games/history'],
     ['GET', '/api/games/options'],
+    ['GET', '/api/sessions/options'],
     ['GET', '/api/games/example'],
     ['DELETE', '/api/games/example'],
     ['PUT', '/api/decks/example'],
@@ -224,6 +225,8 @@ test('SvelteKit serves the account routes without a Supabase connection', async 
     '/build?session=ABC123',
     '/decks',
     '/games',
+    '/games?join=ABC123',
+    '/games?newSession=example',
     '/profile',
     '/account/change-password',
     '/collection',
@@ -294,9 +297,35 @@ test('the local demo switches players without sharing private decks or enabling 
     });
 
   assert.equal((await session()).user.id, 'ada');
+  const wrapper = await fetch(`${origin}/decks`, { headers: { 'Sec-Fetch-Dest': 'document' } });
+  assert.equal(wrapper.status, 200);
+  const shell = await wrapper.text();
+  assert.match(
+    shell,
+    /<header\b[\s\S]*?Local preview[\s\S]*?data-preview-tools[\s\S]*?<\/header>[\s\S]*?<iframe\b[^>]*data-preview-frame/
+  );
+  assert.doesNotMatch(shell, /<details\b[\s\S]*?data-preview-tools/);
+  assert.doesNotMatch(shell, /Night Watch|ada@example\.invalid/);
   const library = await fetch(`${origin}/decks`, { headers: { 'Sec-Fetch-Dest': 'iframe' } });
   assert.equal(library.status, 200);
-  assert.match(await library.text(), /data-preview-controls[\s\S]+Browse as[\s\S]+Night Watch/);
+  const app = await library.text();
+  assert.match(app, /Night Watch/);
+  assert.doesNotMatch(app, /data-preview-controls|data-preview-tools|id="preview-player"/);
+  for (const [path, target] of [
+    ['/sessions', '/games'],
+    ['/sessions?join=ABC123', '/games?join=ABC123'],
+    ['/sessions?campaign=my%20run', '/games?newSession=my%20run'],
+  ]) {
+    const legacy = await fetch(origin + path, { redirect: 'manual' });
+    assert.equal(legacy.status, 307);
+    assert.equal(legacy.headers.get('location'), target);
+  }
+  const choices = await fetch(`${origin}/api/sessions/options`);
+  assert.match(choices.headers.get('cache-control') ?? '', /no-store/);
+  assert.deepEqual(
+    (await choices.json()).decks.map((deck: { name: string }) => deck.name),
+    ['Night Watch']
+  );
   assert.equal((await change('unknown', '/')).status, 400);
   assert.equal((await change('ben', '/', 'https://example.org')).status, 403);
   assert.equal((await write('/api/auth/signin/google', {})).status, 403);
@@ -319,6 +348,12 @@ test('the local demo switches players without sharing private decks or enabling 
   assert.equal(new URL(prompt.url).pathname, '/account/signin');
   assert.doesNotMatch(await prompt.text(), /type="password"|action="\/api\/auth\/signin/);
   assert.equal((await write(edit, { name: 'Signed out' }, guest, 'PUT')).status, 302);
+  await switchTo(
+    'ben',
+    '/account/signin?callbackUrl=%2Fgames%3Fjoin%3Dabc123%26deck%3Dprivate',
+    '/games?join=ABC123'
+  );
+  await switchTo('ben', '/games?join=invalid&campaign=private', '/games');
   const ada = await switchTo('ada', '/account/signin?callbackUrl=%2Fprofile', '/profile');
   assert.equal((await write(edit, { name: 'Still mine' }, ada, 'PUT')).status, 204);
 

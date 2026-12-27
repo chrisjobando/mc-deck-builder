@@ -18,11 +18,13 @@
     full: boolean;
     inDeck: boolean;
     inMain: number;
+    limit: number;
     max: number;
     onChange: (id: string, delta: 1 | -1, target: Target) => void;
     onOpen: (card: BuilderCard, trigger: HTMLButtonElement) => void;
     onPeek: (peek: Peek | null) => void;
     owned: number | null;
+    ownedOnly: boolean;
     shared?: TeamCard;
     target: Target;
   };
@@ -33,11 +35,13 @@
     full,
     inDeck,
     inMain,
+    limit,
     max,
     onChange,
     onOpen,
     onPeek,
     owned,
+    ownedOnly,
     shared,
     target,
   }: Props = $props();
@@ -109,6 +113,12 @@
         <span class="text-[0.6875rem] font-medium uppercase tabular-nums @xl:w-9">
           Max {max}
         </span>
+        {#if ownedOnly}<span
+            class="text-xs tabular-nums"
+            title={`Additional copies allowed in the ${target === 'cards' ? 'deck' : 'sideboard'}`}
+          >
+            Can add {Math.max(0, limit - count)}
+          </span>{/if}
         {#if shared}<span
             class="max-w-32 text-xs font-medium tabular-nums [overflow-wrap:anywhere]"
           >
@@ -128,7 +138,7 @@
   <QuantityControl
     {count}
     {disabled}
-    disableInc={full || count >= max}
+    disableInc={full || count >= limit}
     layout="pool"
     name={card.name}
     onDec={() => onChange(card.id, -1, target)}

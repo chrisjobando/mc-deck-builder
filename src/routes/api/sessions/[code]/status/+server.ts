@@ -3,8 +3,15 @@ import { rpc } from '@/lib/db';
 import { isRecord } from '@/lib/deckInput';
 import { getMaxAspects, isAspect } from '@/lib/deckRules';
 import { EVENTS } from '@/lib/realtime';
+import { sameAspects } from '@/lib/sessionBuild';
 import { inviteCode } from '@/lib/sessionConstants';
-import { sessionProgress, sessionWrite, staleSession, withSession } from '@/lib/sessions';
+import {
+  controlledSeat,
+  sessionProgress,
+  sessionWrite,
+  staleSession,
+  withSession,
+} from '@/lib/sessions';
 
 import type { RequestHandler } from '@sveltejs/kit';
 
@@ -36,6 +43,23 @@ export const PATCH: RequestHandler = async (context) => {
     if (status === 'building') {
       const players = session.participants;
       if (
+        players.some(
+          (p) =>
+            p.deckId &&
+            (!p.deck ||
+              p.deck.userId !== p.userId ||
+              p.deck.heroCardId !== p.heroCardId ||
+              !sameAspects(p.aspects, p.deck.aspects))
+        )
+      )
+        return Response.json(
+          {
+            error:
+              'A saved deck no longer matches its seat. Choose a matching deck before building.',
+          },
+          { status: 409 }
+        );
+      if (
         !players.length ||
         players.some(
           (p) =>
@@ -48,7 +72,7 @@ export const PATCH: RequestHandler = async (context) => {
         new Set(players.map((p) => p.heroCardId)).size !== players.length
       )
         return Response.json(
-          { error: 'All players must lock in different heroes before building.' },
+          { error: 'Each player must reserve a different hero before building.' },
           { status: 400 }
         );
     }
@@ -70,7 +94,13 @@ export const PATCH: RequestHandler = async (context) => {
       p_data: { status },
     });
     if (!updated) return staleSession();
-    return Response.json({ ok: true });
+    // Use the roster confirmed by the write, not a potentially stale player count in the lobby.
+    const soloBuild =
+      session.status === 'drafting' &&
+      status === 'building' &&
+      session.participants.length === 1 &&
+      !!controlledSeat(session, session.hostId);
+    return Response.json(soloBuild ? { ok: true, soloBuild } : { ok: true });
   });
 };
 

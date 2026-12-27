@@ -1,3 +1,4 @@
+import { saveLobby } from '@/components/sessions/requests';
 import { ApiError, needsSignIn } from '@/lib/clientFetch';
 import { isRecord } from '@/lib/deckInput';
 import { isGameCards } from '@/lib/games';
@@ -15,15 +16,8 @@ export const gameActions = {
       throw new Error('Could not load the saved list.');
     return data.cards;
   },
-  async createCampaign(input: CampaignDraft) {
-    const result = await request('/api/campaigns', {
-      method: 'POST',
-      body: JSON.stringify(input),
-      headers: { 'Content-Type': 'application/json' },
-    });
-    if (!isRecord(result) || typeof result.id !== 'string' || !result.id)
-      throw new Error('Campaign not confirmed. Check your campaigns before trying again.');
-    return result.id;
+  createCampaignSession(newCampaign: CampaignDraft) {
+    return saveLobby({ newCampaign, useCampaignDefaults: true });
   },
   async history(campaign: string | undefined, filters: GameFilters, cursor?: string) {
     const params = new URLSearchParams(filters);

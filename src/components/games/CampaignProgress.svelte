@@ -4,32 +4,40 @@
   import type { Snippet } from 'svelte';
 
   import type { GameHistory } from '@/lib/games';
+  import type { SessionSummary } from '@/lib/lobby';
 
   import { resolve } from '$app/paths';
   let {
+    activeSession,
     campaign,
     children,
     confirmed,
   }: {
+    activeSession: Pick<SessionSummary, 'inviteCode' | 'status'> | null;
     campaign: NonNullable<GameHistory['campaign']>;
     children: Snippet;
     confirmed?: string;
   } = $props();
   let { scenarios, next, id, name, packCode } = $derived(campaign);
   let box = $derived(ALL_PACKS.find((pack) => pack.code === packCode)?.name);
+  const sessionAction = {
+    building: 'Continue building',
+    completed: 'Log attempt',
+    draft: 'Open lobby',
+    drafting: 'Resume draft',
+  };
 </script>
 
 <section class="space-y-3">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <div class="min-w-0 [overflow-wrap:anywhere]">
-      <h2 class="text-xl font-semibold">{name}</h2>
-      <p class="text-sm text-muted-foreground">
-        {#if box && box !== name}{`${box} · `}{/if}
-        {#if next}{`Scenario ${scenarios.indexOf(next) + 1} of ${scenarios.length}`}{:else}Campaign
-          complete{/if}
-      </p>
-    </div>
-  </div>
+  <header class="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+    <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">{name}</h1>
+    <p class="text-sm text-muted-foreground">
+      {#if box && box !== name}{`${box} · `}{/if}
+      {next
+        ? `Scenario ${scenarios.indexOf(next) + 1} of ${scenarios.length}`
+        : 'Campaign complete'}
+    </p>
+  </header>
   <ol class="divide-y rounded-2xl border bg-card px-4 text-sm">
     {#each campaign.steps as { id: code, label, wins, losses }, index (code)}
       {const attempts = $derived(wins + losses)}
@@ -46,15 +54,39 @@
             {attempts}
             {#if attempts === 1}attempt{:else}attempts{/if} · {wins}W · {losses}L
           </span>{/if}
-        <span class={active ? 'mc-badge' : 'text-muted-foreground'}>
-          {#if wins}Won{:else}{#if active}{#if losses}Retry{:else}Next{/if}{:else}Upcoming{/if}{/if}
-        </span>
-        {#if active}<div class="mt-2 flex w-full flex-wrap items-center gap-x-4 gap-y-1">
-            {@render children?.()}
-            <a class="mc-action" href={resolve(`/sessions?campaign=${encodeURIComponent(id)}`)}>
-              New multiplayer session
-            </a>
-          </div>{/if}
+        {#if active}
+          <div class="mt-2 flex w-full flex-wrap items-center gap-2">
+            {#if activeSession?.status === 'completed'}
+              <a class="ob-button" href={resolve(`/games?session=${activeSession.inviteCode}`)}>
+                <span>{sessionAction.completed}</span>
+              </a>
+              <a
+                class="mc-action"
+                href={resolve('/sessions/[code]', { code: activeSession.inviteCode })}
+              >
+                View session
+              </a>
+            {:else if activeSession}
+              <a
+                class="ob-button"
+                href={resolve('/sessions/[code]', { code: activeSession.inviteCode })}
+              >
+                <span>{sessionAction[activeSession.status]}</span>
+              </a>
+              {@render children()}
+            {:else}
+              <a class="ob-button" href={resolve(`/games?newSession=${encodeURIComponent(id)}`)}>
+                <span>{losses ? 'Retry scenario' : 'Next scenario'}</span>
+              </a>
+              {@render children()}
+            {/if}
+          </div>
+          <p class="w-full text-muted-foreground">
+            You can change your hero or deck between games.
+          </p>
+        {:else}
+          <span class="text-muted-foreground">{wins ? 'Won' : 'Upcoming'}</span>
+        {/if}
       </li>{/each}
   </ol>
 </section>

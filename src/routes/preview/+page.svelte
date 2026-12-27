@@ -6,9 +6,12 @@
 
   import type { PreviewMode } from '@chrisjobando/obando-ui/svelte';
 
+  import type { PageProps } from './$types';
+
   import { goto } from '$app/navigation';
 
   const MODE_KEY = 'mc-preview-mode';
+  let { data }: PageProps = $props();
   let availableHeight = $state(0);
   let availableWidth = $state(0);
   let mode = $state<PreviewMode>('desktop');
@@ -65,25 +68,33 @@
   <title>Local preview · MC Deckbuilder</title>
 </svelte:head>
 
-<div class="grid h-dvh grid-cols-1 grid-rows-[auto_minmax(0,1fr)]">
-  <Preview bind:mode={() => mode, setMode} {...size} />
-  <main
-    class="relative min-h-0 min-w-0 overflow-clip bg-muted"
-    bind:clientWidth={availableWidth}
-    bind:clientHeight={availableHeight}
-  >
-    <iframe
-      title="MC Deckbuilder preview"
-      data-preview-frame
-      src={source}
-      {@attach followFrame}
-      class={[
-        'absolute top-1/2 left-1/2 block max-w-none origin-center border-0 bg-background',
-        mode !== 'desktop' && 'rounded-xl shadow-lg ring-1 ring-input',
-      ]}
-      style:width={`${size.width}px`}
-      style:height={`${size.height}px`}
-      style:transform={`translate(-50%, -50%) scale(${size.scale})`}
-    ></iframe>
-  </main>
-</div>
+{#if !import.meta.env.MC_VERCEL_BUILD}
+  <div class="grid h-dvh grid-cols-1 grid-rows-[auto_minmax(0,1fr)]">
+    <header class="min-w-0">
+      <Preview bind:mode={() => mode, setMode} {...size} />
+      {#if import.meta.env.DEV && data.demo}
+        <div data-preview-tools></div>
+      {/if}
+    </header>
+    <main
+      class="relative min-h-0 min-w-0 overflow-clip bg-muted"
+      bind:clientWidth={availableWidth}
+      bind:clientHeight={availableHeight}
+    >
+      <iframe
+        title="MC Deckbuilder preview"
+        data-preview-frame
+        name={import.meta.env.DEV && data.demo ? 'mc-demo-app' : undefined}
+        src={source}
+        {@attach followFrame}
+        class={[
+          'absolute top-1/2 left-1/2 block max-w-none origin-center border-0 bg-background',
+          mode !== 'desktop' && 'rounded-xl shadow-lg ring-1 ring-input',
+        ]}
+        style:width={`${size.width}px`}
+        style:height={`${size.height}px`}
+        style:transform={`translate(-50%, -50%) scale(${size.scale})`}
+      ></iframe>
+    </main>
+  </div>
+{/if}

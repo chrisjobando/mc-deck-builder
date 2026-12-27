@@ -7,7 +7,7 @@
     FeedbackCaption,
   } from '@chrisjobando/obando-ui/svelte';
   import { ArrowLeft, ChevronRight, Layers, Save, TriangleAlert, X } from '@lucide/svelte';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { fromAction } from 'svelte/attachments';
 
   import BuilderImportDialog from '@/components/builder/BuilderImportDialog.svelte';
@@ -18,7 +18,7 @@
   import StrategyEditor from '@/components/builder/StrategyEditor.svelte';
   import Suggestions from '@/components/builder/Suggestions.svelte';
   import { useCardTransfer } from '@/components/builder/useCardTransfer.svelte.ts';
-  import { canMoveCopy, saveDeck } from '@/components/builder/useDeckBuilder';
+  import { canMoveCopy, getCopyLimit, saveDeck } from '@/components/builder/useDeckBuilder';
   import { useDeckBuilder } from '@/components/builder/useDeckBuilder.svelte.ts';
   import AlterEgoPreload from '@/components/cards/AlterEgoPreload.svelte';
   import HeroHeaderStrip from '@/components/cards/HeroHeaderStrip.svelte';
@@ -26,9 +26,10 @@
   import { useChangedSeat } from '@/components/sessions/useChangedSeat.svelte.ts';
   import { dialogInteractions, drawerInteractions } from '@/components/ui/dialogInteractions';
   import { unpackPool } from '@/lib/builderPool';
+  import { countOwned } from '@/lib/cardPool';
   import { ApiError, signInWithReturn } from '@/lib/clientFetch';
   import { createDeckCatalog } from '@/lib/deckInput';
-  import { consolidateCards, getMaxCopies, validateDeck } from '@/lib/deckRules';
+  import { consolidateCards, getMaxAspects, getMaxCopies, validateDeck } from '@/lib/deckRules';
   import { primaryHeroImage } from '@/lib/heroForms';
   import { groupHeroSets } from '@/lib/heroSets';
   import { drawPile, openingHandSize } from '@/lib/openingHand';
@@ -118,6 +119,7 @@
   let { dirty, dispatch, draft, error, id, pending, save, setTarget } = $derived(builder);
   let saving = $derived(builder.saving || (!!team && team.session.status !== 'building'));
   const startTransfer = useCardTransfer(() => draft);
+  const poolHost = { current: null as HTMLDivElement | null };
   let sidebar: HTMLElement;
   function sidebarResized(width: number) {
     // A modal inside a hidden sidebar still makes the rest of the page inert.
@@ -154,11 +156,13 @@
     open: () => identityDialogOpen,
   });
   let ownedPacks = $derived.by(() => new Set(collection?.ownedPacks));
-  let tracking = $derived(!!collection?.collectionTracking && ownedPacks.size > 0);
+  const tracking = $derived(!!collection?.collectionTracking && ownedPacks.size > 0);
+  let ownedOnly = $derived(tracking);
   let image = $derived(primaryHeroImage(hero.identities));
   let sets = $derived.by(() => groupHeroSets(pool, hero.id));
-  let personalPacks = $derived(tracking && !team ? ownedPacks : undefined);
-  let availability = $derived(team?.availability);
+  const soloSession = $derived(team?.session.participants.length === 1);
+  let availability = $derived(soloSession ? undefined : team?.availability);
+  let personalPacks = $derived(tracking && !availability ? ownedPacks : undefined);
   let deck = $derived.by(() => ({
     hero,
     aspects: draft.aspects,
@@ -191,6 +195,22 @@
       new URL(builder.leaveUrl, location.href).searchParams.get('session') ===
         team.session.inviteCode
   );
+  const leaveTitle = $derived(switching ? 'Switch decks?' : 'Save changes?');
+  const leaveHint = $derived.by(() => {
+    if (pending) return 'Waiting for the save to finish before continuing…';
+    if (canSave || builder.conflict) return;
+    if (saving) return 'Building is closed. Return to the lobby.';
+    if (!draft.name.trim()) return 'Enter a deck name before saving.';
+    const count = getMaxAspects(hero);
+    if (draft.aspects.length !== count)
+      return count === 1
+        ? 'Choose an aspect before saving.'
+        : `Choose ${count} aspects before saving.`;
+    return validation.errors.find(
+      ({ code }) => code !== 'TOO_FEW_CARDS' && code !== 'TOO_MANY_CARDS'
+    )?.message;
+  });
+  const retryLeave = $derived(!!error && canSave);
   let me = $derived(team?.userId ?? viewerId);
   let session = $derived(team?.session);
   const changed = useChangedSeat(() => session);
@@ -224,16 +244,45 @@
       return () => window.clearTimeout(timer);
     });
   });
+  function copyLimit(card: BuilderCard, target: Target, transfer = false) {
+    return getCopyLimit(draft, {
+      cardId: card.id,
+      max: getMaxCopies(card, hero.id),
+      target,
+      transfer,
+      shared: !!availability,
+      available:
+        tracking && ownedOnly
+          ? availability
+            ? (availability.get(card.id)?.remaining ?? 0)
+            : countOwned(card, ownedPacks)
+          : undefined,
+    });
+  }
+  function canMove(card: BuilderCard, from: Target) {
+    return canMoveCopy(
+      draft,
+      card.id,
+      from,
+      copyLimit(card, from === 'cards' ? 'sideboard' : 'cards', true)
+    );
+  }
   const change = (cardId: string, delta: 1 | -1, target: Target) => {
     if (saving) return;
     const card = cardLookup.get(cardId);
+    const max = card ? copyLimit(card, target) : 0;
+    if (
+      delta === 1 &&
+      (draft[target].find((entry) => entry.cardId === cardId)?.quantity ?? 0) >= max
+    )
+      return;
     if (card) startTransfer(card, delta === 1 ? 'pool' : target, delta === 1 ? target : 'pool');
     dispatch({
       type: 'quantity',
       target,
       cardId,
       delta,
-      max: card ? getMaxCopies(card, hero.id) : 0,
+      max,
     });
   };
   function applyStarter() {
@@ -247,8 +296,8 @@
     confirmStarter = false;
   }
   function move(card: BuilderCard, from: Target) {
-    const max = getMaxCopies(card, hero.id);
-    if (saving || !canMoveCopy(draft, card.id, from, max)) return;
+    const max = copyLimit(card, from === 'cards' ? 'sideboard' : 'cards', true);
+    if (saving || !canMove(card, from)) return;
     startTransfer(card, from, from === 'cards' ? 'sideboard' : 'cards');
     dispatch({ type: 'move', cardId: card.id, from, max });
   }
@@ -299,6 +348,8 @@
   </span>
 {/snippet}
 {#snippet panel()}<DeckPanel
+    {canMove}
+    {copyLimit}
     {cardLookup}
     {draft}
     {hero}
@@ -353,7 +404,9 @@
         href={team ? `/sessions/${team.session.inviteCode}` : '/build'}
       >
         <ArrowLeft aria-hidden="true" class="size-4 shrink-0"></ArrowLeft>
-        {#if team}
+        {#if team && soloSession}
+          Review session
+        {:else if team}
           <span class="sm:hidden">Lobby</span>
           <span class="max-sm:hidden">{team.session.name}</span>
         {:else}All heroes{/if}
@@ -415,22 +468,29 @@
           {me}
           modules={team?.session.modularSetCodes ?? []}
           onChange={(cards) => dispatch({ type: 'suggestion', cards })}
-          onReserve={team
+          onReserve={team && !soloSession
             ? async (ids) => {
                 if (!saved) throw new Error('Save your deck before protecting cards.');
                 await team.onReserve(ids, builder.version);
               }
             : undefined}
           {pool}
-          products={team?.session.productCounts ??
-            (tracking ? Object.fromEntries([...ownedPacks].map((code) => [code, 1])) : null)}
+          products={tracking
+            ? (team?.session.productCounts ??
+              Object.fromEntries([...ownedPacks].map((code) => [code, 1])))
+            : null}
           {seats}
           {viewerId}
           villain={team?.session.villainSetCode ?? null}
         ></Suggestions>
       </div>
     </div>
-    {#if team}
+    {#if team && soloSession}
+      <p class="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+        <strong>{team.session.name}</strong> · Changes autosave. Return to the session to finish and log
+        your game.
+      </p>
+    {:else if team}
       {const teamTitle = $derived(
         team.session.hostId === viewerId && team.session.participants.some((p) => p.managed)
           ? `Switch deck · ${activeSeat?.managed ? activeSeat.userName : 'You'}`
@@ -569,16 +629,28 @@
       {#if !builder.leaveUrl}{@render saveError()}{/if}
     </div>
   </header>
-  <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+  <div
+    class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]"
+    {@attach (node) => {
+      poolHost.current = node;
+      return () => {
+        poolHost.current = null;
+      };
+    }}
+  >
     {#key starterVersion}<CardPool
+        {canMove}
+        {copyLimit}
         builder={saving ? { ...builder, saving } : builder}
         {hero}
         kit={sets.signature.cards}
         onChange={change}
+        onMove={move}
+        bind:ownedOnly
         onStarter={precon && !draft.cards.length ? requestStarter : undefined}
         {ownedPacks}
         {pool}
-        shared={team?.availability}
+        shared={availability}
         {tracking}
       >
         {#snippet changePick()}<BuilderImportDialog
@@ -588,10 +660,16 @@
               draft,
               heroName: hero.name,
               onSwitch: (pick, next) => {
+                if (saving) return;
                 if (next) setSetup(next);
                 builder.switchPick(pick);
                 setStarterVersion((value) => value + 1);
                 setDialog(null);
+                void tick().then(() =>
+                  poolHost.current
+                    ?.querySelector<HTMLButtonElement>('button[data-pool-aspects]')
+                    ?.focus({ preventScroll: true })
+                );
               },
             }}
             onOpenChange={(open) => setDialog(open ? 'change' : null)}
@@ -618,7 +696,7 @@
         data-deck-toggle
         onclick={() => (drawerOpen = true)}
       >
-        {#if team && validation.warnings.length}<span class="flex items-center gap-1">
+        {#if availability && validation.warnings.length}<span class="flex items-center gap-1">
             <TriangleAlert aria-hidden="true" class="size-4"></TriangleAlert>
             {validation.warnings.length}
             <span class="sr-only"> collection warnings</span>
@@ -676,7 +754,8 @@
     {/if}
   </Dialog>
   <Dialog
-    title={switching ? 'Switch decks?' : 'Leave this deck?'}
+    title={leaveTitle}
+    oncancel={builder.cancelLeave}
     bind:open={
       () => !!builder.leaveUrl,
       (next: boolean) => {
@@ -684,27 +763,56 @@
       }
     }
   >
-    {#if !!builder.leaveUrl}
-      <div data-builder-overlay="leave" {@attach dialogInteractions}>
-        <h2>{switching ? 'Switch decks?' : 'Leave this deck?'}</h2>
-        <p>
-          {pending
-            ? 'Waiting for the save to finish before continuing…'
-            : canSave
-              ? 'Save your changes before continuing, or discard them.'
-              : 'Your changes haven’t been saved. Keep editing to resolve the issue or discard your changes.'}
+    <div class="text-center" data-builder-overlay="leave" {@attach dialogInteractions}>
+      <header class="ob-dialog-heading mb-3 justify-center">
+        <h2>{leaveTitle}</h2>
+      </header>
+      <div class="space-y-3 [overflow-wrap:anywhere]">
+        <p class="text-balance">
+          Leaving without saving will discard your edits to
+          <strong>{draft.name.trim() || 'this deck'}</strong>.
         </p>
+        {#if leaveHint}<p class="text-sm font-medium" role="status">{leaveHint}</p>{/if}
         {@render saveError()}
-        <div class="flex flex-wrap gap-2">
-          <Button variant="secondary" onclick={builder.cancelLeave}>Keep editing</Button>
-          <Button variant="secondary" disabled={!!pending} onclick={() => builder.leave()}>
-            Discard changes
-          </Button>
-          {#if canSave}<Button onclick={() => void save()}>
-              {switching ? 'Save & switch' : 'Save & continue'}
-            </Button>{/if}
-        </div>
       </div>
-    {/if}
+      <div class="mt-5 flex flex-col gap-2">
+        <Button
+          class="order-last text-muted-foreground"
+          variant="secondary"
+          autofocus
+          onclick={builder.cancelLeave}
+        >
+          Keep editing
+        </Button>
+        <Button
+          busy={!!pending}
+          disabled={!canSave}
+          onclick={() => void save()}
+          {@attach (button) => {
+            if (retryLeave && button.closest('dialog[open]')) button.focus();
+          }}
+        >
+          {retryLeave ? 'Try again' : switching ? 'Save & switch' : 'Save and leave'}
+        </Button>
+        <Button
+          class="border-border text-destructive"
+          variant="secondary"
+          disabled={!!pending}
+          onclick={() => void builder.leave()}
+        >
+          Leave without saving
+        </Button>
+      </div>
+    </div>
   </Dialog>
 </div>
+
+<style>
+  :global(dialog.ob-dialog:has(> [data-builder-overlay='leave'])) {
+    width: 26rem;
+  }
+
+  :global(.ob-dialog:has(> [data-builder-overlay='leave']) > .ob-dialog-heading) {
+    display: none;
+  }
+</style>

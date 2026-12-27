@@ -4,9 +4,15 @@ import { compileModule } from 'svelte/compiler';
 import { ModuleKind, ScriptTarget, transpileModule } from 'typescript';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 
-import { deckNavigation, editDeck, sameDeck } from '@/components/builder/useDeckBuilder';
+import {
+  deckNavigation,
+  editDeck,
+  sameDeck,
+  writeOutcome,
+} from '@/components/builder/useDeckBuilder';
 import { ApiError } from '@/lib/clientFetch';
 import { parseStrategy } from '@/lib/deckInput';
+import { ROOM_CHANGED } from '@/lib/sessionConstants';
 
 import type { Draft, SaveDeck } from '@/components/builder/useDeckBuilder';
 import type { useDeckBuilder } from '@/components/builder/useDeckBuilder.svelte.ts';
@@ -63,6 +69,9 @@ beforeAll(async () => {
     'deckNavigation',
     'editDeck',
     'sameDeck',
+    'ApiError',
+    'readDeck',
+    'writeOutcome',
     compiled
       .replace(/^import .*?;\s*$/gm, '')
       .replace('export function useDeckBuilder', 'function useDeckBuilder') +
@@ -76,7 +85,10 @@ beforeAll(async () => {
     goto,
     deckNavigation,
     editDeck,
-    sameDeck
+    sameDeck,
+    ApiError,
+    vi.fn(),
+    writeOutcome
   );
 });
 
@@ -84,27 +96,268 @@ afterEach(() => {
   for (const dispose of disposals.splice(0)) dispose();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 function deferred() {
   let resolve!: (value: { deckId: string; version: string }) => void;
-  const promise = new Promise<{ deckId: string; version: string }>((done) => {
+  let reject!: (cause: Error) => void;
+  const promise = new Promise<{ deckId: string; version: string }>((done, fail) => {
     resolve = done;
+    reject = fail;
   });
-  return { promise, resolve };
+  return { promise, reject, resolve };
 }
 
-function mount(save: SaveDeck, deckId: string | null = 'deck') {
+function mount(
+  save: SaveDeck,
+  deckId: string | null = 'deck',
+  read = vi.fn(async (_id: string) => ({
+    deckId: 'deck',
+    draft: { ...initial, heroCardId: 'hero' },
+    version: 'v1',
+  })),
+  sessionMode = false
+) {
   vi.stubGlobal('window', new EventTarget());
   let builder!: Builder;
   disposals.push(
     runtime.effect_root(() => {
-      builder = nativeBuilder(initial, () => 'hero', deckId ?? undefined, save, false, 'v1');
+      builder = nativeBuilder(
+        initial,
+        () => 'hero',
+        deckId ?? undefined,
+        save,
+        sessionMode,
+        'v1',
+        read
+      );
     })
   );
   runtime.flush();
   return builder;
 }
+
+it('rejects edits through the entire delayed Save & switch navigation', async () => {
+  vi.useFakeTimers();
+  goto.mockImplementationOnce(() => new Promise((resolve) => setTimeout(resolve, 300)));
+  const builder = mount(async () => ({ deckId: 'deck', version: 'v2' }));
+  builder.dispatch({ type: 'name', name: 'Saved before switch' });
+  navigate({
+    cancel: vi.fn(),
+    to: { url: new URL('https://example.test/build?seat=2') },
+    type: 'link',
+  });
+  await builder.save();
+  runtime.flush();
+  expect(builder.saving).toBe(true);
+  builder.dispatch({ type: 'name', name: 'Must not be lost' });
+  builder.dispatch({ type: 'quantity', target: 'cards', cardId: 'a', delta: 1, max: 3 });
+  builder.switchPick({ ...initial, name: 'Other pick', heroCardId: 'other' });
+  expect(builder.draft.name).toBe('Saved before switch');
+  expect(builder.draft.cards).toEqual([]);
+  await vi.advanceTimersByTimeAsync(299);
+  expect(builder.saving).toBe(true);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(builder.saving).toBe(false);
+  builder.dispatch({ type: 'name', name: 'Editable again' });
+  expect(builder.draft.name).toBe('Editable again');
+});
+
+it('reconciles committed B after a lost response and saves current A with actual v2', async () => {
+  const pending = deferred();
+  const read = vi.fn(async () => ({
+    deckId: 'deck',
+    draft: { ...initial, name: 'B', heroCardId: 'hero' },
+    version: 'v2',
+  }));
+  const save = vi
+    .fn<SaveDeck>()
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce({ deckId: 'deck', version: 'v3' });
+  const builder = mount(save, 'deck', read);
+  builder.dispatch({ type: 'name', name: 'B' });
+  const request = builder.save('auto');
+  builder.dispatch({ type: 'name', name: initial.name });
+  pending.reject(new TypeError('Response lost'));
+  expect(await request).toBe(false);
+  runtime.flush();
+  expect(builder.dirty).toBe(true);
+  const unload = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(unload);
+  expect(unload.defaultPrevented).toBe(true);
+  expect(await builder.save()).toBe(true);
+  expect(read).toHaveBeenCalledExactlyOnceWith('deck');
+  expect(save).toHaveBeenLastCalledWith({ ...initial, heroCardId: 'hero' }, 'deck', 'v2', false);
+  expect(builder.draft).toEqual(initial);
+  expect(builder.dirty).toBe(false);
+});
+
+it('never overwrites an unknown external version while reconciling', async () => {
+  const read = vi.fn(async () => ({
+    deckId: 'deck',
+    draft: { ...initial, name: 'External', heroCardId: 'hero' },
+    version: 'external',
+  }));
+  const save = vi.fn<SaveDeck>().mockRejectedValue(new Error('Response lost'));
+  const builder = mount(save, 'deck', read);
+  builder.dispatch({ type: 'name', name: 'B' });
+  await builder.save('auto');
+  builder.dispatch({ type: 'name', name: initial.name });
+  expect(await builder.save()).toBe(false);
+  expect(builder.conflict).toBe(true);
+  expect(builder.error).toMatchObject({ status: 409 });
+  expect(builder.draft).toEqual(initial);
+  expect(builder.dirty).toBe(true);
+  expect(await builder.save()).toBe(false);
+  expect(save).toHaveBeenCalledTimes(1);
+});
+
+it('retains uncertainty and unload guards when reconciliation reads fail', async () => {
+  const read = vi.fn().mockRejectedValue(new Error('Read unavailable'));
+  const save = vi.fn<SaveDeck>().mockRejectedValue(new ApiError(503, 'Response lost'));
+  const builder = mount(save, 'deck', read);
+  builder.dispatch({ type: 'name', name: 'B' });
+  await builder.save('auto');
+  builder.dispatch({ type: 'name', name: initial.name });
+  expect(await builder.save()).toBe(false);
+  runtime.flush();
+  expect(builder.dirty).toBe(true);
+  const unload = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(unload);
+  expect(unload.defaultPrevented).toBe(true);
+  const cancel = vi.fn();
+  navigate({ cancel, to: { url: new URL('https://example.test/decks') }, type: 'link' });
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(await builder.save()).toBe(false);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(save).toHaveBeenCalledTimes(1);
+});
+
+it('skips a pointless write when the committed deck is already what the editor shows', async () => {
+  const read = vi.fn(async () => ({
+    deckId: 'deck',
+    draft: { ...initial, name: 'B', heroCardId: 'hero' },
+    version: 'v2',
+  }));
+  const save = vi.fn<SaveDeck>().mockRejectedValue(new TypeError('Response lost'));
+  const builder = mount(save, 'deck', read);
+  builder.dispatch({ type: 'name', name: 'B' });
+  expect(await builder.save('auto')).toBe(false);
+  runtime.flush();
+  expect(builder.dirty).toBe(true);
+  expect(await builder.save()).toBe(true);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(builder.version).toBe('v2');
+  expect(builder.dirty).toBe(false);
+});
+
+it('retries the current draft when the stored version is unchanged', async () => {
+  const read = vi.fn(async () => ({
+    deckId: 'deck',
+    draft: { ...initial, heroCardId: 'hero' },
+    version: 'v1',
+  }));
+  const save = vi
+    .fn<SaveDeck>()
+    .mockRejectedValueOnce(new ApiError(503, 'Unavailable'))
+    .mockResolvedValueOnce({ deckId: 'deck', version: 'v2' });
+  const builder = mount(save, 'deck', read);
+  builder.dispatch({ type: 'name', name: 'B' });
+  expect(await builder.save()).toBe(false);
+  builder.dispatch({ type: 'name', name: 'C' });
+  expect(await builder.save()).toBe(true);
+  expect(save).toHaveBeenLastCalledWith(
+    { ...initial, heroCardId: 'hero', name: 'C' },
+    'deck',
+    'v1',
+    false
+  );
+  expect(builder.dirty).toBe(false);
+});
+
+it('protects the revert if the uncertain write commits after the recovery read', async () => {
+  const save = vi
+    .fn<SaveDeck>()
+    .mockRejectedValueOnce(new TypeError('Connection lost'))
+    .mockRejectedValueOnce(new ApiError(409, 'The pending save landed first.'));
+  const builder = mount(save);
+  builder.dispatch({ type: 'name', name: 'B' });
+  const request = builder.save('auto');
+  builder.dispatch({ type: 'name', name: initial.name });
+  await request;
+  expect(await builder.save()).toBe(false);
+  expect(save).toHaveBeenLastCalledWith({ ...initial, heroCardId: 'hero' }, 'deck', 'v1', false);
+  expect(builder.dirty).toBe(true);
+  expect(builder.conflict).toBe(true);
+});
+
+it('lets a lost first personal save be retried after one warning instead of trapping the draft', async () => {
+  const save = vi
+    .fn<SaveDeck>()
+    .mockRejectedValueOnce(new Error('Response lost'))
+    .mockResolvedValueOnce({ deckId: 'created', version: 'v1' });
+  const builder = mount(save, null);
+  expect(await builder.save()).toBe(false);
+  runtime.flush();
+  expect(builder.dirty).toBe(true);
+  const unload = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(unload);
+  expect(unload.defaultPrevented).toBe(true);
+  expect(await builder.save()).toBe(false);
+  expect(builder.error?.message).toMatch(/may have created a deck/);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(await builder.save()).toBe(true);
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(builder.id).toBe('created');
+  expect(builder.dirty).toBe(false);
+});
+
+it('retries a lost first room save at once because the room rejects a second creation', async () => {
+  const save = vi
+    .fn<SaveDeck>()
+    .mockRejectedValueOnce(new Error('Response lost'))
+    .mockResolvedValueOnce({ deckId: 'created', version: 'v1' });
+  const builder = mount(save, null, undefined, true);
+  expect(await builder.save()).toBe(false);
+  expect(await builder.save()).toBe(true);
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(builder.dirty).toBe(false);
+});
+
+it('keeps the draft editable and savable when only the room moved under a save', async () => {
+  const save = vi
+    .fn<SaveDeck>()
+    .mockRejectedValueOnce(new ApiError(409, 'The room changed.', ROOM_CHANGED))
+    .mockResolvedValueOnce({ deckId: 'deck', version: 'v2' });
+  const builder = mount(save, 'deck', undefined, true);
+  builder.dispatch({ type: 'name', name: 'Keep my work' });
+  expect(await builder.save('auto')).toBe(false);
+  runtime.flush();
+  expect(builder.conflict).toBe(false);
+  expect(builder.failedCurrent).toBe(true);
+  expect(builder.dirty).toBe(true);
+  expect(await builder.save()).toBe(true);
+  expect(save).toHaveBeenLastCalledWith(
+    { ...initial, heroCardId: 'hero', name: 'Keep my work' },
+    'deck',
+    'v1',
+    false
+  );
+  expect(builder.version).toBe('v2');
+});
+
+it('still locks the editor on a genuine conflict with the stored deck', async () => {
+  const save = vi
+    .fn<SaveDeck>()
+    .mockRejectedValue(new ApiError(409, 'This deck changed elsewhere.'));
+  const builder = mount(save, 'deck', undefined, true);
+  builder.dispatch({ type: 'name', name: 'Keep my work' });
+  expect(await builder.save('auto')).toBe(false);
+  expect(builder.conflict).toBe(true);
+  expect(await builder.save()).toBe(false);
+  expect(save).toHaveBeenCalledTimes(1);
+});
 
 it('joins in-flight writes and leaves edits made during an autosave dirty', async () => {
   const pending = deferred();

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Button, Notice, RadioGroup, Switch } from '@chrisjobando/obando-ui/svelte';
   import { Layers, Search, SlidersHorizontal } from '@lucide/svelte';
-  import { untrack } from 'svelte';
+  import { prefersReducedMotion } from 'svelte/motion';
 
   import CardPeek from '@/components/builder/CardPeek.svelte';
   import FilterRow from '@/components/builder/FilterRow.svelte';
@@ -40,11 +40,15 @@
       ReturnType<typeof useDeckBuilder>,
       'dispatch' | 'draft' | 'saving' | 'setTarget' | 'target'
     >;
+    canMove: (card: BuilderCard, from: Target) => boolean;
     changePick: Snippet;
+    copyLimit: (card: BuilderCard, target: Target, transfer?: boolean) => number;
     hero: Pick<HeroCard, 'id' | 'isMultiAspect'>;
     kit: BuilderCard[];
     onChange: (cardId: string, delta: 1 | -1, target: Target) => void;
+    onMove: (card: BuilderCard, from: Target) => void;
     onStarter?: () => void;
+    ownedOnly: boolean;
     ownedPacks: ReadonlySet<string>;
     pool: BuilderCard[];
     shared?: ReadonlyMap<string, TeamCard>;
@@ -54,14 +58,25 @@
   function toggle<T>(values: T[], value: T) {
     return values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
   }
+  function filterReveal(_node: HTMLElement) {
+    // Read the current expanded state when Svelte starts or reverses the transition.
+    return () => ({
+      duration: prefersReducedMotion.current ? 0 : expanded ? 170 : 100,
+      css: (t: number) => `opacity:${0.7 + 0.3 * t};transform:translateY(${(1 - t) * -4}px)`,
+    });
+  }
   let {
     builder,
     changePick,
+    canMove,
+    copyLimit,
     hero,
     kit,
     onChange,
+    onMove,
     onStarter,
     ownedPacks,
+    ownedOnly = $bindable(),
     pool,
     shared,
     tracking,
@@ -82,7 +97,6 @@
         ? (value as (current: typeof expanded) => typeof expanded)(expanded)
         : value;
   }
-  let ownedOnly = $state(untrack(() => tracking));
   function setOwnedOnly(
     value: typeof ownedOnly | ((current: typeof ownedOnly) => typeof ownedOnly)
   ) {
@@ -327,29 +341,34 @@
           <span class="text-muted-foreground">{active.join(' · ')}</span>
           {@render clearFilters()}
         </div>{/if}
-      <div class="space-y-2 rounded-lg border bg-card p-3" hidden={!expanded} id={filterId}>
-        <div class="flex items-center gap-2">
+      {#if expanded}<div
+          class="space-y-2 rounded-lg border bg-card p-3"
+          id={filterId}
+          inert={!expanded}
+          transition:filterReveal
+        >
+          <div class="flex items-center gap-2">
+            <FilterRow
+              label="Origin"
+              onSelect={(origin) => updateFilters({ origin })}
+              options={['', ...selected, 'Basic']}
+              selected={[filters.origin]}
+            ></FilterRow>
+            {#if active.length > 0 || filters.query || ownedOnly}{@render clearFilters()}{/if}
+          </div>
           <FilterRow
-            label="Origin"
-            onSelect={(origin) => updateFilters({ origin })}
-            options={['', ...selected, 'Basic']}
-            selected={[filters.origin]}
+            label="Type"
+            onSelect={(type) => updateFilters({ types: toggle(filters.types, type) })}
+            options={TYPES}
+            selected={filters.types}
           ></FilterRow>
-          {#if active.length > 0 || filters.query || ownedOnly}{@render clearFilters()}{/if}
-        </div>
-        <FilterRow
-          label="Type"
-          onSelect={(type) => updateFilters({ types: toggle(filters.types, type) })}
-          options={TYPES}
-          selected={filters.types}
-        ></FilterRow>
-        <FilterRow
-          label="Cost"
-          onSelect={(cost) => updateFilters({ costs: toggle(filters.costs, cost) })}
-          options={POOL_COSTS}
-          selected={filters.costs}
-        ></FilterRow>
-      </div>
+          <FilterRow
+            label="Cost"
+            onSelect={(cost) => updateFilters({ costs: toggle(filters.costs, cost) })}
+            options={POOL_COSTS}
+            selected={filters.costs}
+          ></FilterRow>
+        </div>{/if}
     </div>
     {#if !results.length}<Notice kind="empty">
         No cards match. Try another search
@@ -369,10 +388,12 @@
           inDeck={counts.cards.has(card.id)}
           inMain={counts.cards.get(card.id) ?? 0}
           max={getMaxCopies(card, hero.id)}
+          limit={copyLimit(card, target)}
           {onChange}
           onOpen={openCard}
           onPeek={preview}
           {owned}
+          {ownedOnly}
           shared={shared?.get(card.id)}
           {target}
         ></PoolRow>{/each}
@@ -393,13 +414,15 @@
       }}
     ></CardPeek>
     {#if selection}<PoolDetails
+        {canMove}
+        {copyLimit}
         {builder}
         counts={{
           cards: counts.cards.get(selection.card.id) ?? 0,
           sideboard: counts.sideboard.get(selection.card.id) ?? 0,
         }}
-        max={getMaxCopies(selection.card, hero.id)}
         {onChange}
+        {onMove}
         onClose={() => {
           setSelection(null);
           setPeek(null);

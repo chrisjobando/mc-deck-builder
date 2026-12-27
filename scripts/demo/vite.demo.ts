@@ -23,6 +23,16 @@ export default defineConfig(({ command, isPreview }) => {
     resolve: {
       alias: [
         {
+          find: /^@\/components\/app\/AppHeader\.svelte$/,
+          replacement: fileURLToPath(new URL('./components/AppHeader.svelte', import.meta.url)),
+        },
+        {
+          find: /^@\/components\/app\/PreviewControls\.svelte$/,
+          replacement: fileURLToPath(
+            new URL('./components/PreviewControls.svelte', import.meta.url)
+          ),
+        },
+        {
           find: /^@\/lib\/(authConfig|db|realtime)$/,
           replacement: fileURLToPath(new URL('./services.server.ts', import.meta.url)),
         },

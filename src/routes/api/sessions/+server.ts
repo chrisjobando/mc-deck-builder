@@ -1,11 +1,14 @@
 import { requireAuth } from '@/lib/auth';
 import { loadEncounterSets } from '@/lib/builder-data';
-import { campaignPlan } from '@/lib/campaigns';
+import { campaignPlan, campaignSessionName } from '@/lib/campaigns';
 import { rpc } from '@/lib/db';
 import { isRecord } from '@/lib/deckInput';
 import { lobbySettings } from '@/lib/lobby';
+import { difficultyOptions, recommendedModules } from '@/lib/scenario';
 
 import type { RequestHandler } from '@sveltejs/kit';
+
+import type { EncounterSet, LobbySettings } from '@/lib/lobby';
 
 export const POST: RequestHandler = async (context) => {
   const user = await requireAuth(context);
@@ -22,8 +25,6 @@ export const POST: RequestHandler = async (context) => {
     return Response.json({ error: 'Expected session settings.' }, { status: 400 });
   const hostId = user.id;
   const sets = await loadEncounterSets();
-  const settings = lobbySettings(body, sets, hostId);
-  if (typeof settings === 'string') return Response.json({ error: settings }, { status: 400 });
   const { campaignId, newCampaign } = body;
   if (
     campaignId !== undefined &&
@@ -32,6 +33,12 @@ export const POST: RequestHandler = async (context) => {
     return Response.json({ error: 'Choose one campaign.' }, { status: 400 });
   const plan = newCampaign === undefined ? null : campaignPlan(newCampaign, sets);
   if (typeof plan === 'string') return Response.json({ error: plan }, { status: 400 });
+  const setup =
+    plan && body.useCampaignDefaults === true
+      ? { ...campaignDefaults(plan.scenarios[0], sets), ...body }
+      : body;
+  const settings = lobbySettings(setup, sets, hostId);
+  if (typeof settings === 'string') return Response.json({ error: settings }, { status: 400 });
   if (plan && plan.scenarios[0] !== settings.villainSetCode)
     return Response.json({ error: 'Start with the first campaign scenario.' }, { status: 400 });
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -67,3 +74,16 @@ export const POST: RequestHandler = async (context) => {
   }
   return Response.json({ error: 'Could not reserve a code. Try again.' }, { status: 503 });
 };
+
+function campaignDefaults(villainSetCode: string, sets: EncounterSet[]): LobbySettings {
+  return {
+    collectionMode: 'combined',
+    collectionOwnerId: null,
+    modularSetCodes: [
+      ...(difficultyOptions(sets, villainSetCode).standard ? ['standard'] : []),
+      ...recommendedModules(sets, villainSetCode),
+    ],
+    name: campaignSessionName(villainSetCode, sets),
+    villainSetCode,
+  };
+}

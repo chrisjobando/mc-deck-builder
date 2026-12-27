@@ -34,7 +34,7 @@ export async function seed({ call, db, migrate }: ReturnType<typeof testDatabase
     ]);
   }
 
-  // Small text-only catalog. No synced cards, artwork, or player data are downloaded.
+  // Small synthetic catalog with one local rectangle. No artwork or player data are downloaded.
   await db.exec(`
     insert into hero_cards(id,name,health,pack_code,pack_name) values
       ('01001a','Spider-Man',10,'core','Core Set'),
@@ -83,6 +83,9 @@ export async function seed({ call, db, migrate }: ReturnType<typeof testDatabase
         ('cover','Take Cover','event','Protection',0,3),
         ('armor','Light Armor','upgrade','Protection',1,3)
       ) cards(id,title,kind,aspect,cost,copies);
+    update deck_cards set text =
+      '<b>Action:</b> Exhaust Field Kit: choose a friendly character. That character gets +1 THW for this phase. (Local sample rules.)'
+      where id = 'kit';
     insert into synced_packs(code,name,position,known,total,data_hash)
       select pack_code,pack_name,1,count(*),count(*),'sample' from deck_cards group by pack_code,pack_name;
     insert into encounter_cards(id,name,type,set_code,set_type,set_name,pack_name)
@@ -90,6 +93,11 @@ export async function seed({ call, db, migrate }: ReturnType<typeof testDatabase
         ('rhino','Rhino','villain'),('klaw','Klaw','villain'),('ultron','Ultron','villain'),
         ('bomb_scare','Bomb Scare','modular'),('masters_of_evil','Masters of Evil','modular')
       ) encounters(code,title,kind);
+    insert into encounter_cards(id,name,type,set_code,set_type,set_name,pack_name)
+      values ('practice','Training Grounds','villain','practice','villain','Training Grounds','Practice Pack');
+    update hero_identities set image_url = '/_preview/card-placeholder.svg?identity=' || id;
+    update deck_cards set image_url = '/_preview/card-placeholder.svg';
+    update encounter_cards set image_url = '/_preview/card-placeholder.svg';
   `);
 
   const pool = groupPrintings(await call<DeckCard[]>('mc_cards', { p_scope: 'all' }));

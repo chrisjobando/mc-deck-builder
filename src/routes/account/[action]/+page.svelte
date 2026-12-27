@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Button, FeedbackCaption, Notice, TextField } from '@chrisjobando/obando-ui/svelte';
+  import { tick } from 'svelte';
 
   import { signInWithReturn } from '@/lib/clientFetch';
 
@@ -26,6 +27,18 @@
     providers,
     message,
   } = $derived(data);
+
+  function focusPlayer(event?: MouseEvent) {
+    const frame = window.frameElement;
+    if (!frame?.matches('iframe[data-preview-frame]')) return;
+    const player = frame.ownerDocument.querySelector<HTMLSelectElement>(
+      '[data-preview-tools] #preview-player'
+    );
+    if (!player) return;
+    event?.preventDefault();
+    player.focus();
+  }
+
   const href = (page: string) => `/account/${page}?${new URLSearchParams({ callbackUrl })}`;
   let pending = $state('');
   const pendingLabel = $derived(
@@ -74,7 +87,17 @@
       {:else}
         <p class="text-sm text-muted-foreground">
           Choose a sample player under
-          <a class="font-semibold text-ring underline" href="#preview-player">Browse as</a>
+          <a
+            class="font-semibold text-ring underline"
+            href="#preview-player"
+            onclick={focusPlayer}
+            {@attach (link) => {
+              // A click before hydration sets the fragment before the shell controls mount.
+              if (location.hash === link.hash) void tick().then(() => focusPlayer());
+            }}
+          >
+            Browse as
+          </a>
           instead of signing in. This preview doesn’t send emails or change passwords.
         </p>
       {/if}

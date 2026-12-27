@@ -19,8 +19,15 @@
   import { page } from '$app/state';
 
   const FAILED = 'Could not confirm the update. Refresh the lobby and try again.';
-  let { lobby, preview }: { lobby?: PreviewLobby; preview: NonNullable<App.Locals['preview']> } =
-    $props();
+  let {
+    frameName,
+    lobby,
+    preview,
+  }: {
+    frameName?: string;
+    lobby?: PreviewLobby;
+    preview: NonNullable<App.Locals['preview']>;
+  } = $props();
   let activeRequest = $state.raw<AbortController>();
   const busy = $derived(!!activeRequest);
   const {
@@ -30,12 +37,12 @@
   } = $derived.by(() => {
     if (preview.player === 'guest')
       return { status: 'Choose a player to see their decks and sessions.' };
-    if (!lobby) return { status: 'Open a session you host to add players or simulate picks.' };
-    if (lobby.error) return { status: 'Refresh the lobby to use the team controls.' };
+    if (!lobby) return { status: 'Open a session you host.' };
+    if (lobby.error) return { status: 'Refresh the lobby to use team controls.' };
 
     const { session } = lobby;
     if (session.hostId !== preview.player)
-      return { status: 'Only the host can add players or simulate picks.' };
+      return { status: 'Only the host can use team controls.' };
     if (session.status !== 'draft' && session.status !== 'drafting')
       return { status: 'Drafting has ended.' };
 
@@ -61,8 +68,9 @@
   let error = $state('');
   let message = $state('');
   let mounted = $state(false);
+
   const options = $derived([
-    { label: 'Guest · public screens', value: 'guest' },
+    { label: 'Guest', value: 'guest' },
     ...preview.profiles.map(({ id, name }) => ({ label: name, value: id })),
   ]);
 
@@ -73,6 +81,7 @@
   // Keep autoplay only while the same lobby still has eligible seats.
   const pickLobby = $derived(remaining ? lobby : undefined);
   let pickMode = $derived<'auto' | 'manual' | undefined>(pickLobby && 'manual');
+  let selectedPlayer = $derived(preview.player);
 
   async function run(action: 'join' | 'pick') {
     const current = action === 'pick' ? pickLobby : canJoin && lobby;
@@ -131,87 +140,88 @@
 
 <aside
   aria-labelledby="local-preview-heading"
-  class="border-b bg-card text-sm"
+  class="grid grid-cols-1 items-center gap-x-4 gap-y-1 border-b border-border bg-card px-2 py-1 text-sm min-[24rem]:px-3 sm:grid-cols-2 sm:px-4 lg:grid-cols-[auto_auto_minmax(0,1fr)]"
   data-preview-controls
 >
-  <div class="mx-auto grid max-w-7xl gap-2 px-4 py-3">
-    <div class="flex flex-wrap items-center justify-between gap-x-4">
-      <div>
-        <h2 class="font-semibold" id="local-preview-heading">Local app preview</h2>
-        <p class="text-xs text-muted-foreground">Isolated sample data · resets when server stops</p>
-      </div>
-      <div class="flex flex-wrap gap-x-5">
-        <a class="mc-action" href="/decks">My decks</a>
-        <a class="mc-action" href="/sessions">Multiplayer</a>
-      </div>
+  <div class="flex min-w-0 items-center gap-3 lg:gap-4">
+    <div class="shrink-0">
+      <span class="block font-medium" id="local-preview-heading">Demo tools</span>
+      <span class="block text-xs text-muted-foreground">Synthetic data</span>
     </div>
-    <div class="flex flex-wrap items-end gap-2 sm:gap-3">
-      <form
-        action="/_preview/player"
-        class="min-w-0 flex-1 basis-56"
-        data-sveltekit-reload
-        method="post"
+    <form
+      action="/_preview/player"
+      class="min-w-0 flex-1 lg:w-52 lg:flex-none [&_.ob-field]:grid-cols-[auto_1fr] [&_.ob-field]:items-center"
+      data-sveltekit-reload
+      method="post"
+      target={frameName}
+    >
+      <input
+        name="returnTo"
+        type="hidden"
+        value={page.url.pathname + page.url.search + page.url.hash}
+      />
+      <Select
+        {@attach selectionMotion}
+        class="sm:text-sm"
+        id="preview-player"
+        label="Browse as"
+        name="player"
+        {options}
+        aria-describedby="preview-player-hint"
+        bind:value={selectedPlayer}
+        disabled={!mounted || busy}
         onchange={({ currentTarget }) => {
           stop();
-          currentTarget.requestSubmit();
-          // Keep the active player selected if the browser's unsaved-work prompt is cancelled.
-          currentTarget.reset();
+          currentTarget.form?.requestSubmit();
+          // Until the frame reloads, an unsaved-work prompt can still cancel the switch.
+          selectedPlayer = preview.player;
         }}
-      >
-        <input
-          name="returnTo"
-          type="hidden"
-          value={page.url.pathname + page.url.search + page.url.hash}
-        />
-        <Select
-          {@attach selectionMotion}
-          id="preview-player"
-          label="Browse as"
-          name="player"
-          {options}
-          aria-describedby="preview-player-hint"
-          defaultValue={preview.player}
-          value={preview.player}
-          disabled={!mounted || busy}
-        />
-        <span class="sr-only" id="preview-player-hint">Changing players reloads this preview.</span>
-      </form>
-      <Button
-        class="grow sm:grow-0"
-        disabled={busy || pickMode === 'auto' || !canJoin}
-        onclick={() => void run('join')}
-        variant="secondary"
-      >
-        Add sample players
-      </Button>
-      <Button
-        class="grow sm:grow-0"
-        disabled={busy || pickMode !== 'manual'}
-        onclick={pick}
-        variant="secondary"
-      >
-        Simulate next pick
-      </Button>
-    </div>
-    <div class="flex flex-wrap items-center justify-between gap-x-4">
-      <Switch
-        id="preview-autoplay"
-        label="Autoplay other players"
-        checked={pickMode === 'auto'}
-        disabled={!pickMode || (busy && pickMode === 'manual')}
-        onchange={({ currentTarget }) => (pickMode = currentTarget.checked ? 'auto' : 'manual')}
       />
-      <p class="text-muted-foreground [overflow-wrap:anywhere]" data-preview-status role="status">
+      <span class="sr-only" id="preview-player-hint">Changing players reloads this preview.</span>
+    </form>
+  </div>
+  <div class="grid grid-cols-2 gap-2">
+    <Button
+      class="px-1.5 md:px-3"
+      disabled={busy || pickMode === 'auto' || !canJoin}
+      onclick={() => void run('join')}
+      variant="secondary"
+    >
+      Add sample players
+    </Button>
+    <Button
+      class="px-1.5 md:px-3"
+      disabled={busy || pickMode !== 'manual'}
+      onclick={pick}
+      variant="secondary"
+    >
+      Simulate next pick
+    </Button>
+  </div>
+  <div
+    class="grid grid-cols-2 items-center gap-2 sm:col-span-2 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-4 lg:col-span-1"
+  >
+    <Switch
+      id="preview-autoplay"
+      label="Autoplay other players"
+      checked={pickMode === 'auto'}
+      disabled={!pickMode || (busy && pickMode === 'manual')}
+      onchange={({ currentTarget }) => (pickMode = currentTarget.checked ? 'auto' : 'manual')}
+    />
+    <div class="text-end text-xs text-muted-foreground [overflow-wrap:anywhere]">
+      <p data-preview-status role="status">
         {#if busy}
           Updating the team…
         {:else}
-          {#if message}<span data-preview-message>{message}</span>{/if}
+          {#if message}
+            <span class="block text-foreground" data-preview-message>{message}</span>
+          {/if}
           {status}
         {/if}
       </p>
+      {#if error}
+        <p class="text-destructive" data-kind="error" data-preview-error role="alert">{error}</p>
+      {/if}
     </div>
-    {#if error}
-      <p class="ob-notice" data-kind="error" data-preview-error role="alert">{error}</p>
-    {/if}
   </div>
 </aside>

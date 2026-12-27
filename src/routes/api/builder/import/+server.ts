@@ -168,7 +168,7 @@ export const POST: RequestHandler = async (context) => {
           (p) => p.id !== player.id && p.isLocked && p.heroCardId === heroCardId
         )
       )
-        throw new DeckInputError('A teammate has already locked this hero.', {}, 409);
+        throw new DeckInputError('A teammate has already reserved this hero.', {}, 409);
       const { collectionCodes } = computeSessionCollection(session);
       const issue = pickError(hero, aspects, true, new Set(collectionCodes));
       if (issue) throw new DeckInputError(issue);

@@ -1,13 +1,17 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
+import { gameActions } from '@/components/games/requests';
 import { loadCampaigns } from '@/lib/campaignData';
 import { testDatabase } from '@/lib/db/testDatabase';
-import { loadGameHistory, loadGameOptions, loadGames } from '@/lib/gameData';
+import { loadGameHistory, loadGameOptions, loadGames, loadGamesHub } from '@/lib/gameData';
+import { getSessionByCode, sessionWrite } from '@/lib/sessions';
 import { POST as createCampaign } from '@/routes/api/campaigns/+server';
 import { DELETE as deleteGame, GET as readGame } from '@/routes/api/games/[id]/+server';
 import { POST as logGame } from '@/routes/api/games/+server';
 import { GET as history } from '@/routes/api/games/history/+server';
 import { GET as options } from '@/routes/api/games/options/+server';
+import { POST as createSession } from '@/routes/api/sessions/+server';
+import { GET as sessionOptions } from '@/routes/api/sessions/options/+server';
 import { createRequestEvent } from '@/test/requestEvent';
 
 let actor = 'me';
@@ -21,7 +25,10 @@ const result = {
   players: [{ heroCardId: 'mine', aspects: ['Justice'] }],
 };
 
-vi.mock('@/lib/auth', () => ({ requireAuth: async () => ({ id: actor }) }));
+vi.mock('@/lib/auth', () => ({
+  getUserOwnedPacks: async () => ['deadpool'],
+  requireAuth: async () => ({ id: actor }),
+}));
 vi.mock('@/lib/db', () => ({
   rpc: async (name: string, args: Record<string, unknown> = {}) => {
     if (name === 'mc_game_record' && beforeRecord) {
@@ -171,6 +178,119 @@ it('creates a validated campaign route for the signed-in owner only', async () =
   expect(await loadGameHistory('other', new URLSearchParams(`campaign=${id}`))).toBeNull();
 });
 
+it('lists only the viewer’s sessions and campaigns on Games, not while viewing a campaign', async () => {
+  const hub = await loadGamesHub('me', new URLSearchParams('join=ABC123'));
+  expect(hub?.initialCode).toBe('ABC123');
+  expect(hub?.sessions.map((room) => room.inviteCode)).toEqual(['ABC123']);
+  expect(hub?.campaigns.map((campaign) => campaign.id)).toEqual(['run']);
+  expect((await loadGamesHub('stranger', new URLSearchParams()))?.sessions).toEqual([]);
+  expect(await loadGamesHub('me', new URLSearchParams('campaign=run'))).toBeNull();
+  expect(await loadGamesHub('me', new URLSearchParams('campaigns'))).toBeNull();
+});
+
+it('starts a campaign with its own resumable first session, not another run of the same villain', async () => {
+  const name = 'Private campaign name';
+  const request = vi.fn((_path: string, init: RequestInit) =>
+    createSession(context('POST', JSON.parse(String(init.body))))
+  );
+  vi.stubGlobal('fetch', request);
+  let code: string;
+  try {
+    code = await gameActions.createCampaignSession({ name, packCode: 'core', route: [] });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  expect(request).toHaveBeenCalledExactlyOnceWith('/api/sessions', expect.anything());
+  const campaign = (await loadCampaigns('me')).find((c) => c.name === name)!;
+  const session = (await getSessionByCode(code))!;
+  expect(session).toMatchObject({
+    campaignId: campaign.id,
+    hostId: 'me',
+    status: 'draft',
+    villainSetCode: 'rhino',
+    modularSetCodes: ['standard'],
+  });
+  expect(session.name).not.toContain(name);
+  const params = new URLSearchParams({ campaign: campaign.id });
+  expect(await loadGames('me', params)).toMatchObject({
+    activeSession: { inviteCode: code, status: 'draft' },
+  });
+  expect(
+    await call('mc_session_host', {
+      ...sessionWrite(session, 'me'),
+      p_action: 'status',
+      p_data: { status: 'drafting' },
+    })
+  ).toBe(true);
+  expect(await loadGames('me', params)).toMatchObject({
+    activeSession: { inviteCode: code, status: 'drafting' },
+  });
+  expect(await loadGames('me', new URLSearchParams('campaign=run'))).toMatchObject({
+    activeSession: null,
+  });
+  expect(JSON.stringify(await loadGames('other', params))).not.toContain(code);
+  expect((await log({ campaignId: campaign.id })).status).toBe(201);
+  expect(await loadGames('me', params)).toMatchObject({
+    history: { campaign: { next: 'klaw' } },
+    activeSession: null,
+  });
+});
+
+it('tracks a custom order across boxes and suggests the latest personal pick without locking it', async () => {
+  const draft = { packCode: 'custom', name: '  My route  ' };
+  for (const route of [[], ['rhino', 'rhino'], ['bomb'], ['missing'], [null]]) {
+    expect((await createCampaign(context('POST', { ...draft, route }))).status).toBe(400);
+  }
+  const route = ['rhino', 'bullseye', 'klaw'];
+  const created = await createCampaign(context('POST', { ...draft, route }));
+  expect(created.status).toBe(201);
+  const { id } = await created.json();
+  const query = `campaign=${id}`;
+  const setup = () => sessionOptions(context('GET', undefined, '', query));
+  const first = await setup();
+  expect(first.headers.get('cache-control')).toBe('private, no-store');
+  const choices = await first.json();
+  expect(choices.previous).toBeNull();
+  expect(choices.decks.map((deck: { id: string }) => deck.id)).toEqual(['saved']);
+  expect(choices.ownedPacks).toEqual(expect.arrayContaining(['core', 'deadpool']));
+  expect(JSON.stringify(choices)).not.toMatch(/hidden-deck|sideboard|notes|strategy|sessionCode/);
+  const lost = await log({
+    campaignId: id,
+    deckId: 'saved',
+    version: choices.decks[0].version,
+    won: false,
+    notes: 'Private notes',
+  });
+  expect(lost.status).toBe(201);
+  const retry = await (await setup()).json();
+  expect(retry.previous).toMatchObject({
+    heroCardId: 'mine',
+    deckId: 'saved',
+    aspects: ['Justice'],
+  });
+  expect(JSON.stringify(retry)).not.toContain('Private notes');
+  const changed = { heroCardId: 'theirs', aspects: ['Leadership'] };
+  expect((await log({ campaignId: id, players: [changed], playedOn: '2026-01-29' })).status).toBe(
+    201
+  );
+  expect((await (await setup()).json()).previous).toMatchObject({ ...changed, deckId: null });
+  const history = await loadGameHistory('me', new URLSearchParams(query));
+  expect(history?.campaign).toMatchObject({
+    name: 'My route',
+    scenarios: route,
+    next: 'bullseye',
+    wins: 1,
+    losses: 1,
+  });
+  expect(history?.items[1].players[0]).toMatchObject({ heroCardId: 'mine', deckId: 'saved' });
+  const game = await readGame(context('GET', undefined, (await lost.json()).id));
+  expect((await game.json()).cards).toContainEqual(
+    expect.objectContaining({ cardId: 'card', quantity: 3 })
+  );
+  actor = 'other';
+  expect((await setup()).status).toBe(404);
+});
+
 it('serializes campaign retries, completion and undo independently of history filters', async () => {
   const attempt = (villainSetCode: string, won = true) =>
     log({ campaignId: 'run', villainSetCode, won });
@@ -300,6 +420,31 @@ it('lets a host inspect each managed snapshot without counting a second personal
   const page = await loadGameHistory('me', new URLSearchParams());
   expect(page?.groups.Hero).toMatchObject([{ id: 'mine', wins: 1 }]);
   expect(page?.totals.wins).toBe(1);
+});
+
+it('keeps the finished campaign session available to log until a loss opens a retry', async () => {
+  await db.exec(`update sessions set campaign_id = 'run' where id = 'room'`);
+  const params = new URLSearchParams('campaign=run');
+  const { code, version } = (await loadGameOptions('me')).sessions[0];
+  expect(await loadGames('me', params)).toMatchObject({
+    activeSession: { inviteCode: code, status: 'completed' },
+  });
+  expect((await log({ sessionCode: code, version, campaignId: 'run', won: false })).status).toBe(
+    201
+  );
+  expect(await loadGames('me', params)).toMatchObject({
+    activeSession: null,
+    history: { campaign: { next: 'rhino', losses: 1 } },
+  });
+  const finished = (await getSessionByCode(code))!;
+  expect(
+    await call('mc_session_host', {
+      ...sessionWrite(finished, 'me'),
+      p_action: 'status',
+      p_data: { status: 'building' },
+    })
+  ).toBe(true);
+  expect(await loadGames('me', params)).toMatchObject({ activeSession: null });
 });
 
 it('permits a standalone result for an older campaign session only after the route moves on', async () => {

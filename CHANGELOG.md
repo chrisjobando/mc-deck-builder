@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.0 - Unreleased
+
+- Start a solo session from **Games**, choose a hero or an existing deck, and optionally invite others or manage extra seats. Existing session links still work.
+- Reserve a hero to mark your seat ready, then switch heroes if needed while building. Find invites and extra seats under **Add player**. Session setup and game logging keep their headings in place between steps.
+- Start a box or custom campaign in the first scenario’s hero draft. Resume it from campaign progress and change your hero or deck between games without rewriting earlier results.
+- Limit manual additions to available copies when **Owned only** or **Shared collection only** is on. Turn the filter off to plan beyond your collection without changing deck legality.
+- Apply compatible aspect changes directly. Review removed cards and hero kit replacements before confirming. Find deck statistics below the main deck and sideboard.
+- Keep card previews open while moving between the card and its rules. Get clearer choices when leaving an unsaved deck and feedback while deleting a game.
+- Keep sample profiles and team controls visible in a compact bar above the resized app. Grouped browsing remains demo-only.
+- Fix incorrect Vercel function paths in Windows builds and detect broken route links before packaging finishes.
+
 ## 1.2.1 - 2026-12-24
 
 - Upgrade the verified vendored Obando UI package from 0.5.1 to 0.6.0 while preserving existing navigation, forms and Momentum behavior.

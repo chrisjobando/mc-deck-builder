@@ -32,13 +32,13 @@ function recap(previous: LobbySnapshot, next: LobbySnapshot) {
     else if (p.userId !== before.userId) changes.push(`${name} took over a seat`);
     else if (p.request?.id !== before.request?.id) changes.push(`${name}: seat request changed`);
     else if (p.isLocked !== before.isLocked)
-      changes.push(`${name}: ${p.isLocked ? 'locked in' : 'unlocked'}`);
+      changes.push(`${name}: ${p.isLocked ? 'ready' : 'choosing a hero'}`);
     else if (p.heroCardId !== before.heroCardId || String(p.aspects) !== String(before.aspects))
       changes.push(`${name}: pick changed`);
     else if (previous.status === next.status) {
       const progress = (s: LobbySnapshot) => s.progress.find((row) => row.userId === p.userId);
       if (JSON.stringify([...p.reserved].sort()) !== JSON.stringify([...before.reserved].sort()))
-        changes.push(`${name}: reservations changed`);
+        changes.push(`${name}: protected cards changed`);
       else if (
         p.deckId !== before.deckId ||
         p.deckName !== before.deckName ||
@@ -48,7 +48,9 @@ function recap(previous: LobbySnapshot, next: LobbySnapshot) {
     }
   }
   if (collectionKey(previous.productCounts) !== collectionKey(next.productCounts))
-    changes.push('Shared collection changed');
+    changes.push(
+      next.soloTracking === undefined ? 'Shared collection changed' : 'Collection changed'
+    );
   if (
     previous.status === next.status &&
     JSON.stringify(previous.conflicts) !== JSON.stringify(next.conflicts)

@@ -23,7 +23,7 @@
     {#each options as option (option)}<Button
         aria-label={option === 'player_side_scheme' ? 'Player Side Scheme' : undefined}
         aria-pressed={selected.includes(option)}
-        class="min-h-8 min-w-8 gap-1.5 px-2.5 py-1 text-sm pointer-coarse:min-h-11"
+        class="min-h-8 min-w-8 gap-1.5 px-3 py-1 text-sm pointer-coarse:min-h-11"
         variant="secondary"
         onclick={() => onSelect(option)}
       >

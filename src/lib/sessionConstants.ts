@@ -11,6 +11,9 @@ export const COLLECTION_MODES = {
 
 export const MAX_PLAYERS = 4;
 
+// Machine-readable `code` on a 409 that says the room moved but this deck did not.
+export const ROOM_CHANGED = 'room-changed';
+
 export const STATUS_LABEL: Record<string, string> = {
   draft: 'Lobby',
   drafting: 'Drafting',

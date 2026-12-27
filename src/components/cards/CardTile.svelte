@@ -16,6 +16,10 @@
   import AspectChip from '@/components/cards/AspectChip.svelte';
   import CardDetails from '@/components/cards/CardDetails.svelte';
   import CardImage from '@/components/cards/CardImage.svelte';
+  import {
+    cardPreviewPosition,
+    createCardPreviewLifecycle,
+  } from '@/components/cards/cardPreviewLifecycle';
   import CardStats from '@/components/cards/CardStats.svelte';
   import ResourcePips from '@/components/cards/ResourcePips.svelte';
   import TypeChip from '@/components/cards/TypeChip.svelte';
@@ -68,8 +72,17 @@
   let canHover = $state(false);
   let trigger: HTMLButtonElement | undefined = $state();
   let previewBox: HTMLDivElement | undefined = $state();
-  let hoverTimer: ReturnType<typeof setTimeout>;
+  let triggerHovered = false;
+  let previewHovered = false;
+  let triggerFocused = false;
+  let previewFocused = false;
   let position = $state({ left: 0, top: 0 });
+  const lifecycle = createCardPreviewLifecycle({
+    canShow: () => canHover && !open && !trigger?.closest('[aria-hidden="true"]'),
+    engaged: previewEngaged,
+    isVisible: () => preview,
+    setVisible: (value) => (preview = value),
+  });
   const pickup = useCardPickup({ trigger: () => trigger, open: () => open });
   const inDeck = $derived(count && count > 0 ? count : 0);
   const stackSize = $derived(copies?.length ?? card.quantity);
@@ -111,35 +124,79 @@
     query.addEventListener('change', update);
     return () => {
       query.removeEventListener('change', update);
-      clearTimeout(hoverTimer);
+      lifecycle.destroy();
     };
   });
   $effect(() => {
     if (!preview || !trigger || !previewBox) return;
-    const rect = trigger.getBoundingClientRect();
-    const box = previewBox.getBoundingClientRect();
-    const right = rect.right + 12;
-    position = {
-      left: Math.max(
-        8,
-        Math.min(
-          innerWidth - box.width - 8,
-          children || right + box.width > innerWidth ? rect.left - box.width - 12 : right
-        )
-      ),
-      top: Math.max(8, Math.min(rect.top, innerHeight - box.height - 8)),
-    };
+    const next = cardPreviewPosition(
+      trigger.getBoundingClientRect(),
+      previewBox.getBoundingClientRect(),
+      { width: innerWidth, height: innerHeight },
+      !!children
+    );
+    if (next === null) return hidePreview();
+    position = next;
   });
+  function previewEngaged() {
+    return triggerHovered || previewHovered || triggerFocused || previewFocused;
+  }
   function showPreview() {
-    clearTimeout(hoverTimer);
-    if (!canHover || open) return;
-    hoverTimer = setTimeout(() => {
-      if (!open && !trigger?.closest('[aria-hidden="true"]')) preview = true;
-    }, 250);
+    lifecycle.show();
   }
   function hidePreview() {
-    clearTimeout(hoverTimer);
-    preview = false;
+    previewHovered = false;
+    previewFocused = false;
+    lifecycle.hide();
+  }
+  function leavePreview() {
+    lifecycle.leave();
+  }
+  function enterTrigger(event: PointerEvent) {
+    if (event.pointerType === 'touch') return;
+    triggerHovered = true;
+    showPreview();
+  }
+  function leaveTrigger(event: PointerEvent) {
+    if (event.pointerType === 'touch') return;
+    triggerHovered = false;
+    leavePreview();
+  }
+  function focusTrigger() {
+    triggerFocused = true;
+    previewFocused = false;
+    showPreview();
+  }
+  function blurTrigger(event: FocusEvent) {
+    triggerFocused = false;
+    previewFocused =
+      event.relatedTarget instanceof Node && !!previewBox?.contains(event.relatedTarget);
+    if (previewFocused) {
+      lifecycle.cancelClose();
+    } else {
+      leavePreview();
+    }
+  }
+  function enterPreview(event: PointerEvent) {
+    if (event.pointerType === 'touch') return;
+    previewHovered = true;
+    lifecycle.cancelClose();
+  }
+  function exitPreview(event: PointerEvent) {
+    if (event.pointerType === 'touch') return;
+    previewHovered = false;
+    leavePreview();
+  }
+  function focusPreview() {
+    previewFocused = true;
+    lifecycle.cancelClose();
+  }
+  function blurPreview(event: FocusEvent) {
+    previewFocused =
+      event.relatedTarget instanceof Node && !!previewBox?.contains(event.relatedTarget);
+    triggerFocused =
+      event.relatedTarget instanceof Node && !!trigger?.contains(event.relatedTarget);
+    leavePreview();
   }
   function details() {
     index = 0;
@@ -174,10 +231,10 @@
     )}
     bind:this={trigger}
     onclick={details}
-    onpointerenter={showPreview}
-    onpointerleave={hidePreview}
-    onfocus={showPreview}
-    onblur={hidePreview}
+    onpointerenter={enterTrigger}
+    onpointerleave={leaveTrigger}
+    onfocus={focusTrigger}
+    onblur={blurTrigger}
     type="button"
   >
     {#if children}
@@ -242,7 +299,11 @@
     {@attach portal}
     role="tooltip"
     id={previewId}
-    class="pointer-events-none fixed z-50 w-80 max-w-[calc(100vw-1rem)] space-y-2 rounded-lg border bg-card p-4 text-card-foreground shadow-lg"
+    onpointerenter={enterPreview}
+    onpointerleave={exitPreview}
+    onfocusin={focusPreview}
+    onfocusout={blurPreview}
+    class="pointer-events-auto fixed z-50 max-h-[calc(100dvh-16px)] w-80 max-w-[calc(100vw-1rem)] space-y-2 overflow-y-auto overscroll-contain rounded-lg border bg-card p-4 text-card-foreground shadow-lg [overflow-wrap:anywhere]"
     style:left={`${position.left}px`}
     style:top={`${position.top}px`}
   >

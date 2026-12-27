@@ -26,9 +26,15 @@ For a disposable local Supabase stack, configure Docker and run `pnpm exec supab
 
 Open [the local app](http://localhost:4321/) or a direct link like [Browse](http://localhost:4321/browse). Browser pages on localhost automatically show a **Local preview** toolbar. Switch between Mobile, Tablet and Desktop without losing your place. The toolbar shows the app's viewport in CSS pixels and the scale when it shrinks to fit. The tab remembers your chosen view. Non-local visits and API requests don't get the toolbar. **`pnpm dev` and `pnpm preview` use your configured database**, regardless of the selected viewport.
 
-For **sample profiles**, run `pnpm demo` after installing dependencies and open [the isolated local app](http://localhost:4397/). No `.env` or Supabase account is needed. **Browse as** starts with Ada. Switch to Ben or Cam for different saved decks and collections, Dee for a new player, or Guest for signed-out screens. The selected player is shared across tabs in the same browser profile. The server keeps edits in memory until it stops.
+An ordinary `pnpm build` keeps the local toolbar available for `pnpm preview`. Builds with `VERCEL=1` disable the local preview. Neither build includes sample player controls.
 
-As Ada, open **Multiplayer** and choose **Open table** to add sample players or **Team practice** to try an active draft. **Simulate next pick** and **Autoplay other players** only fill unchosen teammate picks, never your own or a host-managed seat. Switch players to build their decks. The demo runs the app's routes and SQL rules with a small text-only catalog. It uses polling instead of hosted Realtime; real account actions and MarvelCDB downloads are disabled.
+For **sample profiles**, run `pnpm demo` after installing dependencies and open [the isolated local app](http://localhost:4397/). No `.env` or Supabase account is needed. The **Demo tools** bar stays visible just below **Local preview**. Switching views resizes only the app, so the tools stay at the browser’s width.
+
+**Browse as** starts with Ada. Switch to Ben or Cam for different saved decks and collections, Dee for a new player, or Guest for signed-out screens. The selected player is shared across tabs in the same browser profile. The server keeps edits in memory until it stops.
+
+In the demo, **Browse** groups heroes and player cards. Use **Build deck**, **Decks** and **Games** in the app’s navigation.
+
+As Ada, open **Games** and choose **Open table** to add sample players or **Team practice** to try an active draft. **Simulate next pick** and **Autoplay other players** only fill unchosen teammate picks, never your own or a host-managed seat. Switch players to build their decks. The demo uses synthetic cards, placeholder artwork and local polling instead of hosted Realtime; real account actions and MarvelCDB downloads are disabled.
 
 The [PR checks workflow](.github/workflows/ci.yml) runs on every pull request using Ubuntu, Node.js 24 and the pnpm version from `package.json`. It checks lint, formatting, Svelte and TypeScript, runs both test suites and builds the production app without deploying it or using application secrets.
 
@@ -44,7 +50,9 @@ Run `pnpm test` to run the Vitest unit tests and the Node.js auth suite without 
 
 Run `pnpm lint`, `pnpm check`, `pnpm format:check`, `pnpm test` and `pnpm build`. `pnpm check` checks both Svelte components and TypeScript. Tests replay the migrations in disposable PostgreSQL with pgvector and stand-ins for managed Supabase objects.
 
-Vercel packaging requires filesystem symlinks. On Windows, use an environment with symlink permission (such as Developer Mode), or build on Linux. A clean copy with `pnpm install --frozen-lockfile --config.node-linker=hoisted` avoids pnpm dependency symlinks, but the adapter still needs permission to link its generated function directories.
+If `pnpm build` fails with `EPERM` while linking a Vercel `.func` directory on Windows, enable **Developer Mode** in Windows Settings and rerun the command in a regular terminal, or build on Linux. A hoisted pnpm install does not remove the need for these links.
+
+On Windows, the build also corrects a duplicated drive root in the Vercel adapter's generated handler path. It checks that each route link resolves to a generated function and that the handler file resolves inside its bundle. `pnpm preview` serves the SvelteKit build directly, so it cannot check Vercel packaging. Other platforms use the adapter unchanged.
 
 Check the following at phone, tablet and desktop widths. Rotate the tablet with a menu or deck dialog open and confirm the page remains usable. Check keyboard focus after dismissing a dialog and swipe down on drawer headers. Use disposable accounts and decks in a separate test project for live OAuth, persistence and access checks.
 
@@ -64,9 +72,21 @@ Check the following at phone, tablet and desktop widths. Rotate the tablet with 
 | `PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser-safe project key for Auth and Realtime                                                 |
 | `SUPABASE_SECRET_KEY`             | Server-only API key for the app's SQL functions and Broadcast. Never prefix it with `PUBLIC_`. |
 | `PUBLIC_TURNSTILE_SITE_KEY`       | Optional public widget key. Configure the matching secret in Supabase Auth, not in the app.    |
+| `PUBLIC_SENTRY_DSN`               | Optional public Sentry project DSN for browser and server error alerts. Set at build time.     |
 | `DATABASE_URL`                    | Maintenance scripts only: card sync and missing-art report. Not used by the deployed app.      |
 
 Set the first three variables from the same Supabase project. Starter sync and training also use that project's API; verify it matches the catalog database before operating on it. The web server never needs a Postgres pooler connection.
+
+### Sentry error alerts
+
+Reporting is off without `PUBLIC_SENTRY_DSN`. Development, the isolated demo and normal tests don't send reports. Production builds, including `pnpm preview`, use the setting present **at build time**. Run `pnpm exec vitest run src/lib/sentry.test.ts` to inspect the reporting contract with a mocked network.
+
+The app uses `@sentry/core` to send only error events, without installing automatic data collectors. It reports unexpected SvelteKit errors, uncaught browser exceptions and unhandled promise rejections. Expected app, framework and validation errors are skipped. Reports group by browser or server, route template (such as `/sessions/[code]`) and error category. Different failures in the same group can share an alert. Use the time and route to investigate locally. No raw messages, stacks, page URLs, request bodies, cookies, user details, breadcrumbs, tracing, usage analytics or session replay are included. Direct browser requests still expose network information to Sentry.
+
+1. The maintainer creates a hosted Sentry project for MC Deckbuilder, checks the [plan and event quota](https://sentry.io/pricing/), enables IP address removal and data scrubbing, and restricts allowed browser origins to the intended deployment. Set up an issue alert for new and regressed issues and verify the notification recipient. Leave replay and performance monitoring off.
+2. In Vercel, set `PUBLIC_SENTRY_DSN` to the project's **public client DSN** for a protected Preview deployment and rebuild. Never put an auth token or private key in this variable. Use a separate test project for previews. No source map upload or build credentials are required.
+3. On that preview, use synthetic data. Trigger an uncaught exception in a browser event handler and a thrown exception in a temporary server load function. Confirm a `client` and a `server` event in Sentry, inspect their raw data for sensitive fields (including IP, invite codes and form values), and confirm receipt of an alert. A successful build or a mocked upload does not verify delivery.
+4. Remove the test throws before release. Set the production project's public DSN in Vercel's Production environment and redeploy. To turn reporting off, remove `PUBLIC_SENTRY_DSN` and rebuild the affected deployments.
 
 ### Database migrations
 
@@ -124,15 +144,27 @@ With tracking enabled, choose **Check a saved deck** to see which packs would co
 
 The Core Set is always included. With **Track my collection** on, saving even just the Core Set turns on **Owned only** by default in the builder. Turn tracking off and save to hide ownership filters, counts and deck checks without losing your product selections. The Deadpool pack still unlocks the Pool aspect when tracking is off. Player card totals count distinct cards, not copies.
 
+With **Owned only** on, manual additions are limited to the copies in your collection across the main deck and sideboard, including matching reprints. Turn it off to plan beyond your collection. Enabling it never removes cards already chosen or imported; existing shortages remain visible as warnings.
+
 **My decks** and individual deck pages compare the hero kit, main deck and sideboard with your own collection, even when viewing someone else's public deck. Select **Missing** to see the shortfall and which products supply each card. Matching reprints count together. Missing copies do not affect deck legality.
 
-## Game history
+## Games
+
+Use **Games** (`/games`) to start a session, create a campaign or continue where you left off. **New session** starts with just you. Choose your hero and aspects or a saved deck, then set up the scenario. The suggested session name is editable.
+
+If you’re playing solo, the builder opens directly. **Owned only** appears if you’ve set up collection tracking. Session edits autosave, including changes to a saved deck you selected. Use **Review session** to return to your session and complete it with a legal deck.
+
+Choose **Add player** during setup to invite friends or prepare another hero yourself. At a shared table, each player reserves a different hero before building. To join someone else, use **Join with code** or follow the invite link.
+
+### Game history
 
 Open **Games** (`/games`) and choose **Log game**. Enter a date and win or loss, then confirm the villain, Standard and Expert variants, modular sets and optional notes. **Manual entry** lets you choose your hero and aspects and add up to three more heroes. The first hero is yours. Manual entries are private and don’t require a saved deck.
 
 Choose a saved deck under **Played with**, or use **Log game** on its deck page. The game captures the main deck at logging time, including counted signature cards but not sideboards, extra sets or strategy notes. Expand the result and choose **View deck as played** to see that list even after the original deck changes or is deleted.
 
 For a completed multiplayer session, the host logs one result for everyone. The lineup and scenario come from the session. Confirm the setup before saving. Everyone in that game sees the shared result and notes. You can open your own card list and any seats you still managed when the result was logged. Only the recorder can delete the result, which removes it from everyone’s history without deleting any decks.
+
+After you confirm **Delete game**, the result stays visible while the request is pending. The history refreshes after the server confirms removal. If the request fails, check the message before retrying.
 
 Use **Filters** to narrow history and **Performance → Group by** to compare records by your hero, saved deck, villain, difficulty or month. Win rate is wins divided by games in the selection. Manual games without a deck are excluded from the deck breakdown.
 
@@ -142,17 +174,21 @@ Expand a result and choose **Log rematch** to start a manual entry with the same
 
 ### Campaigns
 
-Open **Games → Campaigns → New campaign** and choose a box. Name the run to distinguish it from other plays of the same box. For **Fear No Evil**, select villains in play order; select a villain again to remove it. Kingpin is always last.
+Open **Games → New campaign**. Follow a box campaign or create your own by choosing villains across boxes and scenario packs in play order. Each villain can appear once in a custom route; retrying a loss doesn’t require adding another step. For the **Fear No Evil** box, select villains in play order; Kingpin is always last.
 
-Choose **Log attempt** to record the current scenario. A loss counts as an attempt and keeps the same scenario open. A win unlocks the next one. Expand a game to read its notes. To undo a win, remove any results from later scenarios first.
+**Start campaign** opens the hero draft for the first scenario, with its recommended modular sets. Choose a hero and aspects, or use **Add player** to invite others or manage their decks. To adjust encounter sets or collection sharing, use **Return to lobby → Edit setup**. The campaign determines the villain.
+
+Use **Campaign progress** in your session to see the route and resume the same draft or build. If the campaign was saved but drafting didn’t start, open the existing session and choose **Start draft** instead of creating another campaign.
+
+Choose **Log attempt** to record the current scenario. If you’ve completed the session, its lineup and decks are already selected. A loss counts as an attempt and keeps the same scenario open. A win unlocks the next one. Expand a game to read its notes. To undo a win, remove any results from later scenarios first.
 
 **Archive** hides a campaign from the list for this account in this browser. Use **Show archived → Restore** to bring it back. Archiving never deletes games or changes campaign progress.
 
-For group play, choose **New multiplayer session** from a campaign, or start or resume a campaign in **Multiplayer → New session**. The host logs the completed session once. Only the owner sees the campaign; teammates see the shared game and notes. If another game has already advanced the campaign, the older session can still be logged separately.
+Start a session for the next scenario or retry from the campaign. Your most recent hero, aspects and matching saved deck are suggestions. You can change them for each attempt without resetting progress or rewriting past games. Adding players is optional. The host logs the completed session once. Only the owner sees the campaign; teammates see the shared game and notes. If another game has already advanced the campaign, the older session can still be logged separately.
 
-## Multiplayer lobby
+## Shared sessions
 
-Sign in and open **Multiplayer** (`/sessions`). Choose **New session** and name it. Share the six-character code or copy the invite link. Following a link opens the join form for nonmembers; joining requires confirmation. Up to four players can join, including the host. Reopen a lobby from **My sessions**.
+In **Games → New session**, add players before building starts. In the lobby or draft, open **Add player** to share the six-character code or copy the invite link. Following a link opens the join form for nonmembers; joining requires confirmation. The table holds up to four seats, including the host. Existing `/sessions` bookmarks lead to **Games**, and `/sessions/<code>` still opens the room for members.
 
 Choose **Next: Scenario** to filter by box or scenario pack in release order and search by villain name. You can also create the session without picking a villain. **Back** keeps your choices.
 
@@ -166,25 +202,33 @@ Search sessions by name, invite code or villain, or filter by stage. The lobby s
 
 ### Prepare a table on one account
 
-As host, use **Add seat** in the lobby or draft to name each extra player. The limit is four seats including yours. Extra seats don’t multiply your collection. In the draft, use **Picking for** to choose and lock each hero and its aspects. Start building when all picks are locked.
+As host, open **Add player** in the lobby or draft to name a seat you’ll manage. Extra seats don’t multiply your collection. In the draft, use **Picking for** to choose each hero and its aspects, then reserve that hero. Start building when all seats are ready.
 
-Use **Build deck** in the lineup or **Switch deck** in the builder. Each seat has its own deck in your library. You can import a list, use a starter or build from scratch. Choose **Save & switch** to keep pending changes. If a save is already running, switching waits for it. Nobody else needs an account if you manage all the decks.
+Use **Build deck** in the lineup or **Switch deck** in the builder. Each seat has its own deck in your library. You can import a list, use a starter or build from scratch. Choose **Save & switch** to keep pending changes. Switching waits for any save in progress, then disables editing until the next deck opens. Nobody else needs an account if you manage all the decks.
 
 To hand off a saved seat during building, give your friend the invite code. Even at a full table they can sign in, choose **Join**, select the seat and **Request seat**. Review their display name and the deck in the lobby, then approve or decline. They choose **Check approval** to enter. Approval gives them a private copy of the main deck, not your sideboard or strategy. Your original stays in your library and is no longer linked to that seat. The new player contributes their own collection according to the session settings.
 
 ### Live hero draft
 
-The host chooses **Start draft**. Everyone can choose at once. Search by hero or alter-ego, or switch on **Shared collection only** to narrow the list. Heroes outside the collection carry a warning but can still be picked. The team lineup shows tentative choices and locked picks. Players can share aspects, but the first person to confirm **Lock in** reserves that hero. If another player gets there first, choose a different hero.
+The host chooses **Start draft**. Everyone can choose at once. Search by hero or alter-ego, or switch on **Shared collection only** to narrow the list. Heroes outside the collection carry a warning but can still be picked.
 
-Choose one aspect, two for Spider-Woman or four for Adam Warlock. Basic is implicit. Pool requires Deadpool in the shared collection. Picks stay locked even if the host returns to the lobby. When everyone has locked in, the host can select **Start building**. During building, your current hero stays reserved until you confirm a change or import.
+Choose one aspect, two for Spider-Woman or four for Adam Warlock. Basic is implicit. Pool requires Deadpool in the shared collection. Players can share aspects. Your pick is tentative until you confirm **Reserve** for your hero. The first player to reserve the hero gets it; everyone else must choose a different one.
+
+**Ready** means a seat has reserved its hero. Reservations survive a return to the lobby. When everyone is ready, the host can select **Start building**. If you’re the only player, this opens your deck directly. You can switch to another available hero while building. Your current hero stays reserved until the switch or import succeeds.
 
 ### Cooperative deck building
 
-Choose **Build my deck** in the lobby to open the builder with your locked hero and aspects. A starter deck is available only if its aspects match. Your first save creates a private deck in **My decks**. Use **Continue building** in the lobby to resume it with team updates.
+Choose **Build my deck** in the lobby to open the builder with your reserved hero and selected aspects. A starter deck is available only if its aspects match. Your first save creates a private deck in **My decks**. Use **Continue building** in the lobby to resume it with team updates.
 
-Session edits autosave after a short pause. You can save a draft outside the 40–50 card range, but other deck errors pause saving until fixed. Wait for **Saved** before leaving. If another tab has saved a newer version, reload before continuing.
+Session edits autosave after a short pause. You can save a draft outside the 40–50 card range, but other deck errors pause saving until fixed. Wait for **Saved** before leaving.
+
+If you lose the connection while saving, keep the editor open. For an existing deck, autosave and **Save** check the stored version before retrying with your current edits. If another tab changed your deck, copy any edits you want to keep before reloading.
+
+If a teammate saves a different deck at the same time, the app refreshes the room and retries your save. If the room keeps changing, choose **Save** again. You don’t need to reload.
 
 **Team progress** shows each player’s card count. The pool’s remaining copies reflect the shared collection, your current deck and teammates’ saved decks. Sideboards don’t reserve copies. Teammates receive main deck card choices while building, not strategy notes or sideboards. **Collection warnings** flag unique cards shared between decks and shortages without blocking saves.
+
+With **Shared collection only** on, main-deck additions and transfers from the sideboard respect the shared remaining copies. Turn the toggle off to plan beyond the shared collection; ownership warnings and ordinary deck-building limits still apply.
 
 Use the session name to return to the lobby. The host can **Complete session** only when every player has a legal saved deck. Collection warnings do not prevent completion. **Reopen building** lets everyone resume with the same picks.
 
@@ -210,11 +254,11 @@ Sign in at `/build` to choose a hero, or use `/build?hero=01001a` to start with 
 
 Search the card pool by name, trait or rules text. Select **Filters** to combine origin, type and cost. Closing the filters keeps your choices visible above the results. **5+** includes higher costs; resources without a printed cost are not zero-cost cards. **Owned only** starts on when you’ve set up your collection. The count covers all matches, including rows that load as you scroll.
 
-Select **Change** beside the aspects in either builder to choose a different hero or aspects. **Review changes** lists copies that would leave your deck or sideboard. Compatible cards stay in deck order, subject to copy and off-aspect limits. Multi-aspect heroes keep equal counts from each chosen aspect in the main deck. Changing heroes swaps signature sets automatically. Close the dialog to cancel.
+Select **Change hero or aspects** (or **Change** on smaller screens) and choose a new combination. **Apply changes** keeps compatible cards in deck order, subject to copy and off-aspect limits. If the change would remove copies from your deck or sideboard or replace the hero kit, review the impact and select **Confirm changes**. Choose **Back** to adjust the selection or close the dialog to cancel. Multi-aspect heroes keep equal counts from each chosen aspect in the main deck.
 
-**Switch** never makes a duplicate. In solo play, the switch stays in the editor until you choose **Save** or **Save & view**. In multiplayer it updates your pick and session deck together, creating a first private deck only if you don’t have one yet. Autosave continues. Change a linked deck’s locked hero or aspects from its session, not from the solo editor. If another tab saves first, reload before continuing. Use **Import deck** instead when you want a separate copy of an imported list.
+Switching never makes a duplicate. Outside a session, the switch stays in the editor until you choose **Save** or **Save & view**. In a session it updates your pick and session deck together, creating a first private deck only if you don’t have one yet. Autosave continues. Change a linked deck’s hero or aspects from its session, not from the standalone editor. If another tab saves first, reload before continuing. Use **Import deck** instead when you want a separate copy of an imported list.
 
-Hover or focus a row on desktop to preview the card beside it. Press Escape to dismiss the preview, or open the row to see full details. Closing a dialog returns the artwork to its original tile or row when the same face is still visible. On phones, tap the row to open the details drawer. Card motion follows your device’s reduced-motion setting.
+Hover or focus a row on desktop to preview the card beside it. In **Browse**, you can move the pointer from a card into its rules preview. Press Escape to dismiss the preview, or select the card to see full details. Closing a dialog returns the artwork to its original tile or row when the same face is still visible. On phones, tap the row to open the details drawer. Card motion follows your device’s reduced-motion setting.
 
 **Browse** starts with player cards. Turn on **Include hero cards** to add hero-specific cards alongside the selected aspects. Search, type, cost and pack filters apply to both. **Owned only** shows cards you own in any product. The ownership count covers all products, while the × badge counts copies in the selected packs. **Reset** returns to all player cards.
 
@@ -236,7 +280,9 @@ In **Draw odds**, choose how many cards to draw from a fresh shuffle. Each row s
 
 Once you’ve chosen your aspects, the starter shortcut moves out of the card pool. You can still load an available starter from **Your deck** until you add a card to the main deck. The builder keeps your name and sideboard and asks before replacing an aspect selection.
 
-**Save** creates a private deck and replaces the address with `/build?deck=<id>`. Return to it from **Decks** (`/decks`). Only the owner can open the editor. **Save & view** saves first, then opens the deck at `/decks/<id>`. Leaving with unsaved edits prompts for confirmation.
+**Save** creates a private deck and replaces the address with `/build?deck=<id>`. Return to it from **Decks** (`/decks`). Only the owner can open the editor. **Save & view** saves first, then opens the deck at `/decks/<id>`.
+
+If you leave with unsaved edits, choose **Save and leave** or **Leave without saving**. Select **Keep editing** below those options or press Escape to return to the draft. If saving fails, your edits stay in the builder. Use **Try again** when available.
 
 Open **Your deck** (on phones, tap **View deck**) to inspect the signature kit and extra sets, including Doctor Strange’s Invocation Deck, Storm’s Weather Deck and both of Hercules’s decks. Extra sets are read-only, separate from the sideboard and excluded from deck size and statistics. The picker and identity preview start on the first hero form. Under **View identity**, switch forms or flip to the alter-ego side. Landscape forms such as Archangel unfold along the center.
 
@@ -258,7 +304,7 @@ Choose **Import** and paste a shared MarvelCDB deck link, a published decklist I
 
 In either builder, **Import deck** also lets you choose another deck from **My decks**. **Review deck** checks the list and shows any hero or aspect switch before you save. **Back** keeps the input for corrections. Close the dialog to cancel without changing your deck.
 
-**Keep both** creates a private copy. With the same hero, you can instead replace the current saved deck’s cards, sideboard and aspects while keeping its name, strategy, link and visibility. Different heroes always get a new deck. Save any unsaved edits you want to keep before confirming. In multiplayer, confirmation updates the deck and locked pick together. You cannot take a teammate’s hero.
+**Keep both** creates a private copy. With the same hero, you can instead replace the current saved deck’s cards, sideboard and aspects while keeping its name, strategy, link and visibility. Different heroes always get a new deck. Save any unsaved edits you want to keep before confirming. In a session, confirmation updates the deck and hero reservation together. You cannot take a teammate’s hero.
 
 ### Viewing and sharing a deck
 
@@ -298,7 +344,7 @@ Use `TopNav` for route links, `TabGroup` for local panels and `Dropdown` for the
 
 Attach `selectionMotion` from `@chrisjobando/obando-ui/refined` to single `Select` components or native selects with `{@attach selectionMotion}`. Bind persistent choices with `bind:value`. The strategy card picker resets after each addition; game history waits for the server to confirm its filters. Keep grouped options and numeric values native. Browsers without customizable selects keep their native picker.
 
-Obando UI 0.6.0 updates `Select` bindings before calling `onchange`, allowing controlled resets in the callback. Existing reset and server-confirmed filters remain native here. Its six new interaction components are opt-in and are not adopted by this package upgrade.
+Obando UI 0.6.0 updates `Select` bindings before calling `onchange`, allowing controlled resets in the callback. Existing reset and server-confirmed filters remain native here. Custom campaigns use `ReorderableList` for the scenario order.
 
 Use `AnimatedValue` for the stable, two-span markup around `valueMotion`. The package handles repeated labels, hidden changes and interrupted transitions. Only the count should move on a quantity control, not the plus and minus targets.
 

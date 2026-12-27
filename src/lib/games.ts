@@ -8,7 +8,7 @@ import { MAX_PLAYERS } from '@/lib/sessionConstants';
 import type { BuilderCard } from '@/lib/builder-data';
 import type { Campaign } from '@/lib/campaigns';
 import type { Deck } from '@/lib/db';
-import type { EncounterSet } from '@/lib/lobby';
+import type { EncounterSet, SessionSummary } from '@/lib/lobby';
 import type { Aspect } from '@/lib/types';
 
 export const BREAKDOWNS = ['Hero', 'Deck', 'Villain', 'Difficulty', 'Month'] as const;
@@ -89,6 +89,13 @@ export type GameSession = {
   players: GamePick[];
   version: string;
   villainSetCode: string | null;
+};
+export type GamesHub = {
+  campaigns: CampaignSummary[];
+  initialCode: string | null;
+  newSession: string | null;
+  sessions: SessionSummary[];
+  sets: EncounterSet[];
 };
 
 export function gameDetails(body: unknown, sets: EncounterSet[]) {

@@ -63,7 +63,7 @@
 </script>
 
 <form
-  class="min-w-0 space-y-4"
+  class="min-w-0"
   onsubmit={(event) =>
     void onSubmit(event, {
       ...value,
@@ -71,24 +71,28 @@
       expert: usesExpertSet ? value.modularSetCodes.some((c) => EXPERT_SETS.has(c)) : expert,
     })}
 >
-  <fieldset class="min-w-0 space-y-4" disabled={busy || next} hidden={next}>
-    {@render children?.()}
-  </fieldset>
-  <fieldset class="min-w-0 space-y-4" disabled={busy || !next} hidden={!next}>
-    <legend class="mb-1 font-semibold">Villain</legend>
-    <ScenarioFields {setup} />
-    {#if !usesExpertSet}<Checkbox label="Expert mode" bind:checked={expert} />{/if}
-    <Textarea
-      label={session ? `Notes for the group · ${session.code} (optional)` : 'Notes (optional)'}
-      maxlength={4000}
-      name="notes"
-      placeholder="What worked? What would you change?"
-      rows={3}
-      bind:value={() => notes, onNotes}
-    />
-  </fieldset>
+  <div class="mc-step-body">
+    <fieldset class="min-w-0 space-y-4" disabled={busy || next} hidden={next} inert={next}>
+      {@render children?.()}
+    </fieldset>
+    <fieldset class="min-w-0 space-y-4" disabled={busy || !next} hidden={!next} inert={!next}>
+      <legend class="mb-1 font-semibold">Villain</legend>
+      <ScenarioFields {setup} />
+      {#if !usesExpertSet}<Checkbox label="Expert mode" bind:checked={expert} />{/if}
+      <Textarea
+        label={session && session.players.length > 1
+          ? `Notes for the group · ${session.code} (optional)`
+          : 'Notes (optional)'}
+        maxlength={4000}
+        name="notes"
+        placeholder="What worked? What would you change?"
+        rows={3}
+        bind:value={() => notes, onNotes}
+      />
+    </fieldset>
+  </div>
   {#if error}<LobbyError {error} />{/if}
-  <div class="flex items-center justify-end gap-3 border-t pt-3">
+  <div class="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t pt-3">
     {#if next}<Button class="mr-auto" disabled={busy} onclick={onBack} variant="secondary">
         <ArrowLeft aria-hidden="true" class="size-4" />
         Back

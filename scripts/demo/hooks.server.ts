@@ -16,6 +16,7 @@ import {
   staleSession,
 } from '@/lib/sessions';
 
+import CARD_PLACEHOLDER from './card-placeholder.svg?raw';
 import { PLAYERS } from './fixtures';
 import { rpc } from './services.server';
 
@@ -37,7 +38,10 @@ function destination(returnTo: FormDataEntryValue | null, url: URL) {
     const code = inviteCode(searchParams.get('session') ?? '');
     return code ? `/sessions/${code}` : '/sessions';
   }
-  if (pathname === '/games') return '/games';
+  if (pathname === '/games') {
+    const code = inviteCode(searchParams.get('join') ?? '');
+    return code ? `/games?join=${code}` : '/games';
+  }
   if (pathname.startsWith('/api/') || pathname.startsWith('/_preview')) return '/';
   return pathname + target.search + target.hash;
 }
@@ -52,6 +56,18 @@ export const handle: Handle = async ({ event, resolve }) => {
   const player = PROFILES.some(({ id }) => id === selected) ? selected : 'guest';
   event.locals.preview = { player, profiles: PROFILES };
 
+  if (
+    url.pathname === '/_preview/card-placeholder.svg' &&
+    ['GET', 'HEAD'].includes(request.method)
+  ) {
+    return new Response(request.method === 'HEAD' ? null : CARD_PLACEHOLDER, {
+      headers: {
+        'Cache-Control': 'private, no-store',
+        'Content-Type': 'image/svg+xml',
+        'X-MC-Demo': 'synthetic-only',
+      },
+    });
+  }
   if (url.pathname === '/_preview/player' && request.method === 'POST') return switchPlayer(event);
   if (url.pathname === '/_preview/team' && request.method === 'POST') return teamAction(event);
   if (url.pathname.startsWith('/_preview')) return invalid('Unknown preview action.', 404);
@@ -64,6 +80,11 @@ export const handle: Handle = async ({ event, resolve }) => {
   }
   const response = await app({ event, resolve });
   response.headers.set('Cache-Control', 'private, no-store');
+  response.headers.set('X-MC-Demo', 'synthetic-only');
+  response.headers.set(
+    'Content-Security-Policy',
+    "connect-src 'self' ws://localhost:4397; img-src 'self' data:; form-action 'self'"
+  );
   return response;
 };
 
@@ -132,7 +153,7 @@ async function teamAction(event: RequestEvent) {
     .find((p) => p && !p.isLocked && !p.heroCardId && !p.deckId);
   if (!seat) return invalid('No other sample players are waiting to pick.', 409);
 
-  // Do not take the host's or another player's tentative pick, even before lock-in.
+  // Leave tentative picks available to the players who chose them.
   const { collectionCodes } = computeSessionCollection(room);
   const products = new Set(collectionCodes);
   const hero = (await loadHeroList()).find(
@@ -154,5 +175,5 @@ async function teamAction(event: RequestEvent) {
     p_data: { heroCardId: hero.id, aspects, isLocked: true },
   });
   if (result !== 200) return staleSession();
-  return Response.json({ message: `${seat.user.name} locked in ${hero.name}.` });
+  return Response.json({ message: `${seat.user.name} reserved ${hero.name}.` });
 }

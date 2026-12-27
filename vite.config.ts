@@ -6,15 +6,20 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, loadEnv } from 'vite';
 
-export default defineConfig(({ mode }) => {
+import { withWindowsHandlers } from './scripts/vercel.ts';
+
+export default defineConfig(({ command, mode }) => {
   const local = loadEnv(mode, process.cwd(), 'SUPABASE_');
   if (local.SUPABASE_SECRET_KEY) process.env.SUPABASE_SECRET_KEY ??= local.SUPABASE_SECRET_KEY;
   return {
+    define: {
+      'import.meta.env.MC_VERCEL_BUILD': command === 'build' && process.env.VERCEL === '1',
+    },
     envPrefix: 'PUBLIC_',
     plugins: [
       tailwindcss(),
       sveltekit({
-        adapter: adapter(),
+        adapter: withWindowsHandlers(adapter()),
         files: { assets: 'public' },
         preprocess: vitePreprocess(),
       }),

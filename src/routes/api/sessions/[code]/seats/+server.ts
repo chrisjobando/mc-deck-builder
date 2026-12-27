@@ -86,7 +86,11 @@ export const POST: RequestHandler = async (context) => {
         !seat.deck ||
         seat.deck.userId !== hostId
       )
-        throw new DeckInputError('A locked, saved deck is required during building.', {}, 409);
+        throw new DeckInputError(
+          'Handoff requires a reserved hero and a saved deck during building.',
+          {},
+          409
+        );
       if (action === 'request') {
         if (seat.heroCard.id !== body.heroId)
           throw new DeckInputError('The hero changed. Choose a seat again.', {}, 409);
