@@ -12,6 +12,8 @@
   import { MAX_DECK_SIZE } from '@/lib/deckRules';
   import { feedbackKey } from '@/lib/profile';
 
+  import type { SelectOption, SelectOptionGroup } from '@chrisjobando/obando-ui/svelte';
+
   import type { SuggestionsProps } from '@/components/builder/Suggestions';
   import type { Feedback, RecommendationData } from '@/lib/recommendationContext';
 
@@ -141,6 +143,20 @@
     preview && preview.stamp === stamp ? (preview.id ? pick?.next : plan.proposed) : null
   );
   let blocked = $derived(disabled || pending);
+  let changeOptions = $derived<(SelectOption | SelectOptionGroup)[]>([
+    { value: '', label: 'Add one card' },
+    {
+      label: 'Replace one copy',
+      options: plan.byName(mine).map(({ cardId }) => {
+        const reserved = mine.reserved.includes(cardId);
+        return {
+          value: cardId,
+          label: `Replace ${name(cardId)}${reserved ? ' (protected)' : ''}`,
+          disabled: reserved,
+        };
+      }),
+    },
+  ]);
   let scenarioName = $derived(data.villains.find(({ code }) => code === selected)?.name);
   function review(change?: Preview) {
     setMessage('');
@@ -292,21 +308,14 @@
               {#each plan.insights as text (text)}<li>{text}</li>{/each}
             </ul>{/if}
           <p class="text-muted-foreground">Estimated card roles: {plan.coverage}</p>
-          <label class="ob-field">
-            <span class="font-semibold">Main deck change</span>
-            <select {@attach selectionMotion} class="ob-control" bind:value={() => from, setFrom}>
-              <option value="">Add one card</option>
-              <optgroup label="Replace one copy">
-                {#each plan.byName(mine) as { cardId } (cardId)}<option
-                    disabled={mine.reserved.includes(cardId)}
-                    value={cardId}
-                  >
-                    Replace {name(cardId)}
-                    {mine.reserved.includes(cardId) ? ' (protected)' : ''}
-                  </option>{/each}
-              </optgroup>
-            </select>
-          </label>
+          <div class="[&_label]:font-semibold">
+            <Select
+              {@attach selectionMotion}
+              label="Main deck change"
+              options={changeOptions}
+              bind:value={() => from, setFrom}
+            />
+          </div>
           {#if !options.length}<p role="status">
               {!from && current.totalCards >= MAX_DECK_SIZE
                 ? 'Your deck is full. Choose a card to replace.'

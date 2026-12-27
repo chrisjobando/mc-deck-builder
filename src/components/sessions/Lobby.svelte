@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Dialog, TextField } from '@chrisjobando/obando-ui/svelte';
+  import { Badge, Button, Dialog, List, TextField } from '@chrisjobando/obando-ui/svelte';
   import {
     ArrowLeft,
     Check,
@@ -111,10 +111,11 @@
   const titleId = $props.id();
   let focused: Element | null = null;
 
-  // Recover only if a live phase, reservation or roster change removed the focused control.
+  // Recover only if a live update removed the focused control.
   const layout = $derived(
     JSON.stringify([
       session.status,
+      session.scenarioLocked,
       session.participants.map((p) => [p.id, p.userId, p.isLocked, p.request?.id]),
     ])
   );
@@ -189,7 +190,7 @@
       <ArrowLeft aria-hidden="true" class="size-4" />
       Games
     </a>
-    {#if host && campaignId}
+    {#if host && campaignId && session.scenarioLocked}
       <a class="mc-action" href={resolve(`/games?campaign=${encodeURIComponent(campaignId)}`)}>
         Campaign progress
       </a>
@@ -215,7 +216,7 @@
           <h1 class="text-3xl font-bold tracking-tight sm:text-4xl" id={titleId} tabindex="-1">
             {session.name}
           </h1>
-          <span class="mc-badge">{STATUS_LABEL[session.status]}</span>
+          <Badge label={STATUS_LABEL[session.status]} />
         </div>
         <p class="font-medium text-muted-foreground">{scenario}</p>
       </div>
@@ -474,12 +475,17 @@
                 </p>
               {/if}
               <p>{products.length} distinct {products.length === 1 ? 'product' : 'products'}</p>
-              <ul class="max-h-64 divide-y overflow-y-auto text-sm">
-                {#each products as pack (pack.code)}<li class="flex justify-between gap-2 py-2">
-                    <span>{pack.name}</span>
-                    <strong>×{session.productCounts[pack.code]}</strong>
-                  </li>{/each}
-              </ul>
+              <div class="max-h-64 overflow-y-auto">
+                <List
+                  embedded
+                  items={products.map((pack) => ({
+                    id: pack.code,
+                    label: pack.name,
+                    meta: `×${session.productCounts[pack.code]}`,
+                  }))}
+                  label={solo ? 'Collection products' : 'Shared collection products'}
+                />
+              </div>
               <a class="mc-action" href={resolve('/collection')}>My collection</a>
             </div>
           </details>

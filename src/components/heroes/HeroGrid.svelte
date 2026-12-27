@@ -1,6 +1,6 @@
 <script lang="ts">
   import { selectionMotion } from '@chrisjobando/obando-ui/refined';
-  import { Switch } from '@chrisjobando/obando-ui/svelte';
+  import { SearchField, Switch } from '@chrisjobando/obando-ui/svelte';
   import { Search, X } from '@lucide/svelte';
 
   import EmptyState from '@/components/app/EmptyState.svelte';
@@ -19,7 +19,7 @@
     heroes: Awaited<ReturnType<typeof loadHeroGrid>>;
     pickForDeck?: boolean;
   } = $props();
-  let search: HTMLInputElement;
+  const searchId = $props.id();
   let query = $state('');
   let pack = $state(ALL_PACKS);
   let ownedOnly = $state(false);
@@ -41,23 +41,18 @@
     pack = ALL_PACKS;
     ownedOnly = false;
     starterOnly = false;
-    search.focus();
+    document.getElementById(searchId)?.focus();
   }
 </script>
 
 <div class="space-y-4">
   <div class="ob-surface mc-panel grid gap-3 p-4 sm:grid-cols-[1fr_16rem] sm:items-center">
-    <div class="ob-field relative block min-w-0">
-      <Search
-        class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-      />
-      <input
-        aria-label="Search heroes"
-        class="ob-control pl-9"
-        placeholder="Search hero or alter-ego"
-        bind:this={search}
-        type="search"
+    <div class="min-w-0 [&_label]:sr-only">
+      <SearchField
+        id={searchId}
+        label="Search heroes"
         bind:value={query}
+        placeholder="Search hero or alter-ego"
       />
     </div>
     <select

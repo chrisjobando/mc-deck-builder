@@ -38,10 +38,16 @@ export function campaignBoxes(sets: EncounterSet[]) {
   });
 }
 
+export function campaignName(value: unknown) {
+  if (typeof value !== 'string' || value.includes('\0')) return null;
+  const name = value.trim();
+  return name.length <= 80 ? name : null;
+}
+
 export function campaignPlan(input: unknown, sets: EncounterSet[]): CampaignPlan | string {
   if (!isRecord(input)) return 'Choose a campaign box.';
-  if (typeof input.name !== 'string' || input.name.trim().length > 80)
-    return 'Use at most 80 characters for the campaign name.';
+  const title = campaignName(input.name);
+  if (title === null) return 'Use at most 80 characters for the campaign name.';
   const { route } = input;
   if (input.packCode === CUSTOM_CAMPAIGN) {
     const villains = new Set(sets.filter((s) => s.setType === 'villain').map((s) => s.setCode));
@@ -55,14 +61,14 @@ export function campaignPlan(input: unknown, sets: EncounterSet[]): CampaignPlan
     )
       return 'Choose one or more different villains in play order.';
     return {
-      name: input.name.trim() || 'Custom campaign',
+      name: title || 'Custom campaign',
       packCode: CUSTOM_CAMPAIGN,
       scenarios: [...route],
     };
   }
   const box = campaignBoxes(sets).find((item) => item.code === input.packCode);
   if (!box) return 'Choose an available campaign box.';
-  const name = input.name.trim() || box.name;
+  const name = title || box.name;
   if (box.code !== 'fne') return { name, packCode: box.code, scenarios: box.order };
   if (
     !Array.isArray(route) ||

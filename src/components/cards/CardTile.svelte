@@ -1,5 +1,31 @@
 <script module lang="ts">
-  export type { CardTileCard } from './types';
+  import { createRawSnippet } from 'svelte';
+
+  import { printedResources } from '@/lib/cardFormatting';
+
+  import type { RadioOption } from '@chrisjobando/obando-ui/svelte';
+
+  import type { CardTileCard, PrintedResources } from '@/components/cards/types';
+
+  export type { CardTileCard };
+
+  function copyOption(copy: PrintedResources, position: number): RadioOption {
+    const resources = printedResources(copy);
+    const labels = resources.map(({ text }) => text).join(', ');
+    const pips = resources.map(({ glyphs }) => glyphs).join('');
+
+    return {
+      value: String(position),
+      label: `Copy ${position + 1}: ${labels || 'No printed resources'}`,
+      // Only the numeric position and fixed glyphs enter the decorative markup.
+      content: createRawSnippet(() => ({
+        render: () =>
+          `<span aria-hidden="true" class="grid min-h-11 min-w-4 content-center gap-0.5 text-center leading-none tabular-nums">
+            ${position + 1}<span class="marvel-glyph text-base">${pips}</span>
+          </span>`,
+      })),
+    };
+  }
 
   function portal(node: HTMLElement) {
     (node.closest('dialog') ?? document.body).append(node);
@@ -8,7 +34,7 @@
 </script>
 
 <script lang="ts">
-  import { Button, Dialog } from '@chrisjobando/obando-ui/svelte';
+  import { Button, Dialog, RadioGroup } from '@chrisjobando/obando-ui/svelte';
   import { Plus } from '@lucide/svelte';
   import { onMount } from 'svelte';
   import { fromAction } from 'svelte/attachments';
@@ -28,8 +54,6 @@
   import { cn } from '@/lib/utils';
 
   import type { Snippet } from 'svelte';
-
-  import type { CardTileCard, PrintedResources } from './types';
 
   let {
     action,
@@ -329,30 +353,15 @@
     <div class="mc-card-dialog min-w-0 space-y-4" {@attach fromAction(pickup.destination)}>
       <CardDetails card={active ?? card} count={inDeck} {countLabel}>
         {#if stacked && copies}
-          <fieldset class="min-w-0 space-y-2">
-            <legend class="sr-only">Inspect copies</legend>
-            <div
-              class="grid w-full auto-cols-fr grid-flow-col gap-0.5 rounded-lg border bg-card p-0.5"
-            >
-              {#each copies as copy, position (`${copy.id}-${position}`)}
-                <label
-                  class="grid min-h-11 min-w-0 cursor-pointer place-items-center gap-0.5 rounded-md py-1 text-sm leading-none font-semibold text-muted-foreground hover:bg-muted has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring forced-colors:has-checked:underline"
-                >
-                  <input
-                    checked={index === position}
-                    class="sr-only"
-                    name={copyName}
-                    onchange={() => (index = position)}
-                    type="radio"
-                    value={position}
-                  />
-                  <span><span class="sr-only">Copy </span>{position + 1}</span>
-                  <span class="flex items-center gap-0.5 text-base">
-                    <ResourcePips card={copy} />
-                  </span>
-                </label>
-              {/each}
-            </div>
+          <div class="min-w-0 space-y-2">
+            <RadioGroup
+              label="Inspect copies"
+              name={copyName}
+              class="grid grid-cols-1 [--ob-space-3:4px] [&>legend]:sr-only"
+              segmented={copies.length <= 4}
+              bind:value={() => String(index), (value: string) => (index = Number(value))}
+              options={copies.map(copyOption)}
+            />
             <div
               aria-live="polite"
               class="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm"
@@ -362,7 +371,7 @@
               </span>
               <ResourcePips card={copies[index]} showLabels />
             </div>
-          </fieldset>
+          </div>
         {/if}
         {#if acrossPacks && active}<div class="flex flex-wrap justify-center gap-2 text-sm">
             <ResourcePips card={active} showLabels />

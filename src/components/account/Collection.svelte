@@ -1,6 +1,13 @@
 <script lang="ts">
-  import { Checkbox, Dialog, RadioGroup, Switch } from '@chrisjobando/obando-ui/svelte';
-  import { ArrowLeft, Check, ChevronDown, Lock, Search } from '@lucide/svelte';
+  import {
+    Checkbox,
+    Dialog,
+    List,
+    RadioGroup,
+    SearchField,
+    Switch,
+  } from '@chrisjobando/obando-ui/svelte';
+  import { ArrowLeft, Check, ChevronDown, Lock } from '@lucide/svelte';
   import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
 
@@ -19,6 +26,7 @@
 
   type Card = { id: string; name: string; packCodes: string[] };
   type Hero = { aliases: string[]; imageUrl: string | null; name: string; packCode: string | null };
+  const MISSING_PAGE_SIZE = 20;
   const TYPES = { expansion: 'Expansion', hero_pack: 'Hero pack', scenario: 'Scenario pack' };
   let {
     cards,
@@ -41,7 +49,7 @@
   let confirmed = $state(false);
   let missingOpen = $state(false);
   let missingQuery = $state('');
-  let limit = $state(20);
+  let limit = $state(MISSING_PAGE_SIZE);
   const selected = $derived(ALL_PACKS.filter((pack) => owned.has(pack.code)));
   const dirty = $derived(
     tracking !== saved.collectionTracking ||
@@ -55,6 +63,15 @@
     missing
       .filter((card) => card.name.toLowerCase().includes(missingQuery.trim().toLowerCase()))
       .toSorted((a, b) => compareCardNames(a.name, b.name))
+  );
+  const missingPage = $derived(
+    missingMatches.slice(0, limit).map(({ id, name, packCodes }) => ({
+      id,
+      label: name,
+      detail: packCodes
+        .map((code) => ALL_PACKS.find((p) => p.code === code)?.name ?? code)
+        .join(' · '),
+    }))
   );
   const heroCount = $derived(
     heroes.filter((hero) => hero.packCode && owned.has(hero.packCode)).length
@@ -210,18 +227,13 @@
     <fieldset class="min-w-0 space-y-4 lg:col-start-1 lg:row-start-1" disabled={busy}>
       <legend class="sr-only">Choose products you own</legend>
       <div class="flex flex-wrap items-center gap-3">
-        <label class="ob-field relative block min-w-0 flex-1 basis-60">
-          <Search
-            aria-hidden="true"
-            class="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-          /><input
-            aria-label="Search collection"
-            class="ob-control pl-10"
+        <div class="min-w-0 flex-1 basis-60 [&_label]:sr-only">
+          <SearchField
+            label="Search collection"
             bind:value={query}
-            placeholder="Search packs, cycles or heroes"
-            type="search"
+            placeholder="Packs, cycles or heroes"
           />
-        </label>
+        </div>
         <RadioGroup
           label="Filter products"
           name="product-filter"
@@ -328,38 +340,30 @@
 <Dialog bind:open={missingOpen} title="Missing player cards">
   <div class="space-y-3" {@attach dialogInteractions}>
     <p>Cards not in your selection. Owning any listed pack adds that card. Reprints count once.</p>
-    <input
-      aria-label="Search missing cards"
-      class="ob-control shrink-0"
-      oninput={(event) => {
-        missingQuery = event.currentTarget.value;
-        limit = 20;
-      }}
-      placeholder="Search by card name"
-      type="search"
-      value={missingQuery}
-    />
+    <div class="min-w-0 [&_label]:sr-only">
+      <SearchField
+        label="Search missing cards"
+        bind:value={
+          () => missingQuery,
+          (value: string) => {
+            missingQuery = value;
+            limit = MISSING_PAGE_SIZE;
+          }
+        }
+        placeholder="Search by card name"
+      />
+    </div>
     <div class="max-h-[60dvh] overflow-y-auto overscroll-contain">
-      <ul class="divide-y">
-        {#each missingMatches.slice(0, limit) as card (card.id)}<li class="py-2">
-            <strong class="block text-sm">{card.name}</strong><span
-              class="text-sm text-muted-foreground"
-            >
-              {card.packCodes
-                .map((code) => ALL_PACKS.find((p) => p.code === code)?.name ?? code)
-                .join(' · ')}
-            </span>
-          </li>{/each}
-      </ul>
-      {#if !missingMatches.length}<p class="py-4" role="status">
-          No matching cards.
-        </p>{/if}{#if missingMatches.length > limit}<button
-          class="mc-action"
-          onclick={() => (limit += 20)}
-          type="button"
-        >
-          Show more ({missingMatches.length - limit} remaining)
-        </button>{/if}
+      {#if missingMatches.length}
+        <List embedded label="Missing player cards" items={missingPage} />
+        {#if missingMatches.length > limit}
+          <button class="mc-action mt-2" onclick={() => (limit += MISSING_PAGE_SIZE)} type="button">
+            Show more ({missingMatches.length - limit} remaining)
+          </button>
+        {/if}
+      {:else}
+        <p class="py-4" role="status">No matching cards.</p>
+      {/if}
     </div>
   </div>
 </Dialog>

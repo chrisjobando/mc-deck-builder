@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Drawer } from '@chrisjobando/obando-ui/svelte';
+  import { Drawer, IconButton } from '@chrisjobando/obando-ui/svelte';
   import { Check, LogOut, Menu, Shield } from '@lucide/svelte';
 
   import { drawerInteractions } from '@/components/ui/dialogInteractions';
@@ -41,9 +41,9 @@
     }
   }
 >
-  <Button aria-label="Open menu" class="mc-icon" variant="secondary" onclick={() => (open = true)}>
+  <IconButton label="Open menu" onclick={() => (open = true)}>
     <Menu class="size-5" />
-  </Button>
+  </IconButton>
 </div>
 <Drawer bind:open title="Menu">
   <nav

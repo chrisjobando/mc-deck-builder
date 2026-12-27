@@ -1,6 +1,6 @@
 <script lang="ts">
   import { selectionMotion } from '@chrisjobando/obando-ui/refined';
-  import { Button, Notice } from '@chrisjobando/obando-ui/svelte';
+  import { Button, Link, Notice } from '@chrisjobando/obando-ui/svelte';
   import { ArrowLeft, ChevronRight, Plus, SlidersHorizontal, Trophy } from '@lucide/svelte';
   import { onMount, untrack } from 'svelte';
 
@@ -109,7 +109,7 @@
   {/if}
   {#if existing && !active}<p class="ob-notice" role="status">
       This session already has a result.
-      <a class="underline" href={`#game-${existing.id}`}> View game </a>
+      <Link href={`#game-${existing.id}`}>View game</Link>
     </p>{/if}
 {/snippet}
 
@@ -177,7 +177,7 @@
       {#if error}<LobbyError {error} />{/if}
       {#if !active && !total}
         {#if campaign}
-          <p class="ob-notice">No attempts logged yet. A win unlocks the next scenario.</p>
+          <Notice kind="empty">No attempts logged yet. A win unlocks the next scenario.</Notice>
         {:else}
           <EmptyState
             body="Log a win or loss with a hero, a saved deck or a completed session. Your record and matchups will appear here."

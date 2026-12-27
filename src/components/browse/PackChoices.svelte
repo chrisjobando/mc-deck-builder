@@ -1,11 +1,18 @@
 <script lang="ts">
-  import { Checkbox } from '@chrisjobando/obando-ui/svelte';
+  import { Checkbox, SearchField } from '@chrisjobando/obando-ui/svelte';
   import { SvelteSet } from 'svelte/reactivity';
+
   let {
     onChange,
+    onEscape,
     options,
     selected,
-  }: { onChange: (next: Set<string>) => void; options: string[]; selected: Set<string> } = $props();
+  }: {
+    onChange: (next: Set<string>) => void;
+    onEscape?: () => void;
+    options: string[];
+    selected: Set<string>;
+  } = $props();
   let query = $state('');
   const matches = $derived(
     options.filter((name) => name.toLowerCase().includes(query.trim().toLowerCase()))
@@ -19,13 +26,24 @@
 </script>
 
 <div class="flex min-h-0 flex-col gap-1">
-  <div class="ob-field block shrink-0">
-    <input
-      aria-label="Search packs"
-      class="ob-control"
+  <div class="shrink-0 [&_label]:sr-only">
+    <SearchField
+      label="Search packs"
       bind:value={query}
-      placeholder="Search packs"
-      type="search"
+      onkeydown={(event) => {
+        if (event.key !== 'Escape') return;
+        if (event.isComposing || event.keyCode === 229) {
+          // Let the IME handle Escape without also dismissing the disclosure.
+          event.stopPropagation();
+          return;
+        }
+        // The dropdown keeps its query on close. In the drawer, Escape clears first.
+        if (!onEscape || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onEscape();
+      }}
+      placeholder="Pack name"
     />
   </div>
   <div class="flex shrink-0 items-center justify-between gap-2">

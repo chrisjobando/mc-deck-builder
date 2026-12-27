@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { compareCardNames, printedStats } from '@/lib/cardFormatting';
+import { compareCardNames, printedResources, printedStats } from '@/lib/cardFormatting';
 
 it('sorts by the first significant word without dropping parts of names or a second article', () => {
   const names = [
@@ -23,6 +23,15 @@ it('sorts by the first significant word without dropping parts of names or a sec
     'A Good Workout',
     'Thor',
   ]);
+});
+
+it('keeps printed glyphs and spoken copy labels in sync for mixed and repeated resources', () => {
+  const copy = { resourceEnergy: 2, resourceMental: null, resourcePhysical: 0, resourceWild: 1 };
+  expect(printedResources(copy)).toEqual([
+    { glyphs: 'ee', label: 'Energy', text: '2 Energy' },
+    { glyphs: 'w', label: 'Wild', text: 'Wild' },
+  ]);
+  expect(printedResources({ ...copy, resourceEnergy: 0, resourceWild: null })).toEqual([]);
 });
 
 it('associates consequential damage with the correct ally action, including zero and variable stats', () => {

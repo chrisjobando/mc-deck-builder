@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
 import {
-  archiveCampaign,
   archivedCampaigns,
   consumeResult,
+  dismissCampaignArchives,
   rememberResult,
 } from '@/components/games/preferences';
 import { gameRematch, gameSource } from '@/lib/games';
@@ -88,20 +88,30 @@ it('keeps setup and puts the viewer first without replaying a session, list, res
   });
 });
 
-it('scopes reversible browser archives and one-time save confirmations to the viewer', () => {
+it('reads legacy archives without consuming them and dismisses only this viewer’s offer', () => {
+  const items = new Map([
+    ['mc:campaign-archive:me', '["run","other","run"]'],
+    ['mc:campaign-archive:another', '["private"]'],
+  ]);
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => items.get(key) ?? null,
+    removeItem: (key: string) => items.delete(key),
+  });
+  expect(archivedCampaigns('me')).toEqual(new Set(['run', 'other']));
+  expect(items.size).toBe(2);
+  dismissCampaignArchives('me');
+  expect(archivedCampaigns('me')).toEqual(new Set());
+  expect(archivedCampaigns('another')).toEqual(new Set(['private']));
+});
+
+it('scopes one-time save confirmations to the viewer', () => {
   const items = new Map<string, string>();
   const storage = {
     getItem: (key: string) => items.get(key) ?? null,
     setItem: (key: string, value: string) => items.set(key, value),
     removeItem: (key: string) => items.delete(key),
   };
-  vi.stubGlobal('localStorage', storage);
   vi.stubGlobal('sessionStorage', storage);
-  archiveCampaign('me', 'run', true);
-  archiveCampaign('me', 'other', true);
-  expect(archivedCampaigns('another')).toEqual(new Set());
-  archiveCampaign('me', 'run', false);
-  expect(archivedCampaigns('me')).toEqual(new Set(['other']));
   const saved = {
     campaignId: 'run',
     won: false,

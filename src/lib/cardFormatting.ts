@@ -6,6 +6,8 @@ const NAME_ORDER = new Intl.Collator('en', { ignorePunctuation: true, sensitivit
 
 type PricedCard = { cost: number | null; type: string };
 
+export type PrintedResources = Pick<DeckCard, (typeof RESOURCES)[number][0]>;
+
 export type PrintedStats = Partial<
   Pick<
     DeckCard,
@@ -19,6 +21,13 @@ export type PrintedStats = Partial<
     | 'thwartConsequential'
   >
 >;
+
+const RESOURCES = [
+  ['resourceEnergy', 'e', 'Energy'],
+  ['resourceMental', 'm', 'Mental'],
+  ['resourcePhysical', 'p', 'Physical'],
+  ['resourceWild', 'w', 'Wild'],
+] as const;
 
 export function cappedCost({ cost, type }: PricedCard, ceiling: number) {
   if (cost === null || cost < 0 || type === 'resource') return null;
@@ -78,6 +87,15 @@ export function formatTraits(traits: string | null | undefined): string[] {
 
 export function formatType(t: string): string {
   return t.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export function printedResources(card: PrintedResources) {
+  return RESOURCES.flatMap(([key, glyph, label]) => {
+    const count = card[key];
+    return count
+      ? [{ glyphs: glyph.repeat(count), label, text: count === 1 ? label : `${count} ${label}` }]
+      : [];
+  });
 }
 
 export function printedStats(card: PrintedStats & { type: string }): {

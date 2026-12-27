@@ -1,6 +1,6 @@
 <script lang="ts">
   import { selectionMotion } from '@chrisjobando/obando-ui/refined';
-  import { Accordion, Button, Dialog, Select } from '@chrisjobando/obando-ui/svelte';
+  import { Accordion, Button, Dialog, Link, List, Select } from '@chrisjobando/obando-ui/svelte';
 
   import { dialogInteractions } from '@/components/ui/dialogInteractions';
   import { ApiError, needsSignIn, signInWithReturn } from '@/lib/clientFetch';
@@ -96,14 +96,13 @@
     {#if error}
       <div class="ob-notice" role="alert">
         {error.message}
-        {#if error instanceof ApiError && error.status === 401}<a
-            class="underline"
+        {#if error instanceof ApiError && error.status === 401}<Link
             href={signInWithReturn('/collection')}
             rel="noopener noreferrer"
             target="_blank"
           >
             Sign in
-          </a>{/if}
+          </Link>{/if}
         <Button
           onclick={() => {
             error = undefined;
@@ -132,9 +131,14 @@
                 </li>{/each}
             </ol>{:else}<p>No additional listed product covers these copies.</p>{/if}
           {#snippet missingCards()}
-            <ul>
-              {#each gaps.missing as c (c.id)}<li>{c.short}× {c.name}</li>{/each}
-            </ul>
+            <List
+              embedded
+              items={gaps.missing.map((card) => ({
+                id: card.id,
+                label: `${card.short}× ${card.name}`,
+              }))}
+              label="Missing cards"
+            />
           {/snippet}
           <Accordion items={[{ id: 'missing', label: 'Missing cards', content: missingCards }]} />
         {:else}<p>No chosen cards are missing.</p>{/if}

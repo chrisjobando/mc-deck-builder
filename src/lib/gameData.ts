@@ -6,7 +6,14 @@ import { ALWAYS_OWNED_CODES } from '@/lib/packs';
 import { EXPERT_SETS, STANDARD_SETS } from '@/lib/scenario';
 import { getSessionByCode, sessionHasResult } from '@/lib/sessions';
 
-import type { CampaignSummary, GameHistory, GameItem, GameOptions, GamesHub } from '@/lib/games';
+import type {
+  CampaignEntry,
+  CampaignSummary,
+  GameHistory,
+  GameItem,
+  GameOptions,
+  GamesHub,
+} from '@/lib/games';
 import type { SessionOptions, SessionSummary } from '@/lib/lobby';
 
 type HistoryPage = Pick<GameHistory, 'nextCursor' | 'previousCursor' | 'start' | 'totals'> & {
@@ -51,7 +58,7 @@ async function activeCampaignSession(
 }
 
 function campaignIndex(userId: string) {
-  return rpc<{ campaigns: CampaignSummary[]; sets: GameOptions['sets'] }>('mc_campaign_index', {
+  return rpc<{ campaigns: CampaignEntry[]; sets: GameOptions['sets'] }>('mc_campaign_index', {
     p_owner: userId,
   });
 }

@@ -27,6 +27,8 @@ beforeAll(async () => {
       ('face','h1','hero','Test hero'),('face2','h2','hero','Another hero');
     insert into public.decks(id,name,hero_card_id,user_id,updated_at) values
       ('existing','Retained','h1','legacy',now());
+    insert into public.campaigns(id,owner_id,name,pack_code,scenarios) values
+      ('run','legacy','Existing campaign','core','{rhino,klaw}');
     insert into public.rules_documents(id,title,content) values ('rules','Rules','Preserve');
     insert into public.document_chunks(id,content,chunk_index,document_id,embedding)
       values ('chunk','Text',0,'rules',array_fill(1::real, array[768])::vector);
@@ -90,6 +92,9 @@ it('preserves legacy IDs, data and vectors; rejects ambiguous, privileged and co
   expect(await call('mc_owned_deck', { p_id: 'existing', p_owner: 'legacy' })).toMatchObject({
     name: 'Retained',
   });
+  expect(await call('mc_campaigns', { p_owner: 'legacy' })).toMatchObject([
+    { id: 'run', archived: null, version: expect.any(String), next: 'rhino' },
+  ]);
   expect(
     (await db.query('select vector_dims(embedding) as dims from document_chunks')).rows
   ).toEqual([{ dims: 768 }]);

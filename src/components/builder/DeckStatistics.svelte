@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Notice } from '@chrisjobando/obando-ui/svelte';
   import { ChartColumn, ChevronDown } from '@lucide/svelte';
 
   import { getDeckStats } from '@/components/builder/deckAnalysis';
@@ -46,9 +47,9 @@
       </span>{/if}
     <ChevronDown aria-hidden="true" class="size-4"></ChevronDown>
   </summary>
-  {#if !mounted}{:else}{#if !stats}<p class="ob-notice" data-kind="error">
+  {#if !mounted}{:else}{#if !stats}<Notice kind="error">
         Statistics unavailable because the deck contains unknown cards.
-      </p>{:else}<div class="space-y-4 pb-3 text-sm">
+      </Notice>{:else}<div class="space-y-4 pb-3 text-sm">
         <OpeningHand pile={stats.pile} size={handSize}></OpeningHand>
         <div class="space-y-2">
           <h4 class="font-semibold">Card types including signatures</h4>

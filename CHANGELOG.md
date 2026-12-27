@@ -5,10 +5,16 @@
 - Start a solo session from **Games**, choose a hero or an existing deck, and optionally invite others or manage extra seats. Existing session links still work.
 - Reserve a hero to mark your seat ready, then switch heroes if needed while building. Find invites and extra seats under **Add player**. Session setup and game logging keep their headings in place between steps.
 - Start a box or custom campaign in the first scenario’s hero draft. Resume it from campaign progress and change your hero or deck between games without rewriting earlier results.
+- Rename, archive and restore campaigns across devices. Choose whether to sync older browser archives. Deleting a campaign keeps its sessions, decks and game history.
 - Limit manual additions to available copies when **Owned only** or **Shared collection only** is on. Turn the filter off to plan beyond your collection without changing deck legality.
 - Apply compatible aspect changes directly. Review removed cards and hero kit replacements before confirming. Find deck statistics below the main deck and sideboard.
 - Keep card previews open while moving between the card and its rules. Get clearer choices when leaving an unsaved deck and feedback while deleting a game.
 - Keep sample profiles and team controls visible in a compact bar above the resized app. Grouped browsing remains demo-only.
+- Upgrade Obando UI from 0.6.0 to 0.7.3 and use its shared local preview shell. Changing viewport size keeps the current page and draft open.
+- Use shared icon buttons, inline links, notices and session badges, plus grouped selectors for logging games and choosing cards to replace.
+- Clear searches without losing focus, inspect individual card copies by their printed resources and compare suggested swaps in a before-and-after table.
+- Open sessions and campaigns from linked cards. Use shared lists for collection gaps, hero kits and cards that would be removed.
+- Add optional browser and server error alerts through Sentry. Reports omit saved content and use route patterns instead of page addresses. The project removes IP addresses and derived locations from stored events.
 - Fix incorrect Vercel function paths in Windows builds and detect broken route links before packaging finishes.
 
 ## 1.2.1 - 2026-12-24

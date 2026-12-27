@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Dialog } from '@chrisjobando/obando-ui/svelte';
+  import { Button, Dialog, Notice } from '@chrisjobando/obando-ui/svelte';
   import { Lightbulb } from '@lucide/svelte';
   import { untrack } from 'svelte';
 
@@ -124,9 +124,9 @@
               {data}
               personal={team && !props.data ? privatePicks : undefined}
             ></Panel>{:else}<p role="status">Checking your deck…</p>{/if}{/if}
-        {#snippet failed()}<p class="ob-notice" data-kind="error" role="alert">
+        {#snippet failed()}<Notice kind="error">
             Suggestions are unavailable. Save your deck and reload to try again.
-          </p>{/snippet}
+          </Notice>{/snippet}
       </svelte:boundary>
     </div>
   {/if}

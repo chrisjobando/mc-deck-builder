@@ -1,6 +1,6 @@
 <script lang="ts">
   import { selectionMotion } from '@chrisjobando/obando-ui/refined';
-  import { Button } from '@chrisjobando/obando-ui/svelte';
+  import { IconButton } from '@chrisjobando/obando-ui/svelte';
   import { X } from '@lucide/svelte';
 
   import { matchingVillains, villainBoxes } from '@/lib/scenario';
@@ -56,14 +56,9 @@
       >
         Change
       </button>
-      <Button
-        aria-label="Clear villain"
-        onclick={() => choose('')}
-        class="mc-icon"
-        variant="secondary"
-      >
-        <X aria-hidden="true" class="size-4" />
-      </Button>
+      <IconButton class="ob-inline-icon" label="Clear villain" onclick={() => choose('')}>
+        <X class="size-4" />
+      </IconButton>
     </div>{:else}
     <div class="ob-field">
       <div class="flex items-center justify-between">

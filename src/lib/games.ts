@@ -13,7 +13,9 @@ import type { Aspect } from '@/lib/types';
 
 export const BREAKDOWNS = ['Hero', 'Deck', 'Villain', 'Difficulty', 'Month'] as const;
 export type Breakdown = (typeof BREAKDOWNS)[number];
+export type CampaignEntry = CampaignSummary & { archived: boolean | null; version: string };
 export type CampaignSummary = Campaign & { losses: number; wins: number };
+export type CampaignUpdate = Pick<CampaignEntry, 'archived' | 'id' | 'name' | 'version'>;
 export type GameCard = { cardId: string; name: string; quantity: number; signature: boolean };
 export type GameDeck = Pick<Deck, 'aspects' | 'heroCardId' | 'id' | 'name'> & { version: string };
 export type GameFilters = Partial<Record<Breakdown, string>>;
@@ -49,7 +51,7 @@ export type GameInput = {
 };
 export type GameItem = GameRecord & { campaignName: string | null; moduleNames: string[] };
 export type GameOptions = {
-  campaigns: Campaign[];
+  campaigns: CampaignEntry[];
   decks: GameDeck[];
   heroes: GameHero[];
   sessions: GameSession[];
@@ -91,7 +93,7 @@ export type GameSession = {
   villainSetCode: string | null;
 };
 export type GamesHub = {
-  campaigns: CampaignSummary[];
+  campaigns: CampaignEntry[];
   initialCode: string | null;
   newSession: string | null;
   sessions: SessionSummary[];

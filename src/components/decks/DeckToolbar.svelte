@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Dialog } from '@chrisjobando/obando-ui/svelte';
+  import { Button, Dialog, Link } from '@chrisjobando/obando-ui/svelte';
   import { ArrowLeft, Check, Copy, Globe, Link2, Lock, Pencil, Trophy } from '@lucide/svelte';
   import { untrack } from 'svelte';
 
@@ -153,14 +153,13 @@
       </p>
       {#if error}<ErrorAlert
           title={error.message}
-        />{#if error instanceof DeckInputError && error.status === 401}<a
-            class="underline"
+        />{#if error instanceof DeckInputError && error.status === 401}<Link
             href={signInWithReturn(path)}
             rel="noopener noreferrer"
             target="_blank"
           >
             Sign in
-          </a>{/if}{/if}
+          </Link>{/if}{/if}
       <div class="flex justify-end gap-2">
         <Button disabled={pending} onclick={() => (confirm = false)} variant="secondary">
           Cancel

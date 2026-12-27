@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, FeedbackCaption, Notice, TextField } from '@chrisjobando/obando-ui/svelte';
+  import { Button, FeedbackCaption, Link, Notice, TextField } from '@chrisjobando/obando-ui/svelte';
   import { tick } from 'svelte';
 
   import { signInWithReturn } from '@/lib/clientFetch';
@@ -126,12 +126,12 @@
             Save your decks and join multiplayer sessions. We’ll email you a verification code.
           </p>{/if}
         {#if changing}<p class="text-sm text-muted-foreground">
-            If you sign in with Google or Discord and don’t have a password yet, use <a
-              class="font-semibold text-ring underline"
+            If you sign in with Google or Discord and don’t have a password yet, use <Link
+              class="font-semibold"
               href={href('forgot-password')}
             >
               a reset code
-            </a> to set one.
+            </Link> to set one.
           </p>{/if}
         {#if action === 'forgot-password'}<p class="text-sm text-muted-foreground">
             Enter your account email to request a one-time code.
@@ -140,9 +140,7 @@
             {#if notice === 'sent'}If your address needs verification, we’ve sent a code.
             {/if}
             Enter the code from your email. Already registered? Sign in or
-            <a class="font-semibold text-ring underline" href={href('forgot-password')}>
-              reset your password
-            </a>.
+            <Link class="font-semibold" href={href('forgot-password')}>reset your password</Link>.
           </p>{/if}
         {#if reset}<p class="text-sm text-muted-foreground" role="status">
             {#if notice === 'sent'}If an account matches, we’ve sent a reset code.

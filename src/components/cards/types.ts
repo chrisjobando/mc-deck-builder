@@ -8,7 +8,4 @@ export type CardTextOnlyCard = PrintedStats &
 
 export type CardTileCard = CardTextOnlyCard & Pick<DeckCard, 'id' | 'imageUrl' | 'quantity'>;
 
-export type PrintedResources = Pick<
-  DeckCard,
-  'resourceEnergy' | 'resourceMental' | 'resourcePhysical' | 'resourceWild'
->;
+export type { PrintedResources } from '@/lib/cardFormatting';

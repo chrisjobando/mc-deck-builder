@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { List } from '@chrisjobando/obando-ui/svelte';
+
   import type { Draft } from '@/components/builder/useDeckBuilder';
   import type { PickChange, PickSetup } from '@/lib/changePick';
   import type { ImportPreview } from '@/lib/deckImport';
@@ -38,18 +40,15 @@
     <strong class="block">
       Cards to remove ({removed.reduce((sum, c) => sum + c.count, 0)})
     </strong>
-    <ul aria-label="Cards to remove" class="divide-y rounded-lg border px-3">
-      {#each removed as { pile, cardId, count, name } (`${pile}:${cardId}`)}<li
-          class="flex items-center justify-between gap-2 py-2"
-        >
-          <span>
-            {count}× {name}
-          </span>
-          <span class="text-xs text-muted-foreground">
-            {pile === 'cards' ? 'Deck' : 'Sideboard'}
-          </span>
-        </li>{/each}
-    </ul>
+    <List
+      embedded
+      items={removed.map(({ cardId, count, name, pile }) => ({
+        id: `${pile}:${cardId}`,
+        label: `${count}× ${name}`,
+        meta: pile === 'cards' ? 'Deck' : 'Sideboard',
+      }))}
+      label="Cards to remove"
+    />
     <p class="text-muted-foreground">
       Cards are kept in deck order up to the new aspect and copy limits.
     </p>

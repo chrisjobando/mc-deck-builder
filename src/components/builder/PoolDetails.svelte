@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Dialog, Drawer } from '@chrisjobando/obando-ui/svelte';
+  import { Dialog, Drawer, IconButton } from '@chrisjobando/obando-ui/svelte';
   import { ArrowRightLeft, X } from '@lucide/svelte';
   import { fromAction } from 'svelte/attachments';
 
@@ -98,14 +98,13 @@
     >
       <header>
         <h2>{card.name}</h2>
-        <Button
-          aria-label="Close card details"
-          class="mc-icon"
-          variant="secondary"
+        <IconButton
+          class="ob-inline-icon"
+          label="Close card details"
           onclick={() => (open = false)}
         >
-          <X class="size-4"></X>
-        </Button>
+          <X class="size-4" />
+        </IconButton>
       </header>
       <div class="grid gap-3 overflow-y-auto overscroll-contain p-4">
         <CardDetails {card}></CardDetails>

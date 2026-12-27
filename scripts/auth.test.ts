@@ -62,8 +62,12 @@ test('SvelteKit serves the account routes without a Supabase connection', async 
   assert.equal(preview.status, 200);
   assert.match(preview.headers.get('cache-control') ?? '', /no-store/);
   const shell = await preview.text();
-  assert.match(shell, /<iframe\b[^>]*data-preview-frame/);
-  assert.doesNotMatch(shell, /<form\b|name="csrfToken"|data-preview-tools|data-preview-controls/);
+  assert.match(shell, /<div\b[^>]*data-ob-preview-shell/);
+  assert.equal(shell.match(/<iframe\b[^>]*data-preview-frame/g)?.length, 1);
+  assert.doesNotMatch(
+    shell,
+    /<form\b|name="csrfToken"|name="mc-demo-app"|<[a-z][^<>]*\sdata-preview-(?:tools|controls)\b/
+  );
   const bookmark = await fetch(`${origin}/preview`, documentRequest);
   assert.equal(bookmark.headers.get('location'), '/browse');
 
@@ -201,6 +205,9 @@ test('SvelteKit serves the account routes without a Supabase connection', async 
     ['POST', '/api/builder/import'],
     ['POST', '/api/decks/import'],
     ['POST', '/api/campaigns'],
+    ['PATCH', '/api/campaigns'],
+    ['PATCH', '/api/campaigns/example'],
+    ['DELETE', '/api/campaigns/example'],
     ['POST', '/api/games'],
     ['GET', '/api/games/history'],
     ['GET', '/api/games/options'],
@@ -300,6 +307,10 @@ test('the local demo switches players without sharing private decks or enabling 
   const wrapper = await fetch(`${origin}/decks`, { headers: { 'Sec-Fetch-Dest': 'document' } });
   assert.equal(wrapper.status, 200);
   const shell = await wrapper.text();
+  assert.match(shell, /<div\b[^>]*data-ob-preview-shell/);
+  assert.equal(shell.match(/<iframe\b/g)?.length, 1);
+  assert.match(shell, /<iframe\b[^>]*name="mc-demo-app"/);
+  assert.equal(shell.match(/<[a-z][^<>]*\sdata-preview-tools\b/g)?.length, 1);
   assert.match(
     shell,
     /<header\b[\s\S]*?Local preview[\s\S]*?data-preview-tools[\s\S]*?<\/header>[\s\S]*?<iframe\b[^>]*data-preview-frame/

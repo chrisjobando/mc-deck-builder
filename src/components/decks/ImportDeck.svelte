@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Textarea } from '@chrisjobando/obando-ui/svelte';
+  import { Button, Link, Textarea } from '@chrisjobando/obando-ui/svelte';
   import { untrack } from 'svelte';
 
   import ErrorAlert from '@/components/app/ErrorAlert.svelte';
@@ -133,14 +133,9 @@
                     {entry.message}
                   </li>{/if}{/each}{/if}
             {#if error instanceof DeckInputError && error.status === 401}<li>
-                <a
-                  class="underline"
-                  href={signInWithReturn('/decks')}
-                  rel="noopener noreferrer"
-                  target="_blank"
-                >
+                <Link href={signInWithReturn('/decks')} rel="noopener noreferrer" target="_blank">
                   Sign in
-                </a>
+                </Link>
               </li>{/if}
           </ul>
         {/snippet}

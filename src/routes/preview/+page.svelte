@@ -1,10 +1,7 @@
 <script lang="ts">
-  import { Preview } from '@chrisjobando/obando-ui/svelte';
   import { onMount } from 'svelte';
 
-  import { isPreviewMode, previewSize } from '@/lib/preview';
-
-  import type { PreviewMode } from '@chrisjobando/obando-ui/svelte';
+  import type { PreviewView } from '@chrisjobando/obando-ui/preview';
 
   import type { PageProps } from './$types';
 
@@ -12,9 +9,7 @@
 
   const MODE_KEY = 'mc-preview-mode';
   let { data }: PageProps = $props();
-  let availableHeight = $state(0);
-  let availableWidth = $state(0);
-  let mode = $state<PreviewMode>('desktop');
+  let mode = $state<PreviewView>('desktop');
   let source = $state<string>();
 
   function followFrame(frame: HTMLIFrameElement) {
@@ -42,7 +37,7 @@
     };
   }
 
-  function setMode(value: PreviewMode) {
+  function setMode(value: PreviewView) {
     mode = value;
     try {
       sessionStorage.setItem(MODE_KEY, value);
@@ -51,13 +46,11 @@
     }
   }
 
-  const size = $derived(previewSize(mode, availableWidth, availableHeight));
-
   onMount(() => {
     source = location.href;
     try {
       const stored = sessionStorage.getItem(MODE_KEY);
-      if (isPreviewMode(stored)) mode = stored;
+      if (data.isPreviewView(stored)) mode = stored;
     } catch (error) {
       console.warn('Could not restore the preview mode for this tab.', error);
     }
@@ -68,33 +61,19 @@
   <title>Local preview · MC Deckbuilder</title>
 </svelte:head>
 
-{#if !import.meta.env.MC_VERCEL_BUILD}
-  <div class="grid h-dvh grid-cols-1 grid-rows-[auto_minmax(0,1fr)]">
-    <header class="min-w-0">
-      <Preview bind:mode={() => mode, setMode} {...size} />
-      {#if import.meta.env.DEV && data.demo}
-        <div data-preview-tools></div>
-      {/if}
-    </header>
-    <main
-      class="relative min-h-0 min-w-0 overflow-clip bg-muted"
-      bind:clientWidth={availableWidth}
-      bind:clientHeight={availableHeight}
-    >
-      <iframe
-        title="MC Deckbuilder preview"
-        data-preview-frame
-        name={import.meta.env.DEV && data.demo ? 'mc-demo-app' : undefined}
-        src={source}
-        {@attach followFrame}
-        class={[
-          'absolute top-1/2 left-1/2 block max-w-none origin-center border-0 bg-background',
-          mode !== 'desktop' && 'rounded-xl shadow-lg ring-1 ring-input',
-        ]}
-        style:width={`${size.width}px`}
-        style:height={`${size.height}px`}
-        style:transform={`translate(-50%, -50%) scale(${size.scale})`}
-      ></iframe>
-    </main>
-  </div>
-{/if}
+{#snippet demoTools()}
+  <!-- The framed app mounts its controls into the shell's tools row. -->
+{/snippet}
+
+<data.PreviewShell
+  bind:mode={() => mode, setMode}
+  tools={import.meta.env.DEV && data.demo ? demoTools : undefined}
+>
+  <iframe
+    title="MC Deckbuilder preview"
+    data-preview-frame
+    name={import.meta.env.DEV && data.demo ? 'mc-demo-app' : undefined}
+    src={source}
+    {@attach followFrame}
+  ></iframe>
+</data.PreviewShell>

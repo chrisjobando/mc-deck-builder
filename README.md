@@ -26,7 +26,7 @@ For a disposable local Supabase stack, configure Docker and run `pnpm exec supab
 
 Open [the local app](http://localhost:4321/) or a direct link like [Browse](http://localhost:4321/browse). Browser pages on localhost automatically show a **Local preview** toolbar. Switch between Mobile, Tablet and Desktop without losing your place. The toolbar shows the app's viewport in CSS pixels and the scale when it shrinks to fit. The tab remembers your chosen view. Non-local visits and API requests don't get the toolbar. **`pnpm dev` and `pnpm preview` use your configured database**, regardless of the selected viewport.
 
-An ordinary `pnpm build` keeps the local toolbar available for `pnpm preview`. Builds with `VERCEL=1` disable the local preview. Neither build includes sample player controls.
+An ordinary `pnpm build` keeps the shared preview shell available for `pnpm preview`. Builds with `VERCEL=1` omit the shell and its styles. Neither build includes sample player controls.
 
 For **sample profiles**, run `pnpm demo` after installing dependencies and open [the isolated local app](http://localhost:4397/). No `.env` or Supabase account is needed. The **Demo tools** bar stays visible just below **Local preview**. Switching views resizes only the app, so the tools stay at the browser’s width.
 
@@ -79,14 +79,16 @@ Set the first three variables from the same Supabase project. Starter sync and t
 
 ### Sentry error alerts
 
-Reporting is off without `PUBLIC_SENTRY_DSN`. Development, the isolated demo and normal tests don't send reports. Production builds, including `pnpm preview`, use the setting present **at build time**. Run `pnpm exec vitest run src/lib/sentry.test.ts` to inspect the reporting contract with a mocked network.
+Vercel **Production** uses the public client DSN for the dedicated `mc-deck-builder` Sentry project. `PUBLIC_SENTRY_DSN` is read **at build time**. Changing it does not affect an existing deployment. To turn reporting off, remove it and rebuild. Leave it unset locally, including when building for `pnpm preview`. Development, `pnpm demo` and normal tests don't send reports. No auth token, build credentials or source map upload are needed.
 
-The app uses `@sentry/core` to send only error events, without installing automatic data collectors. It reports unexpected SvelteKit errors, uncaught browser exceptions and unhandled promise rejections. Expected app, framework and validation errors are skipped. Reports group by browser or server, route template (such as `/sessions/[code]`) and error category. Different failures in the same group can share an alert. Use the time and route to investigate locally. No raw messages, stacks, page URLs, request bodies, cookies, user details, breadcrumbs, tracing, usage analytics or session replay are included. Direct browser requests still expose network information to Sentry.
+The app uses `@sentry/core` to report unexpected SvelteKit errors, uncaught browser exceptions and unhandled promise rejections. Expected framework and validation errors are skipped. Sentry groups reports by runtime (browser or server), route pattern (such as `/sessions/[code]`) and error category. Different failures can share a group. Use the time and route to investigate locally.
 
-1. The maintainer creates a hosted Sentry project for MC Deckbuilder, checks the [plan and event quota](https://sentry.io/pricing/), enables IP address removal and data scrubbing, and restricts allowed browser origins to the intended deployment. Set up an issue alert for new and regressed issues and verify the notification recipient. Leave replay and performance monitoring off.
-2. In Vercel, set `PUBLIC_SENTRY_DSN` to the project's **public client DSN** for a protected Preview deployment and rebuild. Never put an auth token or private key in this variable. Use a separate test project for previews. No source map upload or build credentials are required.
-3. On that preview, use synthetic data. Trigger an uncaught exception in a browser event handler and a thrown exception in a temporary server load function. Confirm a `client` and a `server` event in Sentry, inspect their raw data for sensitive fields (including IP, invite codes and form values), and confirm receipt of an alert. A successful build or a mocked upload does not verify delivery.
-4. Remove the test throws before release. Set the production project's public DSN in Vercel's Production environment and redeploy. To turn reporting off, remove `PUBLIC_SENTRY_DSN` and rebuild the affected deployments.
+The app builds each report without raw messages, stacks, page URLs, request bodies, cookies, user details or breadcrumbs. It does not enable performance tracing, analytics or replay. Direct browser requests still expose network information to Sentry. Keep these project settings in place:
+
+- Allow browser reports only from `https://mcdeckbuilder.chrisobando.dev`. Enable default data scrubbing and IP address removal. Also apply `@anything:remove` to `$user.geo.**` to remove locations inferred from IP addresses.
+- Email the project team for new or regressed issues, with a 30-minute alert interval. Monitor the [plan and event quota](https://sentry.io/pricing/).
+
+Run `pnpm exec vitest run src/lib/sentry.test.ts` to check the reporting contract with a mocked network. To verify delivery, use synthetic data in an isolated production build with an approved Sentry target. Use a separate project for protected previews. Trigger one browser exception and one server load error, confirm both events and check the team's inbox. Inspect raw events for IP addresses, populated location fields, invite codes and form values. Remove temporary triggers and origins before release.
 
 ### Database migrations
 
@@ -95,6 +97,8 @@ Create changes with `pnpm exec supabase migration new <name>`. Commit the timest
 1. **Empty project:** preview `pnpm exec supabase db push --dry-run --skip-vault --remote`. The first migration creates the 1.0.0 schema, including pgvector, rules documents, chunks, and `embedding vector(768)`. Apply all pending migrations in order only after review.
 2. **Existing 1.0.0 project:** inspect `pnpm exec supabase migration list --remote` and compare the public schema against `20261221000000_baseline.sql` on a restored copy first. Check enum values, IDs, constraints, column types, existing RLS and pgvector. Stop on drift or conflicting history. If the schema matches and the baseline is unrecorded, use `pnpm exec supabase migration repair 20261221000000 --status applied --remote` with approval. This records history only. Never reset or recreate existing tables.
 3. **Deploy changes:** preview `pnpm exec supabase db push --dry-run --skip-vault --remote` again. On an existing project, the baseline must **not** be pending. After approval use `pnpm exec supabase db push --skip-vault --remote` and review history again. No catalog sync is required for an existing populated database.
+
+Apply `20261227095936_campaign_management.sql` before deploying the campaign controls. Existing campaigns start active, with no account archive choice. If you roll back the app, leave the migration in place. The previous UI uses browser-only archives and won't show account archive changes. Rolling back the app cannot recover a deleted campaign.
 
 ### Account and Realtime cutover
 
@@ -182,7 +186,11 @@ Use **Campaign progress** in your session to see the route and resume the same d
 
 Choose **Log attempt** to record the current scenario. If you’ve completed the session, its lineup and decks are already selected. A loss counts as an attempt and keeps the same scenario open. A win unlocks the next one. Expand a game to read its notes. To undo a win, remove any results from later scenarios first.
 
-**Archive** hides a campaign from the list for this account in this browser. Use **Show archived → Restore** to bring it back. Archiving never deletes games or changes campaign progress.
+Open **Games → All campaigns** to manage your campaigns. **More → Rename** changes the private campaign name, not the names of shared sessions. **Archive** hides a campaign from the active list, **Continue playing** and the usual game and session pickers across your account. You can still open its progress and linked sessions. Use **Show archived → Restore** to bring it back.
+
+If you previously hid campaigns in this browser, choose **Sync archives** to archive them across devices or **Keep visible** to discard the old list. Nothing syncs automatically. The offer only includes your own campaigns that don't yet have an account archive choice, so an older browser can't undo a restore.
+
+Choose **More → Delete**, then confirm with **Delete campaign** to permanently remove the campaign and its progress. Sessions, decks, logged games, notes and deck snapshots stay intact, without the campaign link. If another tab changed the campaign, refresh and review the latest version before trying again.
 
 Start a session for the next scenario or retry from the campaign. Your most recent hero, aspects and matching saved deck are suggestions. You can change them for each attempt without resetting progress or rewriting past games. Adding players is optional. The host logs the completed session once. Only the owner sees the campaign; teammates see the shared game and notes. If another game has already advanced the campaign, the older session can still be logged separately.
 
@@ -334,27 +342,31 @@ When upgrading an existing catalog to player side scheme threat, verify the `dec
 
 ## Development tools
 
-Obando UI is installed from `vendor/obando-ui-0.6.0.tgz`, not the npm registry. To upgrade, download the `.tgz` and matching `.tgz.sha256` from the same [stable release](https://github.com/chrisjobando/obando-ui/releases). Verify the filename and SHA-256 against the checksum and release digest. Check the package name, version, public exports and Svelte peer range before replacing the archive. Keep its bundled MIT and font notices. Update the `file:` dependency in `package.json`, run `pnpm install --lockfile-only` and verify with `pnpm install --frozen-lockfile`. Keep the archive, manifest and lockfile together.
+Obando UI is installed from `vendor/obando-ui-0.7.3.tgz`, not the npm registry. To upgrade, download the `.tgz` and matching `.tgz.sha256` from the same [stable release](https://github.com/chrisjobando/obando-ui/releases). Verify the filename and SHA-256 against the checksum and release digest. Check the package name, version, public exports and Svelte peer range before replacing the archive. Keep its bundled MIT and font notices. Update the `file:` dependency in `package.json`, run `pnpm install --lockfile-only` and verify with `pnpm install --frozen-lockfile`. Keep the archive, manifest and lockfile together.
 
-`src/styles/global.css` loads `style.css` then `refined.css` before the app overrides. The root layout mounts `refinedHybrid` once on `body.ob-refined.ob-honeycomb`, so account pages and portaled previews share the same palette and motion preferences. Do not add another parallax layer or attach the effects to each card. The header’s System, Light or Dark choice applies throughout the app. `/admin/design` is the admin-only interactive reference.
+`src/styles/global.css` loads `style.css` once before the app overrides. Obando UI 0.7 includes the refined theme in that stylesheet; `refined.css` is a compatibility alias. The root layout mounts `refinedHybrid` once on `body.ob-refined.ob-honeycomb`, so account pages and portaled previews share the same palette and motion preferences. Do not add another parallax layer or attach the effects to each card. The header’s System, Light or Dark choice applies throughout the app. `/admin/design` is the admin-only interactive reference.
 
-Import components from `@chrisjobando/obando-ui/svelte`. The packaged `Preview` owns the viewport buttons and highlight. MC supplies the dimensions, scale and tab preference and resizes the same iframe. The sample player and multiplayer tools run only inside `pnpm demo`.
+Import controls from `@chrisjobando/obando-ui/svelte`. The local preview route loads `PreviewShell` from `@chrisjobando/obando-ui/preview` for the toolbar, viewport dimensions and scaling. MC keeps the same iframe mounted, mirrors its address and remembers the view per tab. Only `pnpm demo` mounts sample player and team controls in the shell's tools row.
 
 Use `TopNav` for route links, `TabGroup` for local panels and `Dropdown` for the account links and desktop filters. Keep the deck list mounted when switching to Strategy. Use `Switch` for immediate settings and `RadioGroup` for exclusive choices. For icon choices, pass `segmented` and a noninteractive `content` snippet with no IDs or actions. The theme highlight follows the preference, not the resolved system color.
 
-Attach `selectionMotion` from `@chrisjobando/obando-ui/refined` to single `Select` components or native selects with `{@attach selectionMotion}`. Bind persistent choices with `bind:value`. The strategy card picker resets after each addition; game history waits for the server to confirm its filters. Keep grouped options and numeric values native. Browsers without customizable selects keep their native picker.
+Use `SearchField` for text filters. Route typing and clearing through the same `bind:value` so both reset dependent selections and pagination. Escape clears a nonempty search before dismissing a drawer. The desktop pack dropdown instead closes, keeps the query and returns focus to the trigger. Use a copy's position, not its card ID, as the `RadioGroup` value when inspecting a stack. Copies can share an ID. Let groups larger than four wrap instead of squeezing them into segments.
 
-Obando UI 0.6.0 updates `Select` bindings before calling `onchange`, allowing controlled resets in the callback. Existing reset and server-confirmed filters remain native here. Custom campaigns use `ReorderableList` for the scenario order.
+Use an embedded `List` for unranked text rows with stable IDs. Keep rankings ordered and interactive card rows local. Use `LinkCard` for a session or campaign destination, with management controls outside the link. Use `ComparisonTable` for before-and-after swaps, with card previews and printed resources in custom cells. A single addition needs no table. Browse keeps the full card details side by side.
 
-Use `AnimatedValue` for the stable, two-span markup around `valueMotion`. The package handles repeated labels, hidden changes and interrupted transitions. Only the count should move on a quantity control, not the plus and minus targets.
+Attach `selectionMotion` from `@chrisjobando/obando-ui/refined` to single `Select` components or native selects with `{@attach selectionMotion}`. Bind persistent string choices with `bind:value`. For grouped choices, mix individual options with `{ label, options }` groups. Use a function binding when a choice also updates related fields, as in **Played with** and **Main deck change**. Keep numeric values native. Browsers without customizable selects keep their native picker.
+
+`Select` updates bindings before calling `onchange`, allowing controlled resets in the callback. The strategy card picker and game history filters stay native: the picker resets after each addition, and history shows only server-confirmed filters. Custom campaigns use `ReorderableList` for the scenario order.
+
+Use `AnimatedValue` for the stable, two-span markup around `valueMotion`. The package handles repeated labels, hidden changes and interrupted transitions. Use `QuantityControl` for card counts so only the count moves, not the plus and minus targets.
 
 | Pattern  | Usage                                                                                                                                                                                   |
 | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Forms    | Use `TextField`, `Textarea`, `Select` and `Checkbox` where their label and value contracts fit. For custom fields use `ob-control`, `aria-invalid` and a linked error.                  |
-| Actions  | Use `Button` for actions and `a.ob-button` for destinations. Icon buttons need an accessible name. Use `QuantityControl` for card counts.                                               |
+| Actions  | Use `Button` for actions and `IconButton` with a descriptive `label` for standalone icons. Use `Link` for inline links and `a.ob-button` for button-style destinations.                 |
 | Overlays | Use `Dialog` and `Drawer` with `bind:open`, `oncancel` and `onclose`. Guard both Close and cancellation during writes. Keep backdrop and mobile swipe handling in `dialogInteractions`. |
 | Sections | Use `Accordion` for single-open sections. Keep independent native disclosures for simultaneous comparisons, deep links and lazy loading.                                                |
-| Feedback | Use `ob-notice` with `role="status"` for results and `ErrorAlert` for failures. Keep recovery actions accessible outside live regions.                                                  |
+| Feedback | Use `Notice` for simple messages and `ErrorAlert` for richer errors. Keep recovery actions outside live regions. Use `Badge` for session status and host labels.                        |
 
 Supabase Auth uses `/account/signin`, `/account/signout` and `/account/error` for presentation. Keep links, form actions, PKCE callbacks and CSRF handling under `/api/auth`.
 
